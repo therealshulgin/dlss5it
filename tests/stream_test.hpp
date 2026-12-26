@@ -8,7 +8,7 @@ struct StreamTest {
     };
     std::future<Comparison> witness;
     enum Phase { init, click, waitImage, sample, monitorSample, partial, restored, empty, resumed,
-                 stopped, tracked, full, finished };
+                 french, english, stopped, tracked, full, finished };
     Phase phase=init;
     ULONGLONG since=GetTickCount64();
     int clickFrame=0;
@@ -38,7 +38,7 @@ struct StreamTest {
         auto& io=ui::GetIO();
         io.ConfigInputTrickleEventQueue=false;
         io.ClearEventsQueue();
-        if (phase==click) {
+        if (phase==click || phase==french || phase==english) {
             io.AddMousePosEvent(point.x,point.y);
             io.AddMouseButtonEvent(0,++clickFrame==2);
         } else io.AddMousePosEvent(1,1);
@@ -317,6 +317,25 @@ struct StreamTest {
             checkImage(p);
             checkInput(p);
             log<<"Video automatically reacquired\n";
+            previousGeneration=p.lens.view().generation;
+            point=p.languagePoints[1];
+            clickFrame=0;
+            advance(french);
+            break;
+        case french:
+        case english:
+            checkImage(p);
+            expect(p.lens.current(p.state) && p.lens.view().generation==previousGeneration,
+                   "Language change interrupted capture");
+            if (clickFrame<5) return;
+            expect(p.prefs.english==(phase==english),"Live language switch failed");
+            if (phase==french) {
+                point=p.languagePoints[0];
+                clickFrame=0;
+                advance(english);
+                break;
+            }
+            log<<"EN -> FR -> EN, same live window and generation\n";
             SendMessageW(p.lens.shellHandle(),WM_CLOSE,0,0);
             advance(stopped);
             break;

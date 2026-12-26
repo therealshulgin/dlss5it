@@ -40,7 +40,7 @@ struct Preferences {
     std::array<Profile,3> profiles{};
     int slot = 0;
     ViewMode mode = ViewMode::Free;
-    bool direct = true, stats = true;
+    bool direct = true, stats = true, english = true;
     int comparison = 1;
     RECT manual{};
 
@@ -68,8 +68,8 @@ struct Preferences {
         std::ostringstream out;
         out.imbue(std::locale::classic());
         out << std::setprecision(std::numeric_limits<float>::max_digits10);
-        out << "DLSS5IT 2\n" << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
-            << ' ' << comparison << '\n'
+        out << "DLSS5IT 3\n" << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
+            << ' ' << comparison << ' ' << english << '\n'
             << manual.left << ' ' << manual.top << ' ' << manual.right << ' ' << manual.bottom << '\n';
         const auto write = [&](const Profile& p) {
             const auto& s = p.settings;
@@ -100,8 +100,11 @@ struct Preferences {
         std::string signature, end;
         int version = 0, modeNumber = 0;
         auto& r = result.manual;
-        input >> signature >> version >> result.slot >> modeNumber >> result.direct >> result.stats
-              >> result.comparison >> r.left >> r.top >> r.right >> r.bottom;
+        if (!(input >> signature >> version) || signature!="DLSS5IT" || version<1 || version>3)
+            throw std::runtime_error("Préférences invalides.");
+        input >> result.slot >> modeNumber >> result.direct >> result.stats >> result.comparison;
+        if (version>=3) input >> result.english;
+        input >> r.left >> r.top >> r.right >> r.bottom;
         result.mode = ViewMode(modeNumber);
         const auto read = [&](Profile& p) {
             auto& s = p.settings;
@@ -109,7 +112,7 @@ struct Preferences {
             input >> p.extended >> m.intensity >> m.tone >> m.structure >> m.style >> m.mask
                   >> s.feedback >> s.gain >> s.split >> s.scale >> s.count >> s.livePasses
                   >> s.hz >> s.temporal >> s.compareLive >> s.effect >> s.motion >> s.liveLoop >> s.liveBeta;
-            if (version==2) {
+            if (version>=2) {
                 input >> s.optical >> s.stabilize >> s.protectHud >> s.stability >> s.opticalQuality >> s.hudCount;
                 if (!s.hudCount || s.hudCount>s.hud.size()) throw std::runtime_error("Nombre de zones invalide.");
                 for (unsigned i=0; i<s.hudCount; ++i) {
@@ -120,8 +123,7 @@ struct Preferences {
         };
         read(result.current);
         for (auto& p : result.profiles) read(p);
-        if (!(input >> end) || signature!="DLSS5IT" || (version!=1 && version!=2) || end!="end" ||
-            !(input >> std::ws).eof() || !result.valid())
+        if (!(input >> end) || end!="end" || !(input >> std::ws).eof() || !result.valid())
             throw std::runtime_error("Préférences invalides.");
         return result;
     }

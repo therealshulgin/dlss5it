@@ -20,9 +20,11 @@ int main() try {
     require(fs::create_directory(root),"Temporary directory");
     const auto path = root / L"préférences.txt";
     Preferences config = Preferences::load(path);
-    require(!fs::exists(path) && config.current.settings.livePasses==1 &&
+    require(!fs::exists(path) && config.english && config.current.settings.livePasses==1 &&
             config.profiles[1].settings.livePasses==10 && config.profiles[2].extended,"Factory settings");
     config.save(path);
+    require(Preferences::load(path).english,"English saved");
+    config.english = false;
     config.slot = 2;
     config.mode = ViewMode::Track;
     config.direct = false;
@@ -48,7 +50,7 @@ int main() try {
     config.save(path);
     const auto expected = config.encode();
     auto loaded = Preferences::load(path);
-    require(loaded.encode()==expected && loaded.current.settings.scale==s.scale &&
+    require(!loaded.english && loaded.encode()==expected && loaded.current.settings.scale==s.scale &&
             loaded.mode==ViewMode::Track && EqualRect(&loaded.manual,&config.manual) &&
             loaded.profiles[0].settings.hz==1 && loaded.profiles[2].settings.livePasses==100,
             "Profiles and last session");
@@ -67,7 +69,11 @@ int main() try {
     reject([&]{ loaded.save(path); });
     reject([&]{ Preferences::decode(expected + " x"); });
     reject([&]{ Preferences::decode(expected.substr(0,expected.size()-3)); });
-    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"3")); });
+    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"4")); });
+    const std::string header="DLSS5IT 3\n2 1 0 0 2 ";
+    require(expected.starts_with(header+"0\n"),"French language marker");
+    for (const char* value : {"2","-1","fr",""})
+        reject([&]{ Preferences::decode(std::string(expected).replace(header.size(),1,value)); });
     loaded=config;
     loaded.current.settings.hudCount=5;
     reject([&]{ loaded.encode(); });
@@ -80,8 +86,13 @@ int main() try {
     const std::string v1row="0 1 1 1 0 1 1 1 0.5 0.5 10 5 5 1 0 1 1 0 0.5\n";
     auto legacy=Preferences::decode("DLSS5IT 1\n1 2 1 1 1\n0 0 0 0\n"+v1row+v1row+v1row+v1row+"end\n");
     const auto& old=legacy.current.settings;
-    require(old.motion && old.livePasses==5 && !old.optical && !old.stabilize && !old.protectHud &&
+    require(legacy.english && old.motion && old.livePasses==5 && !old.optical && !old.stabilize && !old.protectHud &&
             legacy.profiles[2].settings.temporal && legacy.mode==ViewMode::Monitor,"Legacy profiles");
+    const auto v2="DLSS5IT 2\n2 1 0 0 2\n"+expected.substr(header.size()+2);
+    auto migrated=Preferences::decode(v2);
+    require(migrated.english,"Version 2 defaults to English");
+    migrated.english=false;
+    require(migrated.encode()==expected,"Version 2 preserves all profiles and geometry");
     reject([&]{ Preferences::decode(std::string(expected).replace(10,1,"-1")); });
     reject([&]{ Preferences::decode(std::string(expected).replace(12,1,"3")); });
     require(Preferences::load(path).encode()==expected,"Validation protects previous settings");

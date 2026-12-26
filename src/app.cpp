@@ -2,6 +2,7 @@
 #include "landscape.hpp"
 #include <type_traits>
 #include "preferences.hpp"
+#include "ui_messages.hpp"
 #include "window_source.hpp"
 #ifdef LENS_UI_TEST
 #include "presenter.hpp"
@@ -202,13 +203,17 @@ struct Panel {
 #ifdef LENS_UI_TEST
     fs::path testPreferencePath;
     ImVec2 featureToggles[3]{}, editorTop{}, editorBottom{};
-    ImVec2 openPoint{};
+    ImVec2 openPoint{},languagePoints[2]{};
 #endif
+    const char* tr(const char* english,const char* french) const {
+        return prefs.english ? english : french;
+    }
+
     fs::path preferencePath() const {
 #ifdef LENS_UI_TEST
         if (!testPreferencePath.empty()) return testPreferencePath;
 #endif
-        return root/"local/preferences-v2.txt";
+        return root/"local/preferences-v3.txt";
     }
 
     void restorePreferences() {
@@ -216,8 +221,10 @@ struct Panel {
         autoSave=false;
         try {
             auto path=preferencePath();
-            if (path==root/"local/preferences-v2.txt" && !fs::exists(path))
-                path=root/"local/preferences-v1.txt";
+            if (path==root/"local/preferences-v3.txt" && !fs::exists(path)) {
+                path=root/"local/preferences-v2.txt";
+                if (!fs::exists(path)) path=root/"local/preferences-v1.txt";
+            }
             prefs=Preferences::load(path);
             lastSaved=prefs.encode();
             autoSave=true;
@@ -473,10 +480,14 @@ struct Panel {
 
     void fileDialog(bool save) {
         wchar_t path[32768]{};
-        if (save) swprintf_s(path,L"DLSS5IT-passe-%03d-gain-%.2f.png",state.step,settings.gain);
+        if (save) swprintf_s(path,L"DLSS5IT-%ls-%03d-gain-%.2f.png",
+                             prefs.english ? L"pass" : L"passe",state.step,settings.gain);
         OPENFILENAMEW dialog{};
         dialog.lStructSize=sizeof(dialog); dialog.hwndOwner=window;
-        dialog.lpstrFilter=L"Image PNG\0*.png\0\0"; dialog.lpstrFile=path;
+        dialog.lpstrFilter=prefs.english ? L"PNG image\0*.png\0\0" : L"Image PNG\0*.png\0\0";
+        dialog.lpstrTitle=save ? (prefs.english ? L"Export PNG" : L"Exporter un PNG")
+                              : (prefs.english ? L"Open PNG" : L"Ouvrir un PNG");
+        dialog.lpstrFile=path;
         dialog.nMaxFile=DWORD(std::size(path)); dialog.lpstrDefExt=L"png";
         dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?0:OFN_FILEMUSTEXIST);
         const auto runs = root / "runs";
@@ -554,7 +565,8 @@ struct Panel {
         ui::SameLine(0,u(10));
         ui::SetNextItemWidth(-1);
         ui::DragScalar("##entry",type,&val,integral ? .3f : .005f,&lo,&hi,format,ImGuiSliderFlags_AlwaysClamp);
-        if (ui::IsItemHovered()) ui::SetTooltip("Glisser ou double-cliquer pour saisir la valeur.");
+        if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Drag or double-click to enter a value.",
+                                                        "Glisser ou double-cliquer pour saisir la valeur."));
         ui::PopID();
     }
     void slider(const char* label,float& v,float min,float max, const char* fmt="%.2f") {
@@ -614,39 +626,76 @@ struct Panel {
         return pressed;
     }
 
+    void languageSwitch() {
+        ui::PushFont(bold);
+        auto* draw=ui::GetWindowDrawList();
+        const auto start=ui::GetCursorScreenPos();
+        const float width=u(42),height=u(30);
+        draw->AddRectFilled(start,{start.x+2*width,start.y+height},ui::GetColorU32(grey),u(8));
+        for (int i=0;i<2;++i) {
+            if (i) ui::SameLine(0,0);
+            const char* label=i ? "FR" : "EN";
+            const auto pos=ui::GetCursorScreenPos();
+            if (ui::InvisibleButton(label,{width,height},ImGuiButtonFlags_EnableNav) && prefs.english!=(i==0)) {
+                prefs.english=(i==0);
+                savePreferences();
+            }
+            const bool active=prefs.english==(i==0);
+            const bool hover=ui::IsItemHovered();
+            if (hover) {
+                ui::SetMouseCursor(ImGuiMouseCursor_Hand);
+                ui::SetTooltip("%s",i ? "Français" : "English");
+            }
+            if (active || hover)
+                draw->AddRectFilled({pos.x+u(2),pos.y+u(2)},{pos.x+width-u(2),pos.y+height-u(2)},
+                                    ui::GetColorU32(active ? accent : hot),u(6));
+            const auto size=ui::CalcTextSize(label);
+            draw->AddText({pos.x+(width-size.x)*.5f,pos.y+(height-size.y)*.5f},
+                          ui::GetColorU32(active ? dark : hover ? ink : muted),label);
+#ifdef LENS_UI_TEST
+            languagePoints[i]={pos.x+width*.5f,pos.y+height*.5f};
+#endif
+        }
+        ui::PopFont();
+    }
+
     void header() {
-        if (tab("Direct",3,direct,101,42)) {
+        if (tab(tr("Live","Direct"),3,direct,101,42)) {
             if (!direct && state.running) request(Task::Stop);
             direct=true;
         }
         ui::SameLine();
-        if (tab("Laboratoire",4,!direct,142,42)) {
+        if (tab(tr("Lab","Laboratoire"),4,!direct,prefs.english ? 92.f : 142.f,42)) {
             stopLens();
             direct=false;
         }
-        const float right=ui::GetWindowWidth()-u(20);
+        const float right=ui::GetWindowWidth()-u(124);
+        const bool compact=ui::GetWindowWidth()<u(1080);
         const auto& m=settings.model;
         if (std::max({m.intensity,m.tone,m.structure})>1) {
             ui::SameLine(0,u(14));
             ui::AlignTextToFramePadding();
-            ui::TextColored(warn,"Forces > 1");
+            ui::TextColored(warn,"%s",compact && !direct && canResume ? "> 1" : tr("Strength > 1","Forces > 1"));
             if (ui::IsItemHovered())
-                ui::SetTooltip("Intensité %.2f   ·   Tonalité %.2f   ·   Structure %.2f\nRisque de saturation.",
+                ui::SetTooltip(tr("Intensity %.2f   ·   Tone %.2f   ·   Structure %.2f\nColors may clip.",
+                                  "Intensité %.2f   ·   Tonalité %.2f   ·   Structure %.2f\nRisque de saturation."),
                     m.intensity,m.tone,m.structure);
         }
         if (!direct) {
             if (canResume) {
                 ui::SameLine(0,u(14));
                 ui::BeginDisabled(finishing || state.live || state.busy);
-                if (button("Retour au direct",158,1,36)) resumeLens();
+                if (button(compact ? tr("Back","Retour") : tr("Back to live","Retour au direct"),
+                           compact ? 98.f : 158.f,1,36)) resumeLens();
                 ui::EndDisabled();
-                if (ui::IsItemHovered()) ui::SetTooltip("Reprendre la capture. L’historique du labo sera effacé.");
+                if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Resume capture and clear the lab history.",
+                                                                "Reprendre la capture. L’historique du labo sera effacé."));
             }
             ui::SameLine(right-u(358));
             ui::BeginDisabled(finishing || state.running || state.live);
             ui::SetNextItemWidth(u(110));
-            if (ui::BeginCombo("##sample","Scènes")) {
-                const char* demos[]{"Mire","Lac","Canal"};
+            if (ui::BeginCombo("##sample",tr("Scenes","Scènes"))) {
+                const char* demos[]{tr("Test pattern","Mire"),tr("Lake","Lac"),"Canal"};
                 int i=0;
                 for (auto* name : demos) {
                     if (ui::Selectable(name)) { request({Task::Demo,i}); offset={}; zoomFactor=1; }
@@ -661,19 +710,22 @@ struct Panel {
                 ui::EndCombo();
             }
             ui::SameLine();
-            if (button("Ouvrir PNG",116)) fileDialog(false);
+            if (button(tr("Open PNG","Ouvrir PNG"),116)) fileDialog(false);
             ui::SameLine();
-            if (button("Exporter",116)) fileDialog(true);
-            if (ui::IsItemHovered()) ui::SetTooltip("Enregistrer le PNG et ses réglages dans un fichier .png.json.");
+            if (button(tr("Export","Exporter"),116)) fileDialog(true);
+            if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Save a PNG and its settings in a separate .png.json file.",
+                                                            "Enregistrer le PNG et ses réglages dans un fichier .png.json."));
             ui::EndDisabled();
         } else {
             ui::SameLine(right-u(404));
-            toggle("Statistiques",showStats,nullptr,126);
+            toggle(tr("Statistics","Statistiques"),showStats,nullptr,126);
             ui::SameLine(right-u(253));
             ui::AlignTextToFramePadding();
-            ui::TextColored(muted,"Arrêt d’urgence"); ui::SameLine(0,u(14));
+            ui::TextColored(muted,"%s",tr("Emergency stop","Arrêt d’urgence")); ui::SameLine(0,u(14));
             ui::TextColored(warn,"Ctrl + Alt + X");
         }
+        ui::SameLine(ui::GetWindowWidth()-u(106));
+        languageSwitch();
         space(3);
         ui::Separator();
         space(2);
@@ -717,12 +769,14 @@ struct Panel {
     }
 
     void hudControls() {
-        if (toggle("Protection du HUD",settings.protectHud,
-            "Restituer les pixels de la source dans les zones choisies.\nPar défaut, le bandeau supérieur est protégé."))
+        if (toggle(tr("HUD protection","Protection du HUD"),settings.protectHud,
+            tr("Keep the original pixels in selected areas.\nThe top strip is protected by default.",
+               "Restituer les pixels de la source dans les zones choisies.\nPar défaut, le bandeau supérieur est protégé.")))
             editHud=settings.protectHud;
         if (!settings.protectHud) { editHud=drawing=false; return; }
-        if (button(editHud ? "Terminer le tracé" :
-                   std::format("Modifier les zones  ·  {}",settings.hudCount).c_str(),-1,editHud?2:0,30))
+        if (button(editHud ? tr("Done editing","Terminer le tracé") :
+                   std::format("{}  ·  {}",tr("Edit regions","Modifier les zones"),settings.hudCount).c_str(),
+                   -1,editHud?2:0,30))
             editHud=!editHud;
         if (!editHud) return;
         hudIndex=std::min(hudIndex,settings.hudCount-1);
@@ -741,23 +795,23 @@ struct Panel {
         ui::EndDisabled();
         ui::SameLine();
         ui::BeginDisabled(settings.hudCount<=1);
-        if (button("Retirer",-1,0,29)) {
+        if (button(tr("Remove","Retirer"),-1,0,29)) {
             for (unsigned i=hudIndex+1;i<settings.hudCount;++i) settings.hud[i-1]=settings.hud[i];
             settings.hud[--settings.hudCount]={};
             hudIndex=std::min(hudIndex,settings.hudCount-1);
         }
         ui::EndDisabled();
         ui::PushFont(captionFont);
-        ui::TextWrapped("Glisser dans l’aperçu pour tracer la zone %u.",hudIndex+1);
+        ui::TextWrapped(tr("Drag in the preview to draw region %u.","Glisser dans l’aperçu pour tracer la zone %u."),hudIndex+1);
         ui::PopFont();
         auto& box=settings.hud[hudIndex];
-        if (button("Haut",66,0,27)) box={0,0,1,.12f};
+        if (button(tr("Top","Haut"),66,0,27)) box={0,0,1,.12f};
         ui::SameLine();
-        if (button("Bas",66,0,27)) box={0,.83f,1,1};
+        if (button(tr("Bottom","Bas"),72,0,27)) box={0,.83f,1,1};
         ui::SameLine();
-        if (button("Gauche",71,0,27)) box={0,0,.2f,1};
+        if (button(tr("Left","Gauche"),71,0,27)) box={0,0,.2f,1};
         ui::SameLine();
-        if (button("Droite",-1,0,27)) box={.8f,0,1,1};
+        if (button(tr("Right","Droite"),-1,0,27)) box={.8f,0,1,1};
         ui::PopID();
     }
 
@@ -818,14 +872,15 @@ struct Panel {
             d->AddText({p.x+u(8),p.y+u(4)},ui::GetColorU32(ink),value.c_str());
         };
         if (direct && settings.effect && settings.protectHud && editHud) hudEditor(d,a,b);
-        else if (direct) tag(settings.liveLoop ? state.loopPaused ? "Boucle en pause" : "Boucle en direct" : "Aperçu",false);
+        else if (direct) tag(settings.liveLoop ? state.loopPaused ? tr("Loop paused","Boucle en pause")
+                                             : tr("Live loop","Boucle en direct") : tr("Preview","Aperçu"),false);
         if (compare || original) tag("Original",false);
-        if (!direct && !original) tag(std::format("Passe {:02}",state.step),true);
+        if (!direct && !original) tag(std::format("{} {:02}",tr("Pass","Passe"),state.step),true);
         d->PopClipRect();
     }
 
     void laboratory() {
-        const char* names[]{"Avant","Comparer","Après"};
+        const char* names[]{tr("Before","Avant"),tr("Compare","Comparer"),tr("After","Après")};
         int index=0;
         for (auto label : names) {
             if (button(label,index==1 ? 103.f : 78.f,display==index ? 2 : 0,30)) display=index;
@@ -836,10 +891,11 @@ struct Panel {
         if (button(std::format("{:.0f} %##zoom",zoomFactor*100).c_str(),92,0,30)) {
             offset={}; zoomFactor=1;
         }
-        if (ui::IsItemHovered()) ui::SetTooltip("Molette pour zoomer, clic droit pour déplacer.\nCliquer ici pour recadrer.");
+        if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Scroll to zoom and right-drag to pan.\nClick here to fit the image.",
+                                                        "Molette pour zoomer, clic droit pour déplacer.\nCliquer ici pour recadrer."));
         canvas(ui::GetContentRegionAvail().y-u(108));
         ui::AlignTextToFramePadding();
-        ui::TextColored(muted,"Passe  %02d / %02d",state.step,state.latest);
+        ui::TextColored(muted,"%s  %02d / %02d",tr("Pass","Passe"),state.step,state.latest);
         ui::SameLine();
         ui::BeginDisabled(!state.latest || state.running);
         if (button("0",36,0,29)) request({Task::Review,0});
@@ -847,25 +903,26 @@ struct Panel {
         int chosen=std::max(1,state.step);
         ui::SetNextItemWidth(-1);
         if (ui::SliderInt("##history",&chosen,std::max(1,state.oldest),std::max(1,state.latest),
-                          state.latest ? "%d" : "Historique",ImGuiSliderFlags_AlwaysClamp))
+                          state.latest ? "%d" : tr("History","Historique"),ImGuiSliderFlags_AlwaysClamp))
             request({Task::Review,chosen});
         ui::EndDisabled();
         const float unit=(avail()-32)/5;
         if (state.running) {
             if (button("Pause",unit*1.35f,1,39)) request(Task::Stop);
-        } else if (button(state.latest && state.latest<settings.count ? "Reprendre" : "Lancer",unit*1.35f,1,39))
+        } else if (button(state.latest && state.latest<settings.count ? tr("Resume","Reprendre") : tr("Run","Lancer"),unit*1.35f,1,39))
             request(Task::Run);
         ui::SameLine();
         ui::BeginDisabled(state.running);
-        if (button("+ 1 passe",unit,0,39)) request(Task::Step);
+        if (button(tr("+ 1 pass","+ 1 passe"),unit,0,39)) request(Task::Step);
         ui::SameLine();
-        if (button("Boucle",unit*.87f,0,39)) request(Task::Loop);
+        if (button(tr("Loop","Boucle"),unit*.87f,0,39)) request(Task::Loop);
         ui::SameLine();
-        if (button("Relancer",unit,0,39)) request(Task::Restart);
+        if (button(tr("Restart","Relancer"),unit,0,39)) request(Task::Restart);
         ui::EndDisabled();
         ui::SameLine();
-        if (button("Effacer",-1,0,39)) request(Task::Reset);
-        caption("Molette pour zoomer   ·   Clic droit pour déplacer   ·   Glisser pour comparer");
+        if (button(tr("Clear","Effacer"),-1,0,39)) request(Task::Reset);
+        caption(tr("Scroll to zoom   ·   Right-drag to pan   ·   Drag to compare",
+                   "Molette pour zoomer   ·   Clic droit pour déplacer   ·   Glisser pour comparer"));
     }
 
     void chooseSource() {
@@ -874,16 +931,18 @@ struct Panel {
         ui::SameLine(u(75));
         ui::SetNextItemWidth(-1);
         ui::BeginDisabled(lens.active() || finishing);
-        const char* label=selectedWindow.exists() ? selectedWindow.label.c_str() : "Choisir une fenêtre…";
+        const char* label=selectedWindow.exists() ? selectedWindow.label.c_str() :
+                                                  tr("Choose a window…","Choisir une fenêtre…");
         if (ui::BeginCombo("##source",label,ImGuiComboFlags_HeightLarge)) {
             if (ui::IsWindowAppearing()) choices=WindowSource::list();
-            if (button("Actualiser la liste",-1,0,29)) choices=WindowSource::list();
+            if (button(tr("Refresh list","Actualiser la liste"),-1,0,29)) choices=WindowSource::list();
             ui::Separator();
-            if (choices.empty()) caption("Aucune fenêtre disponible");
+            if (choices.empty()) caption(tr("No windows available","Aucune fenêtre disponible"));
             for (const auto& choice : choices) {
                 ui::PushID(choice.handle);
                 const bool current=choice.handle==selectedWindow.handle;
-                const auto entry=IsIconic(choice.handle) ? "Réduite   ·   "+choice.label : choice.label;
+                const auto entry=IsIconic(choice.handle) ?
+                    tr("Minimized   ·   ","Réduite   ·   ")+choice.label : choice.label;
                 if (ui::Selectable(entry.c_str(),current)) {
                     if (choice.exists()) selectWindow(choice.handle);
                     else warning="La fenêtre a été fermée. Rouvrir la liste des sources.";
@@ -897,24 +956,31 @@ struct Panel {
         }
         ui::EndDisabled();
         if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ui::SetTooltip("%s",lens.active() ? "Arrêter la lentille pour changer de source." :
-                           "La liste s’actualise à chaque ouverture.");
+            ui::SetTooltip("%s",lens.active() ?
+                tr("Stop capture to switch sources.","Arrêter la lentille pour changer de source.") :
+                tr("The list refreshes each time you open it.","La liste s’actualise à chaque ouverture."));
     }
 
     const char* followStatus() const {
         switch (location) {
-        case WindowState::Minimized: return "Fenêtre réduite. Restaurer le jeu pour reprendre.";
-        case WindowState::Hidden: return "Fenêtre masquée. Suivi en pause.";
-        case WindowState::TooSmall: return "Agrandir la fenêtre pour reprendre.";
-        case WindowState::Background: return "Suivi en pause. Revenir au jeu pour reprendre.";
-        case WindowState::Closed: return "Fenêtre fermée. Choisir une nouvelle source.";
-        default: return "Ajustement à la fenêtre…";
+        case WindowState::Minimized:
+            return tr("Window minimized. Restore the game to resume.","Fenêtre réduite. Restaurer le jeu pour reprendre.");
+        case WindowState::Hidden:
+            return tr("Window hidden. Tracking paused.","Fenêtre masquée. Suivi en pause.");
+        case WindowState::TooSmall:
+            return tr("Enlarge the window to resume.","Agrandir la fenêtre pour reprendre.");
+        case WindowState::Background:
+            return tr("Tracking paused. Return to the game to resume.","Suivi en pause. Revenir au jeu pour reprendre.");
+        case WindowState::Closed:
+            return tr("Window closed. Choose a new source.","Fenêtre fermée. Choisir une nouvelle source.");
+        default: return tr("Matching the window size…","Ajustement à la fenêtre…");
         }
     }
 
     void displayModes() {
         const float third=(avail()-16)/3;
         ui::BeginDisabled(lens.active() || finishing);
+        ui::PushID("view-modes");
         auto choose=[&](ViewMode value,const char* label) {
             if (value!=ViewMode::Free) ui::SameLine();
             if (tab(label,int(value),mode==value,value==ViewMode::Monitor ? -1.f : third,43)
@@ -923,11 +989,12 @@ struct Panel {
                 mode=value;
             }
             if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && lens.active() && mode!=value)
-                ui::SetTooltip("Arrêter la capture pour choisir un autre mode.");
+                ui::SetTooltip(tr("Stop capture to switch modes.","Arrêter la capture pour choisir un autre mode."));
         };
-        choose(ViewMode::Free,"Fenêtre flottante");
-        choose(ViewMode::Track,"Fenêtre suivie");
-        choose(ViewMode::Monitor,"Plein écran");
+        choose(ViewMode::Free,tr("Floating window","Fenêtre flottante"));
+        choose(ViewMode::Track,tr("Track window","Fenêtre suivie"));
+        choose(ViewMode::Monitor,tr("Full screen","Plein écran"));
+        ui::PopID();
         ui::EndDisabled();
         if (mode==ViewMode::Track) chooseSource();
         else {
@@ -937,12 +1004,15 @@ struct Panel {
             info.cbSize=sizeof(info);
             if (monitor && GetMonitorInfoW(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&info)) r=info.rcMonitor;
             ui::AlignTextToFramePadding();
-            ui::TextColored(muted,"%s    ·    %ld × %ld px",monitor?"Écran":"Fenêtre transparente",
+            ui::TextColored(muted,"%s    ·    %ld × %ld px",
+                            monitor ? tr("Screen","Écran") : tr("Transparent window","Fenêtre transparente"),
                             r.right-r.left,r.bottom-r.top);
             if (!monitor) {
                 ui::SameLine(ui::GetWindowWidth()-u(300));
-                level("Opacité",opacity,0,100,"%d %%",75);
-                if (ui::IsItemHovered()) ui::SetTooltip("0 %% laisse voir le bureau. 100 %% affiche tout le traitement.");
+                level(tr("Opacity","Opacité"),opacity,0,100,tr("%d%%","%d %%"),75);
+                if (ui::IsItemHovered())
+                    ui::SetTooltip(tr("0%% shows the desktop. 100%% shows the processed image.",
+                                      "0 %% laisse voir le bureau. 100 %% affiche tout le traitement."));
             }
         }
     }
@@ -984,51 +1054,69 @@ struct Panel {
         }
         ui::SetCursorScreenPos({origin.x,end.y+dy+u(11)});
         ui::PushFont(bold);
-        ui::TextUnformatted(editing ? "Zones protégées" : free ? "Fenêtre transparente" :
-                            mode==ViewMode::Track ? "Suivi de la zone cliente" : "Moniteur entier");
+        ui::TextUnformatted(editing ? tr("Protected areas","Zones protégées") :
+                            free ? tr("Transparent window","Fenêtre transparente") :
+                            mode==ViewMode::Track ? tr("Tracking the window content","Suivi de la zone cliente") :
+                            tr("Entire monitor","Moniteur entier"));
         ui::PopFont();
         ui::PushFont(captionFont);
         ui::PushStyleColor(ImGuiCol_Text,muted);
-        ui::TextWrapped("%s",editing ? "Glisser pour tracer une zone. Ajuster sur l’image réelle après ouverture." :
-            free ? "Ouvre la fenêtre, déplace-la par sa barre de titre et tire sur ses bords pour la redimensionner." :
-            mode==ViewMode::Track ? "Le cadre suit la fenêtre choisie et se met en pause si elle passe au second plan." :
-            "Le panneau se réduit à l’ouverture. Ctrl + Alt + L rappelle les réglages.");
+        ui::TextWrapped("%s",
+            editing ? tr("Drag to draw an area. Fine-tune it in the live preview.",
+                         "Glisser pour tracer une zone. Ajuster sur l’image réelle après ouverture.") :
+            free ? tr("Open the window, drag its title bar to move it and drag its edges to resize it.",
+                      "Ouvre la fenêtre, déplace-la par sa barre de titre et tire sur ses bords pour la redimensionner.") :
+            mode==ViewMode::Track ?
+            tr("The overlay follows the selected window and pauses when it moves to the background.",
+               "Le cadre suit la fenêtre choisie et se met en pause si elle passe au second plan.") :
+            tr("The panel minimizes when you start. Press Ctrl + Alt + L to show the settings.",
+               "Le panneau se réduit à l’ouverture. Ctrl + Alt + L rappelle les réglages."));
         ui::PopStyleColor();
         ui::PopFont();
     }
 
     void statistics() {
-        ui::Text("%.1f i/s   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   Après capture %.2f ms",
+        ui::Text(tr("%.1f fps   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   After capture %.2f ms",
+                    "%.1f i/s   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   Après capture %.2f ms"),
                  state.fps,state.gpuMs,state.p95,state.postAcquireMs);
         if (ui::IsItemHovered())
-            ui::SetTooltip("Après capture : de l’acquisition à l’appel de présentation.\n"
-                           "Hors délai de la source, du compositeur et de l’écran. Horodatage WGC %+.1f ms.",state.age);
-        ui::TextColored(muted,"%llu distinctes   ·   %llu écartées   ·   %u Mio VRAM   ·   %u Mio RAM",
+            ui::SetTooltip(tr("Time from frame acquisition to the presentation call.\n"
+                              "Excludes source, compositor and display latency. WGC timestamp %+.1f ms.",
+                              "Après capture : de l’acquisition à l’appel de présentation.\n"
+                              "Hors délai de la source, du compositeur et de l’écran. Horodatage WGC %+.1f ms."),state.age);
+        ui::TextColored(muted,tr("%llu unique frames   ·   %llu dropped   ·   %u MiB VRAM   ·   %u MiB RAM",
+                                 "%llu distinctes   ·   %llu écartées   ·   %u Mio VRAM   ·   %u Mio RAM"),
                         state.distinct,state.dropped,state.vram,state.ram);
         if (ui::IsItemHovered())
-            ui::SetTooltip("%llu présentations   ·   %llu itérations   ·   %llu coupes\n"
-                           "%s %.2f ms   ·   Stabilisation %.2f ms   ·   Image %.2f ms\n"
-                           "Images écartées à la lecture de la capture.",
-                           state.frames,state.iterations,state.cuts,state.optical ? "Optical Flow (durée totale)" : "Mouvement",state.motionMs,state.stabilityMs,state.frameMs);
+            ui::SetTooltip(tr("%llu frames presented   ·   %llu iterations   ·   %llu scene cuts\n"
+                              "%s %.2f ms   ·   Stabilization %.2f ms   ·   Frame %.2f ms\n"
+                              "Dropped frames are discarded when reading the capture queue.",
+                              "%llu présentations   ·   %llu itérations   ·   %llu coupes\n"
+                              "%s %.2f ms   ·   Stabilisation %.2f ms   ·   Image %.2f ms\n"
+                              "Images écartées à la lecture de la capture."),
+                           state.frames,state.iterations,state.cuts,
+                           state.optical ? tr("Optical Flow (total)","Optical Flow (durée totale)") :
+                                           tr("Motion","Mouvement"),
+                           state.motionMs,state.stabilityMs,state.frameMs);
     }
 
     void shortcuts() {
         auto key=[&](const char* chord,const char* action,bool available=true) {
             ui::TextColored(available ? ink : muted,"%s",chord);
             ui::SameLine();
-            ui::TextColored(muted,"%s",available ? action : "Indisponible");
+            ui::TextColored(muted,"%s",available ? action : tr("Unavailable","Indisponible"));
         };
         const float half=ui::GetWindowWidth()*.5f;
         const bool tracking=mode==ViewMode::Track;
-        key("Ctrl + Alt + L",tracking || mode==ViewMode::Monitor ? "Panneau" : "Verrouiller");
+        key("Ctrl + Alt + L",tracking || mode==ViewMode::Monitor ? tr("Panel","Panneau") : tr("Lock","Verrouiller"));
         ui::SameLine(half);
         key("Ctrl + Alt + Pg↑ / Pg↓","Passes",!lens.active() || lens.passKeys());
-        key("Ctrl + Alt + C","Figer");
+        key("Ctrl + Alt + C",tr("Freeze","Figer"));
         ui::SameLine(half);
-        key("Ctrl + Alt + E","Effet",!lens.active() || lens.effectKey());
-        key("Ctrl + Alt + F",lens.full() ? "Retour" : "Plein écran");
+        key("Ctrl + Alt + E",tr("Effect","Effet"),!lens.active() || lens.effectKey());
+        key("Ctrl + Alt + F",lens.full() ? tr("Back","Retour") : tr("Full screen","Plein écran"));
         ui::SameLine(half);
-        key("Ctrl + Alt + X","Arrêter");
+        key("Ctrl + Alt + X",tr("Stop","Arrêter"));
     }
 
     void live() {
@@ -1042,11 +1130,14 @@ struct Panel {
         else {
             ui::BeginChild("##how",{0,height},ImGuiChildFlags_AlwaysUseWindowPadding);
             if (active && streaming && !tracking && lens.suspended()) {
-                heading(lens.view().target ? "Source sans image" : "En attente d’une fenêtre");
-                ui::TextWrapped("Place la fenêtre transparente sur un jeu, une photo ou une vidéo. Le traitement démarre automatiquement.");
+                heading(lens.view().target ? tr("No frames from source","Source sans image") :
+                                             tr("Waiting for a window","En attente d’une fenêtre"));
+                ui::TextWrapped("%s",
+                    tr("Place the transparent window over a game, photo or video. Processing starts automatically.",
+                       "Place la fenêtre transparente sur un jeu, une photo ou une vidéo. Le traitement démarre automatiquement."));
             } else if (active) {
-                heading(tracking ? "Suivi de fenêtre" : "Capture en cours");
-                ui::TextWrapped("%s",tracking ? followStatus() : state.message.c_str());
+                heading(tracking ? tr("Window tracking","Suivi de fenêtre") : tr("Capturing","Capture en cours"));
+                ui::TextWrapped("%s",tracking ? followStatus() : uiMessage(state.message,prefs.english).c_str());
             } else instructions();
             ui::EndChild();
         }
@@ -1055,7 +1146,9 @@ struct Panel {
         ui::BeginDisabled(finishing);
         if (!active) {
             ui::BeginDisabled(tracking && !selectedWindow.exists());
-            if (button(tracking ? "Suivre la fenêtre" : full ? "Activer le plein écran" : "Ouvrir la fenêtre",-1,1,39)) {
+            if (button(tracking ? tr("Start tracking","Suivre la fenêtre") :
+                       full ? tr("Go full screen","Activer le plein écran") :
+                       tr("Open window","Ouvrir la fenêtre"),-1,1,39)) {
                 startLens();
                 // A second click must not land on Lock or Full screen when
                 // the row of buttons replaces the Open button.
@@ -1070,16 +1163,17 @@ struct Panel {
             const float size=(avail()-24)/4;
             ui::BeginDisabled(GetTickCount64()<actionsAfter);
             ui::BeginDisabled(!ready && !tracking);
-            if (button(tracking ? "Jouer" : full ? "Masquer" : "Verrouiller",size,1,39)) lens.lock(true);
+            if (button(tracking ? tr("Play","Jouer") :
+                       full ? tr("Hide","Masquer") : tr("Lock","Verrouiller"),size,1,39)) lens.lock(true);
             ui::SameLine();
-            if (button(full ? "Retour" : "Plein écran",size,0,39)) shortcut(712);
+            if (button(full ? tr("Back","Retour") : tr("Full screen","Plein écran"),size,0,39)) shortcut(712);
             ui::EndDisabled();
             ui::SameLine();
             ui::BeginDisabled(!ready);
-            if (button("Figer au labo",size,0,39)) stopLens(true);
+            if (button(tr("Freeze to Lab","Figer au labo"),size,0,39)) stopLens(true);
             ui::EndDisabled();
             ui::SameLine();
-            if (button("Arrêter",-1,0,39)) stopLens();
+            if (button(tr("Stop","Arrêter"),-1,0,39)) stopLens();
             ui::EndDisabled();
         }
         ui::EndDisabled();
@@ -1099,22 +1193,27 @@ struct Panel {
         noticeUntil=GetTickCount64()+2200;
     }
     void profileControls() {
-        static constexpr const char* names[]{"Direct","Laboratoire","Expérimental"};
+        const char* names[]{tr("Live","Direct"),tr("Lab","Laboratoire"),tr("Experimental","Expérimental")};
         ui::SetNextItemWidth(u(avail()-161));
         ui::Combo("##profil",&prefs.slot,names,int(std::size(names)));
-        if (ui::IsItemHovered()) ui::SetTooltip("Choisir un profil à charger ou à enregistrer.");
+        if (ui::IsItemHovered())
+            ui::SetTooltip(tr("Choose a profile to load or save.","Choisir un profil à charger ou à enregistrer."));
         ui::SameLine();
-        if (button("Charger",76,0,30)) loadProfile();
-        if (ui::IsItemHovered()) ui::SetTooltip("Appliquer les réglages du profil %s.",names[prefs.slot]);
+        if (button(tr("Load","Charger"),76,0,30)) loadProfile();
+        if (ui::IsItemHovered())
+            ui::SetTooltip(tr("Apply settings from the %s profile.",
+                              "Appliquer les réglages du profil %s."),names[prefs.slot]);
         ui::SameLine();
         ui::BeginDisabled(!persistence);
-        if (button("Sauver",-1,0,30)) savePreferences(true);
-        if (ui::IsItemHovered()) ui::SetTooltip("Remplacer le profil %s par les réglages actuels.",names[prefs.slot]);
+        if (button(tr("Save","Sauver"),-1,0,30)) savePreferences(true);
+        if (ui::IsItemHovered())
+            ui::SetTooltip(tr("Overwrite the %s profile with the current settings.",
+                              "Remplacer le profil %s par les réglages actuels."),names[prefs.slot]);
         ui::EndDisabled();
     }
 
     void resolution() {
-        slider("Échelle",settings.scale,.125f,1.f,"%.3f ×");
+        slider(tr("Scale","Échelle"),settings.scale,.125f,1.f,"%.3f ×");
         const float width=(avail()-24)/4;
         auto preset=[&](float value,const char* label) {
             if (value>1.f/3) ui::SameLine();
@@ -1123,20 +1222,22 @@ struct Panel {
             if (ui::IsItemHovered()) {
                 const auto axis=[&](unsigned n) { return std::clamp(std::lround(n*value),64L,8192L); };
                 if (state.live && state.presentedWidth && state.presentedHeight)
-                    ui::SetTooltip("Calcul en %ld × %ld px",axis(state.presentedWidth),axis(state.presentedHeight));
-                else ui::SetTooltip("Échelle de calcul %.2f %%",100*value);
+                    ui::SetTooltip(tr("Processing at %ld × %ld px","Calcul en %ld × %ld px"),
+                                   axis(state.presentedWidth),axis(state.presentedHeight));
+                else ui::SetTooltip(tr("Processing scale %.2f%%","Échelle de calcul %.2f %%"),100*value);
             }
         };
-        preset(1.f/3,"33 %"); preset(.5f,"50 %"); preset(2.f/3,"67 %"); preset(1,"100 %");
+        preset(1.f/3,tr("33%","33 %")); preset(.5f,tr("50%","50 %"));
+        preset(2.f/3,tr("67%","67 %")); preset(1,tr("100%","100 %"));
     }
 
     void controls() {
         auto& m=settings.model;
         const float half=(avail()-8)*.5f;
         ui::PushFont(bold);
-        if (button(direct ? "Rendu" : "Série",half,modelPage ? 0 : 2,35)) modelPage=false;
+        if (button(direct ? tr("Rendering","Rendu") : tr("Series","Série"),half,modelPage ? 0 : 2,35)) modelPage=false;
         ui::SameLine();
-        if (button("Modèle",-1,modelPage ? 2 : 0,35)) modelPage=true;
+        if (button(tr("Model","Modèle"),-1,modelPage ? 2 : 0,35)) modelPage=true;
         ui::PopFont();
         auto group=[&](const char* label) {
             space(1); ui::Separator(); space(1);
@@ -1154,80 +1255,90 @@ struct Panel {
         space(1);
         if (!modelPage && direct) {
             ui::BeginDisabled(lens.active() || finishing);
-            toggle("Bureau à distance",streaming,
-                   "Garder DLSS5IT visible dans Moonlight, Parsec et les partages d’écran.\n"
-                   "Une application à la fois. Désactiver pour traiter le bureau complet en local.");
+            toggle(tr("Remote desktop","Bureau à distance"),streaming,
+                   tr("Keep DLSS5IT visible in Moonlight, Parsec and screen sharing.\n"
+                      "Processes one app at a time. Turn off to process the entire desktop locally.",
+                      "Garder DLSS5IT visible dans Moonlight, Parsec et les partages d’écran.\n"
+                      "Une application à la fois. Désactiver pour traiter le bureau complet en local."));
             ui::EndDisabled();
-            toggle("Traitement neuronal",settings.effect,"Désactiver pour afficher la source brute.  Ctrl + Alt + E");
+            toggle(tr("Neural rendering","Traitement neuronal"),settings.effect,
+                   tr("Turn off to see the original source.  Ctrl + Alt + E",
+                      "Désactiver pour afficher la source brute.  Ctrl + Alt + E"));
             ui::BeginDisabled(!settings.effect);
             level("Passes",settings.livePasses,1,maxLivePasses,"%d");
             presets(settings.livePasses);
             if (settings.livePasses>=10) {
                 ui::PushFont(captionFont);
-                ui::TextColored(warn,"Le débit peut fortement baisser.");
+                ui::TextColored(warn,tr("Frame rate may drop significantly.","Le débit peut fortement baisser."));
                 ui::PopFont();
             }
             resolution();
-            group("MOUVEMENT ET INTERFACE");
+            group(tr("MOTION AND HUD","MOUVEMENT ET INTERFACE"));
 #ifndef LENS_OPTICAL
             ui::BeginDisabled(!settings.optical);
 #endif
             toggle("NVIDIA Optical Flow",settings.optical,
 #ifdef LENS_OPTICAL
-                   "Guide la première passe par le mouvement matériel.\nL’historique de cette passe est activé automatiquement."
+                   tr("Use hardware motion estimates to guide the first pass.\nHistory turns on automatically for this pass.",
+                      "Guide la première passe par le mouvement matériel.\nL’historique de cette passe est activé automatiquement.")
 #else
-                   "Cette compilation ne contient pas Optical Flow."
+                   tr("Optical Flow is unavailable in this build.","Cette compilation ne contient pas Optical Flow.")
 #endif
             );
 #ifndef LENS_OPTICAL
             ui::EndDisabled();
 #endif
             if (settings.optical) {
-                if (button("Équilibré",half,settings.opticalQuality?0:2,28)) settings.opticalQuality=false;
+                if (button(tr("Balanced","Équilibré"),half,settings.opticalQuality?0:2,28)) settings.opticalQuality=false;
                 ui::SameLine();
-                if (button("Détaillé",-1,settings.opticalQuality?2:0,28)) settings.opticalQuality=true;
-                if (ui::IsItemHovered()) ui::SetTooltip("Grille de 1 px, coût élevé en haute résolution.");
+                if (button(tr("Detailed","Détaillé"),-1,settings.opticalQuality?2:0,28)) settings.opticalQuality=true;
+                if (ui::IsItemHovered())
+                    ui::SetTooltip(tr("Uses a 1 px grid. Slower at high resolutions.",
+                                      "Grille de 1 px, coût élevé en haute résolution."));
             }
-            toggle("Stabilisation temporelle",settings.stabilize,
-                   "Atténuer les variations entre captures, après la dernière passe.\nFonctionne aussi sans Optical Flow.");
-            if (settings.stabilize) slider("Stabilité",settings.stability,0.f,1.f);
+            toggle(tr("Temporal stabilization","Stabilisation temporelle"),settings.stabilize,
+                   tr("Reduce flicker between frames after the final pass.\nAlso works without Optical Flow.",
+                      "Atténuer les variations entre captures, après la dernière passe.\nFonctionne aussi sans Optical Flow."));
+            if (settings.stabilize) slider(tr("Stability","Stabilité"),settings.stability,0.f,1.f);
             hudControls();
-            group("AFFICHAGE ET BOUCLE");
-            toggle("Comparaison avant / après",settings.compareLive);
-            if (settings.compareLive) slider("Séparation",settings.split,0,1);
-            toggle("Boucle en direct",settings.liveLoop,"Réinjecter la sortie précédente dans la capture en cours.");
+            group(tr("DISPLAY AND LOOP","AFFICHAGE ET BOUCLE"));
+            toggle(tr("Compare before and after","Comparaison avant / après"),settings.compareLive);
+            if (settings.compareLive) slider(tr("Split","Séparation"),settings.split,0,1);
+            toggle(tr("Live loop","Boucle en direct"),settings.liveLoop,
+                   tr("Feed the previous output back into the current frame.",
+                      "Réinjecter la sortie précédente dans la capture en cours."));
             if (settings.liveLoop) {
                 slider("Feedback",settings.liveBeta,0,1);
-                level("Cadence",settings.hz,1,60,"%d / s");
+                level(tr("Rate","Cadence"),settings.hz,1,60,tr("%d/s","%d / s"));
                 ui::BeginDisabled(!lens.current(state));
                 const float third=(avail()-16)/3;
-                if (button(state.loopPaused ? "Reprendre" : "Pause",third,0,30)) request(Task::PauseLive);
+                if (button(state.loopPaused ? tr("Resume","Reprendre") : "Pause",third,0,30)) request(Task::PauseLive);
                 ui::SameLine();
                 ui::BeginDisabled(!state.loopPaused);
-                if (button("+ 1 étape",third,0,30)) request(Task::StepLive);
+                if (button(tr("+ 1 step","+ 1 étape"),third,0,30)) request(Task::StepLive);
                 ui::EndDisabled();
                 ui::SameLine();
-                if (button("Réinitialiser",-1,0,30)) request(Task::ResetLive);
+                if (button(tr("Reset","Réinitialiser"),-1,0,30)) request(Task::ResetLive);
                 ui::EndDisabled();
             }
             ui::EndDisabled();
         } else if (!modelPage) {
             level("Passes",settings.count,1,100,"%d");
             presets(settings.count);
-            level("Cadence",settings.hz,1,60,"%d / s");
+            level(tr("Rate","Cadence"),settings.hz,1,60,tr("%d/s","%d / s"));
             slider("Feedback",settings.feedback,0,1);
             ui::PushFont(captionFont);
-            caption("0   Original à chaque passe");
-            caption("1   Sortie précédente intégrale");
+            caption(tr("0   Original image on every pass","0   Original à chaque passe"));
+            caption(tr("1   Full output of the previous pass","1   Sortie précédente intégrale"));
             ui::PopFont();
-            group("HISTORIQUE");
-            toggle("Historique temporel",settings.temporal);
-            slider("Gain externe",settings.gain,0.f,4.f,"%.2f ×");
+            group(tr("HISTORY","HISTORIQUE"));
+            toggle(tr("Temporal history","Historique temporel"),settings.temporal);
+            slider(tr("Output gain","Gain externe"),settings.gain,0.f,4.f,"%.2f ×");
         } else {
             ui::BeginDisabled(direct && !settings.effect);
             const float high=extreme ? 10.f : 1.f;
-            slider("Intensité",m.intensity,0,high);
-            slider("Tonalité",m.tone,0,high);
+            slider(tr("Intensity","Intensité"),m.intensity,0,high);
+            slider(tr("Tone","Tonalité"),m.tone,0,high);
             slider("Structure",m.structure,0,high);
             ui::AlignTextToFramePadding();
             ui::TextUnformatted("Style");
@@ -1235,39 +1346,49 @@ struct Panel {
             ui::SetNextItemWidth(-1);
             ui::Combo("##style",&m.style,"Style 0\0Style 1\0Style 2\0");
             bool mask=m.mask!=0;
-            if (toggle("Masque automatique",mask,"Masque interne du modèle, indépendant des zones HUD.")) m.mask=mask;
-            if (toggle("Étendre les forces à 10",extreme) && !extreme) {
+            if (toggle(tr("Automatic mask","Masque automatique"),mask,
+                       tr("Use the model’s own mask independently of HUD areas.",
+                          "Masque interne du modèle, indépendant des zones HUD."))) m.mask=mask;
+            if (toggle(tr("Extend range to 10","Étendre les forces à 10"),extreme) && !extreme) {
                 m.intensity=std::min(m.intensity,1.f);
                 m.tone=std::min(m.tone,1.f);
                 m.structure=std::min(m.structure,1.f);
             }
-            if (extreme) ui::TextColored(warn,"Expérimental   ·   Saturation possible");
-            group("HISTORIQUE");
+            if (extreme)
+                ui::TextColored(warn,tr("Experimental   ·   May cause saturation",
+                                        "Expérimental   ·   Saturation possible"));
+            group(tr("HISTORY","HISTORIQUE"));
             const bool multi=direct && settings.livePasses>1 && !settings.liveLoop;
-            toggle(multi ? "Historique entre les passes" : "Historique temporel",settings.temporal,
-                   direct && settings.optical ? "Le guidage optique conserve son historique sur la première passe." :
-                   "Garder l’état interne du modèle entre les évaluations.");
+            toggle(multi ? tr("History between passes","Historique entre les passes") :
+                           tr("Temporal history","Historique temporel"),settings.temporal,
+                   direct && settings.optical ?
+                   tr("Optical Flow retains history for the first pass.",
+                      "Le guidage optique conserve son historique sur la première passe.") :
+                   tr("Preserve the model’s internal state between evaluations.",
+                      "Garder l’état interne du modèle entre les évaluations."));
             if (direct) {
                 ui::BeginDisabled(!settings.temporal || multi || settings.optical);
-                toggle("Estimation standard",settings.motion,
-                       "Guidage par blocs de 16 px. Activer l’historique à une passe\nou en boucle. Optical Flow est prioritaire.");
+                toggle(tr("Standard motion estimation","Estimation standard"),settings.motion,
+                       tr("Use 16 px blocks to estimate motion. Enable history with\na single pass or a live loop. Optical Flow takes priority.",
+                          "Guidage par blocs de 16 px. Activer l’historique à une passe\nou en boucle. Optical Flow est prioritaire."));
                 ui::EndDisabled();
-                if (settings.optical) caption("Optical Flow guide la première passe.");
+                if (settings.optical)
+                    caption(tr("Optical Flow guides the first pass.","Optical Flow guide la première passe."));
             }
-            group("SORTIE");
-            slider("Gain externe",settings.gain,0.f,4.f,"%.2f ×");
+            group(tr("OUTPUT","SORTIE"));
+            slider(tr("Output gain","Gain externe"),settings.gain,0.f,4.f,"%.2f ×");
             ui::PushFont(captionFont);
-            caption("Le gain agit après la dernière passe.");
+            caption(tr("Gain applies after the final pass.","Le gain agit après la dernière passe."));
             ui::PopFont();
             ui::EndDisabled();
             space();
-            if (button("Réglages d’origine",-1)) {
+            if (button(tr("Restore defaults","Réglages d’origine"),-1)) {
                 settings={};
                 extreme=editHud=drawing=false;
                 if (!direct) request(Task::Reset);
             }
         }
-        group("PROFILS LOCAUX");
+        group(tr("LOCAL PROFILES","PROFILS LOCAUX"));
         profileControls();
     }
 
@@ -1277,10 +1398,13 @@ struct Panel {
         ui::Begin("DLSS5IT",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|
             ImGuiWindowFlags_NoBringToFrontOnFocus|ImGuiWindowFlags_NoSavedSettings);
         if (state.deviceLost) {
-            heading("Moteur graphique arrêté");
-            ui::TextWrapped("%s",state.error.c_str());
-            ui::TextWrapped("Vérifier la disponibilité de la carte NVIDIA. La reprise conserve la source du laboratoire et efface les passes.");
-            if (button("Réinitialiser le moteur",240,1)) request(Task::Reinitialize);
+            heading(tr("Graphics engine stopped","Moteur graphique arrêté"));
+            ui::SameLine(ui::GetWindowWidth()-u(106));
+            languageSwitch();
+            ui::TextWrapped("%s",uiMessage(state.error,prefs.english).c_str());
+            ui::TextWrapped("%s",tr("Check that the NVIDIA GPU is available. Resetting keeps the lab source and clears the pass history.",
+                                   "Vérifier la disponibilité de la carte NVIDIA. La reprise conserve la source du laboratoire et efface les passes."));
+            if (button(tr("Reset engine","Réinitialiser le moteur"),240,1)) request(Task::Reinitialize);
             ui::End();
             return;
         }
@@ -1304,34 +1428,39 @@ struct Panel {
         ui::Separator();
         const auto& err=warning.empty()?state.error:warning;
         if (!err.empty()) {
-            ui::TextColored(warn,"%s",err.c_str());
-            if (ui::IsItemHovered()) ui::SetTooltip("%s",err.c_str());
+            const auto message=uiMessage(err,prefs.english);
+            ui::TextColored(warn,"%s",message.c_str());
+            if (ui::IsItemHovered()) ui::SetTooltip("%s",message.c_str());
         } else {
-            if (GetTickCount64()<noticeUntil) ui::TextColored(green,"%s",preferenceNotice.c_str());
+            if (GetTickCount64()<noticeUntil) ui::TextColored(green,"%s",uiMessage(preferenceNotice,prefs.english).c_str());
             else if (state.live && state.passesDone)
-                ui::TextColored(accent,"Calcul  %d / %d",state.passesDone,state.passesTarget);
+                ui::TextColored(accent,"%s  %d / %d",tr("Processing","Calcul"),state.passesDone,state.passesTarget);
             else if (state.live && state.firstFrame && state.livePasses)
-                ui::TextColored(green,"Direct  ·  %d passe%s",state.livePasses,state.livePasses>1 ? "s" : "");
-            else ui::TextColored(green,"%s",direct&&!state.live ? "En attente" : state.message.c_str());
+                ui::TextColored(green,"%s  ·  %d %s",tr("Live","Direct"),state.livePasses,
+                                state.livePasses==1 ? tr("pass","passe") : "passes");
+            else ui::TextColored(green,"%s",direct&&!state.live ? tr("Ready","En attente")
+                                                               : uiMessage(state.message,prefs.english).c_str());
             ui::SameLine(0,u(22));
             if (direct && !state.live) {
-                caption("SDR    ·    Capture à l’ouverture");
+                caption(tr("SDR    ·    Capture on demand","SDR    ·    Capture à l’ouverture"));
             } else if (state.live && state.firstFrame) {
-                ui::Text("Calcul  %u × %u    ·    Affichage  %u × %u",state.width,state.height,
-                         state.presentedWidth,state.presentedHeight);
+                ui::Text("%s  %u × %u    ·    %s  %u × %u",tr("Render","Calcul"),state.width,state.height,
+                         tr("Display","Affichage"),state.presentedWidth,state.presentedHeight);
                 if (showStats) {
                     ui::SameLine(0,u(24));
-                    ui::TextColored(muted,"NR total %.2f ms",state.ms);
+                    ui::TextColored(muted,"%s %.2f ms",tr("Total NR","NR total"),state.ms);
                 }
             } else if (state.live) {
-                caption("En attente d’image");
+                caption(tr("Waiting for a frame","En attente d’image"));
             } else {
                 const auto x=ui::GetCursorScreenPos();
                 ui::PushClipRect(x,{ui::GetWindowWidth()-u(465),x.y+u(25)},true);
-                ui::Text("%u × %u    ·    %s",state.width,state.height,state.source.c_str());
+                const auto* name=state.source=="Mire" ? tr("Test pattern","Mire") :
+                                 state.source=="Lac" ? tr("Lake","Lac") : state.source.c_str();
+                ui::Text("%u × %u    ·    %s",state.width,state.height,name);
                 ui::PopClipRect();
                 ui::SameLine(ui::GetWindowWidth()-u(435));
-                ui::TextColored(muted,"D3D12    ·    NR %.2f ms    ·    VRAM %u Mio",state.ms,state.vram);
+                ui::TextColored(muted,"D3D12    ·    NR %.2f ms    ·    VRAM %u %s",state.ms,state.vram,tr("MiB","Mio"));
             }
         }
         ui::End();
@@ -1573,7 +1702,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
             std::ofstream(projectRoot()/"local/ui-test.log",std::ios::app)<<"FAIL "<<e.what()<<'\n';
         } else {
             wchar_t message[2048]{};
-            MultiByteToWideChar(CP_UTF8,0,e.what(),-1,message,int(std::size(message)));
+            bool english=true;
+            try { english=Preferences::load(projectRoot()/"local/preferences-v3.txt").english; }
+            catch (const std::exception&) {} // Use English if preferences are unavailable.
+            const auto error=uiMessage(e.what(),english);
+            MultiByteToWideChar(CP_UTF8,0,error.c_str(),-1,message,int(std::size(message)));
             MessageBoxW(nullptr,message,L"DLSS5IT",MB_OK|MB_ICONERROR);
         }
     }

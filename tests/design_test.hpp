@@ -30,6 +30,10 @@ struct DesignTest {
             setAppIcons(window,dpi);
             checkIcons(window,dpi);
         }
+        p.testPreferencePath=p.root/"runs"/std::format("language-{}-{}",GetCurrentProcessId(),GetTickCount64())/"preferences-v3.txt";
+        p.restorePreferences();
+        if (!p.prefs.english || !p.autoSave || fs::exists(p.testPreferencePath))
+            throw std::runtime_error("Expected a fresh English session");
         p.direct=true;
         p.settings=Settings{};
     }
@@ -51,6 +55,10 @@ struct DesignTest {
             else point(.32f,.92f);
             io.AddMouseButtonEvent(0,frame==19 || frame==20);
         } else if (frame>=26 && frame<38) click(frame-26);
+        else if ((frame>=40 && frame<=42) || (frame>=50 && frame<=52)) {
+            move(p.languagePoints[frame<50 ? 1 : 0]);
+            io.AddMouseButtonEvent(0,frame==41 || frame==51);
+        }
         else move({1,1});
     }
     void check(Panel& p) {
@@ -70,7 +78,38 @@ struct DesignTest {
         if (frame==39) {
             if (s.optical || s.stabilize || s.protectHud || p.editHud || !s.effect)
                 throw std::runtime_error("Disabling features changed main effect or left editor active");
-            log<<"Disabled all, effect still active\nPASS\n";
+            log<<"Disabled all, effect still active\n";
+            p.settings.livePasses=7;
+            p.warning="Raccourci déjà utilisé. Libérer Ctrl + Alt + X.";
+        }
+        if (frame==45 || frame==55) {
+            const bool english=frame==55;
+            if (p.prefs.english!=english || Preferences::load(p.testPreferencePath).english!=english ||
+                s.livePasses!=7 || p.direct!=!english || p.lens.active() ||
+                uiMessage(p.warning,english)!=(english ? "Shortcut in use. Free up Ctrl + Alt + X." : p.warning))
+                throw std::runtime_error("Language toggle, message or session persistence failed");
+            p.renderer.screenshot(p.root/"local"/std::format("{}-{}.png",
+                english ? "lab-en" : "live-fr",GetCurrentProcessId()));
+            p.prefs=Preferences{};
+            p.prefs.english=!english;
+            p.restorePreferences();
+            if (p.prefs.english!=english || s.livePasses!=7 || p.direct!=!english)
+                throw std::runtime_error("Language not restored with last session");
+            log<<(english ? "English" : "French")<<" selected by click and restored, 7 passes retained\n";
+            p.direct=false;
+        }
+        if (frame==48)
+            p.renderer.screenshot(p.root/"local"/std::format("lab-fr-{}.png",GetCurrentProcessId()));
+        if (frame==56) {
+            p.warning.clear();
+            p.direct=true;
+            p.modelPage=true;
+            p.mode=ViewMode::Track;
+        }
+        if (frame==59) {
+            p.renderer.screenshot(p.root/"local"/std::format("model-en-{}.png",GetCurrentProcessId()));
+            p.persistence=false;
+            log<<"PASS\n";
             p.close=true;
         }
         ++frame;

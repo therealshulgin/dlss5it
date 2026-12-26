@@ -6,7 +6,9 @@ Une lentille Windows pour appliquer **DLSS 5 Neural Rendering** à une zone du b
 
 ## Essayer la lentille
 
-Sur ce poste, ouvrir **`build/V1.1/Release/DLSS5IT.exe`** puis **Direct**. Commencer à **1×**. La capture démarre uniquement à la demande. Laisser l’exécutable dans le projet à côté de son adaptateur `lens-nvngx.dll`. Le modèle privé est chargé depuis `local/model/`.
+Sur ce poste, ouvrir **`build/V1.1/Release/DLSS5IT.exe`**. L’interface démarre en anglais. Le sélecteur **EN / FR** en haut à droite permet de passer au français à tout moment. Le choix reste enregistré. En anglais, choisir **Live → Floating window → Open window**.
+
+Commencer à **1×**. La capture démarre uniquement à la demande. Laisser l’exécutable dans le projet à côté de son adaptateur `lens-nvngx.dll`. Le modèle privé est chargé depuis `local/model/`.
 
 | Pour… | Choisir | Puis… |
 |---|---|---|
