@@ -25,9 +25,9 @@ Un pixel est compté comme vert lorsque `G > max(R, B) + 40`, comme dans le corp
 
 Au centre de la carte, les figurines et les arbres perdent leurs contours au profit de points brillants. À 200 passes en T2, des formes sombres verticales bordées de brun apparaissent autour de (650, 310). En T4, la même zone est presque blanche. Les reflets bleus persistent dans la moitié inférieure.
 
-## Après la V1 · Protéger le compteur de vie
+## Protéger le compteur de vie
 
-L’[outil expérimental de masque manuel](../tools/hud.cpp) prend deux PNG de mêmes dimensions et crée un troisième PNG. Il copie sur GPU la zone choisie depuis l’original vers une copie de la sortie traitée. Les coordonnées sont exprimées en pixels de l’image, à partir du bord supérieur gauche. La réinjection et l’historique conservent les résultats intégraux du modèle. En V1.1, [l’éditeur du direct](STUDIO.md#effets) propose jusqu’à quatre zones proportionnelles à la source. L’outil sur PNG conserve ses coordonnées en pixels.
+L’[outil expérimental de masque manuel](../tools/hud.cpp) prend deux PNG de mêmes dimensions et crée un troisième PNG. Il copie sur GPU la zone choisie depuis l’original vers une copie de la sortie traitée. Les coordonnées sont exprimées en pixels de l’image, à partir du bord supérieur gauche. La réinjection et l’historique conservent les résultats intégraux du modèle. Dans DLSS5IT 1.0, [l’éditeur du direct](STUDIO.md#effets) propose jusqu’à quatre zones proportionnelles à la source. L’outil sur PNG conserve ses coordonnées en pixels.
 
 Le dossier `runs/hud-20261226-152311` contient les résultats et le journal `test.log`. Sur Wesnoth à 10, 20, 50, 100 et 200 passes en T2 puis en T4, les 533 pixels de la zone du compteur sont reproduits à l’identique depuis l’original. Les 785 899 autres pixels restent strictement identiques au PNG traité, canal alpha compris. Le fichier sauvegardé est relu et comparé en entier. À 200 passes en T4, « 33/39 » est lisible en vert sur un rectangle sombre. Le raccord est visible sur le panneau devenu blanc. Si l’interface se déplace, le rectangle fixe peut révéler le décor à la place du texte.
 

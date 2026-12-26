@@ -1,4 +1,5 @@
 #include "gpu.hpp"
+#include "adapter_selection.hpp"
 #include "image.hpp"
 #include "model_file.hpp"
 
@@ -20,6 +21,27 @@ void expectFailure(std::string_view reason, auto operation) {
         throw;
     }
     throw std::runtime_error("Expected failure mentioning " + std::string(reason));
+}
+
+void testAdapterSelection() {
+    using enum lens::AdapterPreference;
+    using lens::adapterPreference;
+    constexpr auto nvidia = 0x10de;
+    constexpr auto rtx4090 = L"NVIDIA GeForce RTX 4090";
+    if (adapterPreference(nvidia, false, rtx4090) != preferred ||
+        adapterPreference(nvidia, false, L"NVIDIA GeForce RTX 4070 Ti SUPER") != preferred ||
+        adapterPreference(nvidia, false, L"NVIDIA GeForce RTX 5070 Laptop GPU") != preferred ||
+        adapterPreference(nvidia, false, L"GeForce RTX 3060 Ti") != fallback ||
+        adapterPreference(nvidia, false, L"NVIDIA GeForce RTX 3090") != fallback ||
+        adapterPreference(nvidia, true, rtx4090) != excluded ||
+        adapterPreference(0x1002, false, rtx4090) != excluded)
+        throw std::runtime_error("Unexpected GeForce adapter preference");
+    for (auto name : {L"NVIDIA GeForce RTX 2080 Ti", L"NVIDIA Quadro RTX 4000", L"NVIDIA RTX 5000 Ada",
+                      L"NVIDIA GeForce GTX 1080", L"GeForce RTX 40", L"GeForce RTX 40xx", L"GeForce RTX 40900"}) {
+        if (adapterPreference(nvidia, false, name) != excluded)
+            throw std::runtime_error("Unsupported adapter accepted");
+    }
+    std::cout << "GeForce RTX adapter selection passed\n";
 }
 
 void testModelGuard() {
@@ -73,7 +95,10 @@ void testGpuCopy() {
 
 int main(int argc, char** argv) {
     try {
-        if (argc == 1) testModelGuard();
+        if (argc == 1) {
+            testAdapterSelection();
+            testModelGuard();
+        }
         else if (argc == 2 && std::string_view(argv[1]) == "--gpu") testGpuCopy();
         else throw std::invalid_argument("Usage: bench-tests [--gpu]");
         return 0;

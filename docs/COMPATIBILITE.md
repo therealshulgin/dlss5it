@@ -1,14 +1,24 @@
-# DLSS5IT · Compatibilité des trois modes
+# DLSS5IT 1.0 · Compatibilité des trois modes
 
 [Guide](STUDIO.md) · [Validation](VALIDATION.md) · [Performances](PERFORMANCES.md) · [Sources](SOURCES.md)
 
-**168 essais réussis sur les huit sources de référence.** Le 26 décembre 2026, sur la RTX 4090, chacune a été contrôlée en cadre libre (A), suivi de fenêtre (B) et plein écran (C), avec **1, 3, 5, 10, 20, 50 et 100 passes**. L’émulateur est une application réelle. La cartouche d’essai, la mire animée, la scène 3D et le contenu du clip sont synthétiques. Le résultat ne préjuge pas de la compatibilité avec un jeu commercial.
+<a id="gpu"></a>
+
+## Cartes graphiques
+
+Sous Windows 11 x64, DLSS5IT 1.0 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont la compatibilité avec le [modèle requis](../README.md#add-your-own-dll) est probable. Les tests matériels ont porté sur la **GeForce RTX 4090**. Il reste à confirmer le rendu et les performances sur les autres cartes.
+
+## Essais des trois modes
+
+La matrice du [jalon J6](../ROADMAP.md#j6) porte sur la capture locale. Le mode A s’appelait alors « cadre libre ». Les [essais de la fenêtre flottante et de la diffusion du bureau](VALIDATION.md) complètent ces résultats.
+
+**168 essais réussis sur les huit sources de référence.** Le 26 décembre 2026, sur la RTX 4090, chacune a été contrôlée en fenêtre flottante (A), suivi de fenêtre (B) et plein écran (C), avec **1, 3, 5, 10, 20, 50 et 100 passes**. L’émulateur est une application réelle. La cartouche d’essai, la mire animée, la scène 3D et le contenu du clip sont synthétiques. Le résultat ne préjuge pas de la compatibilité avec un jeu commercial.
 
 ## Résultat par source
 
-Quatorze essais supplémentaires vérifient également le cadre libre dans Google Chrome et Blender 5.2. Les dimensions du premier tableau correspondent à la présentation physique. Les numéros entre parenthèses identifient le processus source puis le processus DLSS5IT. Un succès exige le nombre de passes demandé, un temps d’inférence positif, des pixels bruts non uniformes et un changement RGB mesurable dans la sortie. À la fin de chaque série, le banc vérifie aussi le séparateur, la restitution exacte de l’original après désactivation, le passage au laboratoire à la taille de la capture, la reprise et l’arrêt. Les images du bureau ne sont pas enregistrées.
+Quatorze essais supplémentaires vérifient également la fenêtre flottante dans Google Chrome et Blender 5.2. Les dimensions du premier tableau correspondent à la présentation physique. Les numéros entre parenthèses identifient le processus source puis le processus DLSS5IT. Un succès exige le nombre de passes demandé, un temps d’inférence positif, des pixels bruts non uniformes et un changement RGB mesurable dans la sortie. À la fin de chaque série, le banc vérifie aussi le séparateur, la restitution exacte de l’original après désactivation, le passage au laboratoire à la taille de la capture, la reprise et l’arrêt. Les images du bureau ne sont pas enregistrées.
 
-| Source et processus de test | A · Cadre libre | B · Suivi | C · Moniteur |
+| Source et processus de test | A · Fenêtre flottante | B · Suivi | C · Moniteur |
 |---|---|---|---|
 | Mire fixe (67816 → 8404) | 7/7 · 512 × 512 | 7/7 · 512 × 512 | 7/7 · 3840 × 2160 |
 | Mire GDI animée (40024 → 45028) | 7/7 · 512 × 512 | 7/7 · 512 × 512 | 7/7 · 3840 × 2160 |
@@ -67,7 +77,7 @@ Chaque ligne provient de sept commandes isolées, observées une fois par charge
 | Application 3D | Scène orbitale calculée par Direct3D 11 indépendamment de la vidéo. Jusqu’à 39 921, 39 909 et 39 836 pixels ont changé dans la zone contrôlée. Un [second programme sans bordure](VALIDATION.md) vérifie redimensionnement, déplacement et fermeture brutale. |
 | Snes9x x64 1.63 | Exécutable local copié en environnement isolé. Programme original Diamond Grid sans mémoire de sauvegarde. Fenêtre de 936 × 696. Vérification du routage et envoi de messages de clic à la cible dans les trois modes. Les jeux et sauvegardes personnels restent intacts. |
 | Google Chrome | Page HTML locale avec motif CSS animé, profil temporaire. Sur les 40 960 pixels du témoin, jusqu’à 40 960 différents au cours de l’essai. |
-| Blender 5.2 | Scène d’usine, configuration temporaire, hors ligne, sans fichier personnel ouvert. Cadre libre sur la fenêtre de création. |
+| Blender 5.2 | Scène d’usine, configuration temporaire, hors ligne, sans fichier personnel ouvert. Fenêtre flottante sur la scène de création. |
 
 Les contrôles de couleur portent sur un rectangle de 256 × 160 pixels dans l’intersection avec la fenêtre, à l’intérieur des bords standard. Pour les sources fixes de référence, chaque pixel est comparé au PNG ou au motif généré. Pour les sources dynamiques, les deux extraits correspondent à la même présentation. Le séparateur est placé au milieu de l’extrait, y compris si la cible est décentrée dans le moniteur. Sa moitié gauche reste identique à l’original. Le reste de la surface est vérifié par la géométrie de sortie, le cycle de présentation et les [contrôles d’alignement](VALIDATION.md).
 
@@ -77,7 +87,7 @@ Le passage à 20, 50 et 100 dans cette matrice applique une échelle réduite **
 
 - **Jeux.** Utiliser le mode fenêtré ou plein écran sans bordure. Les menus, le HUD et les textes peuvent être altérés. Certains moteurs recréent la fenêtre en changeant de mode. La sélectionner à nouveau si l’ancienne disparaît. DLSS5IT n’injecte aucun code dans le processus du jeu.
 - **Contenus protégés.** Un écran noir ou une surface absente peut provenir d’une interdiction de capture. Aucun contournement. L’essai vidéo concerne un fichier local non protégé.
-- **Bureau.** En A et C, les fenêtres visibles font partie de la scène. Les overlays tiers, le plein écran exclusif, les bureaux sécurisés, le HDR, les configurations multi-écrans ou multi-GPU et les écrans distants sont hors de la validation de ce poste.
+- **Bureau.** En capture locale, les fenêtres visibles font partie de la scène en A et en C. Avec **Bureau à distance**, ces modes ciblent une seule fenêtre. Les overlays tiers, le plein écran exclusif, les bureaux sécurisés, le HDR, les configurations multi-écrans ou multi-GPU et les écrans distants sont hors de la validation de ce poste.
 - **Qualité.** Une sortie RGB modifiée prouve le traitement de l’image dans ce scénario. La netteté, la fidélité et l’agrément des déformations dépendent du contenu. Éviter la réinjection sur du texte dont la lecture exacte est nécessaire.
 
 ## Reproduction
@@ -88,7 +98,7 @@ Le dossier local de référence est `runs/sources-20261226-143346-140-29076`. Se
 $app = (Resolve-Path .\build\Release-ON\Release\DLSS5IT.exe).Path
 .\tools\sources.ps1 -App $app -Source chart,animated,photo,text,win32,video,d3d,emulator -VideoWidth 1280 -Argument '--source-test'
 .\tools\extra-sources.ps1 -App $app
-python -B tools/report-matrix.py runs/sources-20261226-143346-140-29076 runs/extra-sources-20261226-150641-562-47324 -o runs/table-v1.md
+python -B tools/report-matrix.py runs/sources-20261226-143346-140-29076 runs/extra-sources-20261226-150641-562-47324 -o runs/table-j6.md
 ```
 
 La commande Python régénère les tableaux de cette exécution depuis les journaux archivés. Pour un nouvel essai, remplacer le nom du dossier par celui affiché par le pilote. Voir aussi la [préparation des sources et les contrôles du premier plan](SOURCES.md).

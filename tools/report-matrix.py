@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse
 import re
 import statistics
+import sys
 
 LABELS = {
     "chart": "Mire fixe", "animated": "Mire GDI animée",
@@ -64,7 +65,7 @@ def parse(path):
 
 def render(results):
     names = [name for name in LABELS if name in results]
-    lines = ["| Source et processus de test | A · Cadre libre | B · Suivi | C · Moniteur |",
+    lines = ["| Source et processus de test | A · Fenêtre flottante | B · Suivi | C · Moniteur |",
              "|---|---|---|---|"]
     for name in names:
         panel, pid, dpi, modes = results[name]
@@ -119,4 +120,5 @@ if __name__ == "__main__":
     if args.output:
         args.output.write_text(report, encoding="utf-8")
     else:
+        sys.stdout.reconfigure(encoding="utf-8")
         print(report)

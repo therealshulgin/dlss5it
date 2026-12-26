@@ -1,4 +1,4 @@
-# Plan d’exécution V1
+# DLSS5IT 1.0 · Plan d’exécution
 
 Base de départ `e43ff75`, Windows 11 SDR, RTX 4090, modèle local identifié dans [le dossier technique](TECHNIQUE.md#inventaire). Les preuves de J1 à J3 et les tests existants servent de références. Le [journal de jalons](../ROADMAP.md) porte les décisions de validation.
 
@@ -11,6 +11,6 @@ Base de départ `e43ff75`, Windows 11 SDR, RTX 4090, modèle local identifié da
 5. **Matrice.** Croiser les trois modes avec mires, photo, texte, application Windows, vidéo locale, rendu Direct3D et application ou émulateur hors ligne isolé. Contrôler le nombre réellement présenté à 1, 3, 5, 10, 20, 50 et 100 passes. Vérifier séparément lecture, pause et saut vidéo. Conserver les résultats chiffrés sans capture du bureau sur disque.
 6. **Mesures dédiées.** Réserver le GPU aux essais séquentiels. Sur la même animation à 60 i/s, mesurer la capture seule puis 1, 2 et 3 passes en 720p et 1080p, trois fois 60 s après 10 s de chauffe. Comparer le guidage et les résolutions internes du plein écran. Rapporter distributions, pertes observables, empreinte mémoire, charge et limites du comptage.
 7. **Endurance.** Exécuter une session continue d’au moins 30 min, au moins dix transitions, avec retours à un état comparable, relevés de mémoire, arrêt par raccourci et recherche de fenêtre orpheline. Recommencer en cas de régression.
-8. **Livraison.** Reconstruire en répertoire vierge, rejouer les contrôles Debug et Release, vérifier l’application prête à lancer, les liens, l’historique Git et les fichiers suivis. Publier localement les résultats dans les rapports de validation, performances et compatibilité, le guide et la feuille de route. Conserver explicitement toute case sans preuve. Les travaux après V1 dépendent de la validation complète.
+8. **Livraison.** Reconstruire en répertoire vierge, rejouer les contrôles Debug et Release, vérifier l’application prête à lancer, les liens, l’historique Git et les fichiers suivis. Publier localement les résultats dans les rapports de validation, performances et compatibilité, le guide et la feuille de route. Conserver explicitement toute case sans preuve. La validation complète conditionne la suite des travaux.
 
 Chaque étape de développement se conclut par une compilation, des essais et un commit local des sources concernées. Les essais graphiques sont séquentiels pour éviter les conflits de raccourcis et les occlusions. Une erreur entraîne une analyse et un nouvel essai ciblé. Aucun contenu privé, modèle ou binaire tiers ne rejoint l’historique.

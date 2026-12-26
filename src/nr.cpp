@@ -114,7 +114,7 @@ public:
     void start(const ModelFile& file, const fs::path& out) {
         log << "NGX API " << unsigned(NVSDK_NGX_Version_API) << ", feature 18, project " << project << '\n';
         check(log, "core.init", NVSDK_NGX_D3D12_Init_with_ProjectID(project, NVSDK_NGX_ENGINE_TYPE_CUSTOM,
-              "dlss5it-0.1", out.c_str(), gpu.device()));
+              "dlss5it-" DLSS5IT_VERSION, out.c_str(), gpu.device()));
         core = true;
         check(log, "core.allocate", NVSDK_NGX_D3D12_AllocateParameters(&params));
         if (!params) throw std::runtime_error("NGX returned no parameters");

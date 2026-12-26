@@ -2,7 +2,7 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Mouvement](MOUVEMENT.md) · [Validation](VALIDATION.md)
 
-**V1.1 · [Nouvelles mesures de latence](LATENCE.md)**. À une passe en 1080p, la médiane entre applications descend à 56,96 ms. Avec les trois options en profil équilibré, l’essai court donne 58,57 ms. Les tableaux ci-dessous restent ceux de la V1.
+**DLSS5IT 1.0 · [Mesures après optimisation](LATENCE.md)**. À une passe en 1080p, la médiane entre applications descend à 56,96 ms. Avec les trois options en profil équilibré, l’essai court donne 58,57 ms. Les tableaux ci-dessous présentent les mesures de référence du jalon J5, avant optimisation de la latence.
 
 **À une passe en suivi 1080p, la lentille a présenté 60 images vidéo distinctes par seconde.** Les trois essais ont chacun atteint 3 600 images distinctes sur 60 s. Le temps GPU médian est de 3,68 ms. Le délai médian entre l’appel de présentation du lecteur et celui de la lentille est de 64,53 ms, proche de quatre périodes d’affichage à 60 Hz. Une cadence régulière peut donc coexister avec un retard sensible aux commandes.
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | Jeu ancien ou émulateur | Fenêtre suivie, 1× à la résolution de la fenêtre, gain 1. Activer l’historique et l’estimation du mouvement sur un panoramique lent. | Comparer les contours et le HUD avec Ctrl + Alt + E. Couper l’historique en présence de traînées. Le retard mesuré sur le lecteur invite à la prudence pour les jeux de rythme, de combat et de tir. |
 | Vidéo | 1× avec historique et mouvement, suivi 1080p ou plein écran à 67 % sur ce moniteur 4K. | Le son de l’application source reste indépendant. Vérifier la synchronisation sur les dialogues. Le clip de mesure est muet. |
-| Photographie | Cadre libre à 100 %, 1 puis 3 passes avec séparateur. Figer au labo avant de pousser le traitement. | Inspecter au zoom les textures, le grain et les lignes fines. Les détails produits par le modèle ne constituent pas une restauration fidèle documentée. |
+| Photographie | Fenêtre flottante à 100 %, 1 puis 3 passes avec séparateur. Figer au labo avant de pousser le traitement. | Inspecter au zoom les textures, le grain et les lignes fines. Les détails produits par le modèle ne constituent pas une restauration fidèle documentée. |
 | Bureau complet | Plein écran à 67 % pour commencer, puis 100 % si les petits caractères deviennent mous et que la marge GPU le permet. | À 1440p interne la carte était occupée à 37,75 % en moyenne. En natif, 68,87 % dans les mêmes conditions. Ces valeurs incluent le lecteur et le reste du poste. |
 | Expérimentation | Commencer sur une zone de 400 à 720 px, comparer 1, 5, 10 et 20 passes avant 50 ou 100. Boucle à β = 1 pour suivre une dérive, β = 0 pour vérifier le retour à la source. | 100 passes à 400 × 400 ont demandé 220,69 ms NR sur une image. Réduire volontairement la zone ou l’échelle pour accélérer. Le moteur respecte le nombre demandé. |
 
@@ -35,7 +35,7 @@ Chaque paire de profil et de résolution totalise 180 s utiles. Les 48 essais re
 Pour reconstruire la partie chiffrée depuis la racine du dépôt, utiliser les fichiers bruts locaux.
 
 ```powershell
-python -B tools/report-bench.py runs/bench-65712-439291656 runs/bench-69396-440556546 runs/bench-16600-442138453 --resume runs/bench-69396-440556546 runs/bench-45784-441643375 -o runs/mesures-v1.md
+python -B tools/report-bench.py runs/bench-65712-439291656 runs/bench-69396-440556546 runs/bench-16600-442138453 --resume runs/bench-69396-440556546 runs/bench-45784-441643375 -o runs/mesures-j5.md
 ```
 
 Pour refaire les essais, préparer les [sources de test](SOURCES.md), réserver le premier plan au lecteur et lancer ces trois commandes successivement.

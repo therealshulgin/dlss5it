@@ -1,6 +1,6 @@
 # NVIDIA Optical Flow sur RTX 4090
 
-[Feuille de route](../ROADMAP.md) · [Estimation de la V1](MOUVEMENT.md) · [Performances en direct](PERFORMANCES.md)
+[Feuille de route](../ROADMAP.md) · [Estimation logicielle](MOUVEMENT.md) · [Performances en direct](PERFORMANCES.md)
 
 **Pour le direct, commencer avec le profil équilibré.** Le calcul du mouvement en 1080p a pris 1,475 ms en médiane avec ce profil, contre 11,581 ms avec le profil détaillé. Ces durées isolent l’estimation du mouvement sur des textures déjà présentes sur la carte. Pour le délai entre la source et la lentille, consulter les [mesures entre présentations](LATENCE.md).
 
@@ -13,7 +13,7 @@ La zone libre, le suivi de fenêtre et le plein écran passent par le [même mot
 | Optical Flow seul | Le moteur NVIDIA estime le déplacement de chaque point de l’image courante vers l’image précédente. La première passe DLSS-NR reçoit ce champ et utilise son historique. | Les occultations, le flou et les motifs répétitifs peuvent induire des erreurs. |
 | Profil équilibré | `MEDIUM`, un vecteur par bloc de 4 × 4 pixels, reproduit sur les pixels du bloc. | Deux objets distincts qui traversent la même cellule peuvent hériter du même mouvement. |
 | Profil détaillé | `SLOW`, un vecteur par pixel. Essayer sur un détail mobile ou une petite zone. | Le coût est élevé, surtout en 4K. Sur les translations rigides du banc, le profil équilibré est plus précis. |
-| Stabilisation seule | L’[estimateur de la V1](MOUVEMENT.md) fournit le mouvement au [stabilisateur de sortie](../src/stabilizer.cpp). | Son rayon de recherche est limité à sept pixels de calcul sur chaque axe. |
+| Stabilisation seule | L’[estimateur logiciel](MOUVEMENT.md) fournit le mouvement au [stabilisateur de sortie](../src/stabilizer.cpp). | Son rayon de recherche est limité à sept pixels de calcul sur chaque axe. |
 | Optical Flow et stabilisation | À force positive, correction des déplacements entiers confirmés sur 3 × 3 pixels, puis stabilisation du résultat final avec le champ obtenu. | Les correspondances exactes sont rares en présence de bruit. Une zone unie peut donner plusieurs correspondances. |
 
 Les autres passes d’une même capture reçoivent un mouvement nul. En multipasse hors boucle, l’historique des premières passes est isolé de la réinjection. Le masque de protection du HUD s’applique à la présentation. Il ne modifie pas les deux captures comparées.
@@ -78,7 +78,7 @@ Le test `gpu-optical` a réussi en Release et en Debug. L’option facultative `
 
 Ces essais antérieurs utilisent le vrai modèle et le profil `SLOW` avec une grille de 1 × 1. Ils mesurent la variation de l’image traitée. Les chronométrages et erreurs de vecteurs du direct figurent séparément ci-dessus.
 
-**Le guidage matériel améliore surtout le défilement rapide.** Quand l’image avance de 13 pixels vers la droite et de 3 vers le haut, la variation entre sorties successives de DLSS-NR, après alignement, diminue de 56,7 % par rapport à la V1. Pour un panoramique de 4 pixels vers la droite et 1 vers le bas, elle augmente de 14,7 %. Sur le texte mobile, elle diminue de 18 %. Une seconde expérience avec stabilisation des déplacements entiers améliore ces trois cas sur les mires synthétiques.
+**Le guidage matériel améliore surtout le défilement rapide.** Quand l’image avance de 13 pixels vers la droite et de 3 vers le haut, la variation entre sorties successives de DLSS-NR, après alignement, diminue de 56,7 % par rapport à l’estimation logicielle. Pour un panoramique de 4 pixels vers la droite et 1 vers le bas, elle augmente de 14,7 %. Sur le texte mobile, elle diminue de 18 %. Une seconde expérience avec stabilisation des déplacements entiers améliore ces trois cas sur les mires synthétiques.
 
 ### Conditions du 26 décembre 2026
 
@@ -102,7 +102,7 @@ Optical Flow · 0/40 lignes avec écart de sortie hors temps.
 
 Moyenne des neuf transitions alignées de la première série, en niveaux RGB sur 255. Un pourcentage négatif indique une variation plus faible avec Optical Flow.
 
-| Zone | Vecteurs nuls | Estimation V1 | Optical Flow | Face aux nuls | Face à V1 |
+| Zone | Vecteurs nuls | Estimation logicielle | Optical Flow | Face aux nuls | Face au logiciel |
 |---|---:|---:|---:|---:|---:|
 | Panoramique | 2,078 | 0,787 | 0,902 | -56,6 % | 14,7 % |
 | Décor | 2,286 | 0,755 | 0,807 | -64,7 % | 6,9 % |
@@ -111,14 +111,14 @@ Moyenne des neuf transitions alignées de la première série, en niveaux RGB su
 
 Pixels du bandeau avec R > 220 à la trame 9, x de 170 à 430 et y de 12 à 49 inclus.
 
-| Série | Original | Vecteurs nuls | Estimation V1 | Optical Flow |
+| Série | Original | Vecteurs nuls | Estimation logicielle | Optical Flow |
 |---|---:|---:|---:|---:|
 | flow-20261226-151753-1 | 3276 | 3276 | 3261 | 3274 |
 | flow-20261226-151802-2 | 3276 | 3276 | 3261 | 3274 |
 
 Les deux dernières images du défilement rapide comparées à taille native montrent toujours les montants des fenêtres, les pignons et les reflets. La jointure dans le ciel vient du décalage cyclique de la mire. La dernière image du texte reste lisible sur les deux chemins. Le décompte des pixels clairs repère des altérations locales du bas des lettres. Il ne suffit pas à mesurer leur lisibilité. Une baisse de la variation peut également provenir de détails lissés.
 
-**Coût du prototype.** Les moyennes par plan des deux exécutions vont de 3,36 à 3,84 ms par paire, avec copies depuis la RAM, attente CUDA, relecture CPU, conversion et envoi à D3D12. Les lignes `NVOF offline` des journaux `local/cache/flow-*.log` donnent ces temps muraux. Sur ce chemin, `motion_ms` du CSV chronomètre la détection de coupe de la V1, sans le travail Optical Flow.
+**Coût du prototype.** Les moyennes par plan des deux exécutions vont de 3,36 à 3,84 ms par paire, avec copies depuis la RAM, attente CUDA, relecture CPU, conversion et envoi à D3D12. Les lignes `NVOF offline` des journaux `local/cache/flow-*.log` donnent ces temps muraux. Sur ce chemin, `motion_ms` du CSV chronomètre la détection de coupe du moteur, sans le travail Optical Flow.
 
 ### Stabilisation sur une grille de pixels
 
@@ -126,7 +126,7 @@ Sur des zones immobiles, les vecteurs bruts ont parfois un résidu inférieur au
 
 Les séries `grid-20261226-152034-1` et `grid-20261226-152044-2` ajoutent ce chemin aux témoins précédents. Les 290 lignes de résultats par série concordent hors temps. Les 51 PNG sont identiques entre les deux séries et les 45 témoins de la première expérience ont été reproduits. Les dix tests CTest ont réussi. Les valeurs sont des moyennes après alignement en niveaux RGB sur 255. Pour les deux plans fixes, les huit paires qui ne franchissent pas la coupe sont réunies.
 
-| Zone | Estimation V1 | Optical Flow | Stabilisation | Variation face à la V1 |
+| Zone | Estimation logicielle | Optical Flow | Stabilisation | Variation face à l’estimation logicielle |
 |---|---:|---:|---:|---:|
 | Panoramique | 0,787 | 0,902 | 0,741 | −5,8 % |
 | Décor | 0,755 | 0,807 | 0,701 | −7,2 % |
@@ -138,7 +138,7 @@ La variation temporelle baisse sur les cinq zones. Les lettres restent lisibles 
 
 ### Reproduire les deux comparaisons
 
-Le banc est facultatif. Il demande le [banc NGX local](BANC.md#compiler-et-tester), CMake, le pilote NVIDIA et le kit CUDA. La V1 et ses tests ordinaires se compilent sans CUDA. Le [script de préparation](../tools/get-nvof.ps1) vérifie les empreintes des deux en-têtes dans `local/nvof-2`. Les fichiers téléchargés restent hors Git.
+Le banc est facultatif. Il demande le [banc NGX local](BANC.md#compiler-et-tester), CMake, le pilote NVIDIA et le kit CUDA. Avec Optical Flow désactivé, DLSS5IT 1.0 et ses tests ordinaires se compilent sans CUDA. Le [script de préparation](../tools/get-nvof.ps1) vérifie les empreintes des deux en-têtes dans `local/nvof-2`. Les fichiers téléchargés restent hors Git.
 
 ```powershell
 .\tools\get-nvof.ps1

@@ -1,8 +1,8 @@
-# DLSS5IT · Feuille de route
+# DLSS5IT 1.0 · Feuille de route
 
 [Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État du 26 décembre 2026
 
-**V1.1 testée sur RTX 4090, sous Windows 11 avec un moniteur SDR.** [Compiler et lancer l’application](README.md#build) · [Régler les trois effets](docs/STUDIO.md#effets) · [Validation de la mise à jour](docs/VALIDATION.md#version11) · [Mesures de latence](docs/LATENCE.md) · [Compatibilité de la V1](docs/COMPATIBILITE.md).
+**DLSS5IT 1.0 réunit les trois modes de capture dans la première version publique.** Les essais ont été réalisés sur une GeForce RTX 4090, sous Windows 11 avec un moniteur SDR. [Compatibilité GPU](docs/COMPATIBILITE.md#gpu) · [Compiler et lancer l’application](README.md#build) · [Régler les trois effets](docs/STUDIO.md#effets) · [Validation du direct](docs/VALIDATION.md#effets-direct) · [Mesures de latence](docs/LATENCE.md).
 
 ## Vue d’ensemble
 
@@ -16,7 +16,7 @@
 | [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | Validé, 1 à 100 passes et 48 essais longs |
 | [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Validé, 168 combinaisons et 30 min de traitement actif |
 
-Les jalons J1 à J6 correspondent à la V1. La [mise à jour V1.1](#version11) ajoute le guidage matériel, la stabilisation, les zones du HUD et le nouveau panneau de contrôle.
+Les jalons J1 à J6 couvrent la mise au point du moteur et des trois modes. La [dernière étape de la version 1.0](#effets-direct) ajoute le guidage matériel, la stabilisation, les zones du HUD et le nouveau panneau de contrôle.
 
 Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 720p et 1080p avec le plein écran à quatre échelles. Les tests de compatibilité et d’endurance utilisent la version instrumentée avec des [sources contrôlées](docs/SOURCES.md). La compilation de livraison sans sondes a été démarrée séparément.
 
@@ -33,7 +33,7 @@ Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 72
 ### Premier lot de travail, dans l’ordre
 
 1. [x] Créer le projet CMake C++20 x64, un exécutable de test et une cible de tests automatisés. Vérifier la compilation depuis un dossier de build vide en Debug et Release. Documenter les commandes réellement validées.
-2. [x] Énumérer les adaptateurs, sélectionner explicitement la 4090 et produire un journal GPU, pilote, LUID, versions SDK, budget mémoire et mode de diagnostic D3D12.
+2. [x] Énumérer les adaptateurs, sélectionner la RTX 4090 du banc et produire un journal GPU, pilote, LUID, versions SDK, budget mémoire et mode de diagnostic D3D12.
 3. [x] Générer une mire SDR avec repères dans les coins, aplats et dégradés. Valider le trajet PNG → texture → copie → PNG puis les conversions seules. Comparer les pixels décodés, sans comparer les octets compressés.
 4. [x] Vérifier séparément le chemin, l’architecture x64, l’empreinte, la signature et les dépendances du modèle choisi. Tester les cas chemin absent et empreinte inattendue avant tout chargement. Vérifier l’interface NGX et la gestion de durée de vie.
 5. [x] Initialiser le modèle dans le banc, créer la fonctionnalité, évaluer une image texturée puis attendre la fin du travail GPU avant lecture. Journaliser les codes de retour de chaque étape. Libérer les ressources et recommencer dans un processus neuf.
@@ -122,20 +122,20 @@ Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 72
 
 **Pour valider**, effectuer une session de 30 min avec au moins dix changements de source ou de mode. Vérifier le raccourci d’arrêt, l’absence de fenêtre orpheline et l’absence de croissance continue de la mémoire après retour au même état. Joindre un bilan local des réglages testés et de leurs limites. Aucun binaire tiers ne rejoint l’historique Git.
 
-**J6 validé le 26 décembre 2026.** Les trois modes ont traité les huit sources à sept réglages chacun. Le cadre libre a aussi traité Chrome et Blender. L’essai sur émulateur a utilisé un programme de test original. Les 24 séquences d’[endurance](docs/VALIDATION.md) ont alterné les trois modes dans le même processus, avec 20 arrêts et quatre gels au laboratoire. Aucune fenêtre orpheline ni hausse continue de mémoire observée aux points de repos.
+**J6 validé le 26 décembre 2026.** Les trois modes ont traité les huit sources à sept réglages chacun. La fenêtre flottante, alors nommée « cadre libre », a aussi traité Chrome et Blender. L’essai sur émulateur a utilisé un programme de test original. Les 24 séquences d’[endurance](docs/VALIDATION.md) ont alterné les trois modes dans le même processus, avec 20 arrêts et quatre gels au laboratoire. Aucune fenêtre orpheline ni hausse continue de mémoire observée aux points de repos.
 
-<a id="version11"></a>
+<a id="effets-direct"></a>
 
-## V1.1 · Mouvement, HUD et latence
+## DLSS5IT 1.0 · Mouvement, HUD et latence
 
 - [x] Proposer [NVIDIA Optical Flow](docs/OPTICAL-FLOW.md) dans les trois modes avec profils équilibré et détaillé. Garder les images et les vecteurs en mémoire vidéo.
 - [x] Stabiliser la dernière passe par reprojection, y compris sans Optical Flow. Vérifier les occultations sur des mires, les changements de dimensions et la baisse de variation sur translation.
 - [x] Restituer les pixels du HUD après traitement et permettre de tracer jusqu’à quatre zones sur le plan ou l’aperçu en direct. Vérifier le redimensionnement de la fenêtre.
-- [x] Rendre les trois options indépendantes. [Contrôler](docs/VALIDATION.md#version11) les huit combinaisons par mode, la boucle, les profils et le retour à l’original.
-- [x] Refaire le panneau, séparer rendu et modèle, vérifier le tracé et préserver les profils V1.
+- [x] Rendre les trois options indépendantes. [Contrôler](docs/VALIDATION.md#effets-direct) les huit combinaisons par mode, la boucle, les profils et le retour à l’original.
+- [x] Refaire le panneau, séparer rendu et modèle, vérifier le tracé et préserver les profils enregistrés au format initial.
 - [x] Réduire la [latence médiane](docs/LATENCE.md) de 64,53 à 56,96 ms en suivi 1080p à une passe. Maintenir environ 60 images distinctes par seconde sur trois essais de 60 s.
 
-## Après la V1.1
+## Après la version 1.0
 
 | Piste | Condition pour l’ouvrir |
 |---|---|
@@ -171,9 +171,9 @@ Le [masque manuel hors écran](docs/DERIVES.md) conserve le compteur de vie orig
 | 2026-12-26 | J6 profils | Panneau Release | `runs/profiles-63240-444399234`. Écriture et relecture des trois profils et des trois modes, contrôle visuel de l’avertissement « Forces > 1 » dans `extended.png`. Aucune activation automatique. |
 | 2026-12-26 | J6 compatibilité | `0e79b0b` et sources de test | `sources-20261226-143346-140-29076`, [168 combinaisons vérifiées](docs/COMPATIBILITE.md). Huit sources, trois modes, sept réglages de 1 à 100 passes. Snes9x x64 et programme de test sans sauvegarde. |
 | 2026-12-26 | J6 endurance | `0e79b0b` | `soak-15972-444500015`, 1 802,625 s actives, deux interruptions récupérées, 24 restaurations. De 1 264 à 1 264 handles au repos. |
-| 2026-12-26 | J6 et livraison | `b2b735c` et banc complémentaire | RTX 4090, pilote 621.01. `extra-sources-20261226-150641-562-47324`, 14 essais en cadre libre. 9/9 en Debug et Release, `v1-suite.log`. Démarrages de la V1 sans sondes, processus 19780 et 46920. [Compte rendu](docs/VALIDATION.md). |
-| 2026-12-26 | Après V1 · Optical Flow | Banc CUDA hors écran | `flow-20261226-151753-1` et `flow-20261226-151802-2`. 250 lignes par série, 45 PNG identiques entre les séries. 10 tests sur 10 avec CUDA. Les 33 PNG de J5 sont reproduits dans `motion-20261226-151912`. |
-| 2026-12-26 | Après V1 · Stabilité | Extension de `3d2dff9` | `grid-20261226-152034-1` et `grid-20261226-152044-2`, 51 PNG identiques entre les séries, témoins reproduits et baisse de la variation sur cinq zones synthétiques. |
-| 2026-12-26 | Après V1 · HUD | Extension de `346f556` | `hud-20261226-152311`, dix images de Wesnoth et un bandeau de test. Vérification RGBA exacte à l’intérieur et à l’extérieur du rectangle. 11 tests sur 11 en Release avec les deux bancs facultatifs. |
-| 2026-12-26 | V1.1 · Moteur et panneau | `6edcf5a`, `18fc9bb` | `sources-20261226-195211-664-62328`, 42 contrôles en direct. Tracé, stockage et suivi vérifiés. [Rapport](docs/VALIDATION.md#version11). |
-| 2026-12-26 | V1.1 · Délai | `6590c9e`, `18fc9bb` | `bench-42992-463538250`, 10 801 changements, 5,01 ms de médiane après capture. [Comparaison](docs/LATENCE.md). |
+| 2026-12-26 | J6 · Compilation sans sondes | `b2b735c` et banc complémentaire | RTX 4090, pilote 621.01. `extra-sources-20261226-150641-562-47324`, 14 essais en cadre libre. 9/9 en Debug et Release. Démarrages sans sondes, processus 19780 et 46920. [Compte rendu](docs/VALIDATION.md). |
+| 2026-12-26 | Essais hors écran · Optical Flow | Banc CUDA hors écran | `flow-20261226-151753-1` et `flow-20261226-151802-2`. 250 lignes par série, 45 PNG identiques entre les séries. 10 tests sur 10 avec CUDA. Les 33 PNG de J5 sont reproduits dans `motion-20261226-151912`. |
+| 2026-12-26 | Essais hors écran · Stabilité | Extension de `3d2dff9` | `grid-20261226-152034-1` et `grid-20261226-152044-2`, 51 PNG identiques entre les séries, témoins reproduits et baisse de la variation sur cinq zones synthétiques. |
+| 2026-12-26 | Essais hors écran · HUD | Extension de `346f556` | `hud-20261226-152311`, dix images de Wesnoth et un bandeau de test. Vérification RGBA exacte à l’intérieur et à l’extérieur du rectangle. 11 tests sur 11 en Release avec les deux bancs facultatifs. |
+| 2026-12-26 | 1.0 · Moteur et panneau | `6edcf5a`, `18fc9bb` | `sources-20261226-195211-664-62328`, 42 contrôles en direct. Tracé, stockage et suivi vérifiés. [Rapport](docs/VALIDATION.md#effets-direct). |
+| 2026-12-26 | 1.0 · Délai | `6590c9e`, `18fc9bb` | `bench-42992-463538250`, 10 801 changements, 5,01 ms de médiane après capture. [Comparaison](docs/LATENCE.md). |

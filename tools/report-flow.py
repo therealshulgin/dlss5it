@@ -129,7 +129,7 @@ def report(first, second):
             + " puis ".join(fmt(r["cut", "uncut", 5]["mae_clean"], 7) for r in (a, b)) + ".",
             "", "Moyenne des neuf transitions alignées de la première série, en niveaux RGB sur 255. "
             "Un pourcentage négatif indique une variation plus faible avec Optical Flow.", "",
-            "| Zone | Vecteurs nuls | Estimation V1 | Optical Flow | Face aux nuls | Face à V1 |",
+            "| Zone | Vecteurs nuls | Estimation logicielle | Optical Flow | Face aux nuls | Face au logiciel |",
             "|---|---:|---:|---:|---:|---:|"]
     areas = (("pan", "aligned_rgb", "Panoramique"), ("hud", "aligned_rgb", "Décor"),
              ("hud", "hud_rgb", "Bandeau"), ("fast", "aligned_rgb", "Déplacement rapide"))
@@ -139,11 +139,11 @@ def report(first, second):
         delta = [fmt(100 * (flow / x - 1), 1) + " %" if x else "—" for x in (zero, estimated)]
         out.append("| " + " | ".join([label, fmt(zero), fmt(estimated), fmt(flow), *delta]) + " |")
     out += ["", "Pixels du bandeau avec R > 220 à la trame 9, x de 170 à 430 et y de 12 à 49 inclus.",
-            "", "| Série | Original | Vecteurs nuls | Estimation V1 | Optical Flow |", "|---|---:|---:|---:|---:|"]
+            "", "| Série | Original | Vecteurs nuls | Estimation logicielle | Optical Flow |", "|---|---:|---:|---:|---:|"]
     for folder, values in ((first, counts), (second, again)):
         out.append(f"| {folder.name} | {values['raw']} | {values['zero']} | {values['estimated']} | {values['nvof']} |")
     if locked:
-        out += ["", "| Zone | Estimation V1 | Optical Flow | Stabilisation | Face à V1 |",
+        out += ["", "| Zone | Estimation logicielle | Optical Flow | Stabilisation | Variation face à l’estimation logicielle |",
                 "|---|---:|---:|---:|---:|"]
         for clip, field, label in (*areas, ("cut", "aligned_rgb", "Plans fixes hors coupe")):
             values = [statistics.fmean(a[clip, p, i][field] for i in range(1, 10)

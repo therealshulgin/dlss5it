@@ -86,7 +86,7 @@ struct ComApartment {
 
 void run(const Options& o, std::ostream& log) {
     ComApartment apartment;
-    log << "DLSS5IT | MSVC " << _MSC_FULL_VER << " | Windows SDK " << WIN_SDK_VERSION << '\n';
+    log << "DLSS5IT " DLSS5IT_VERSION " | MSVC " << _MSC_FULL_VER << " | Windows SDK " << WIN_SDK_VERSION << '\n';
     std::optional<ModelFile> file;
     if (!o.model.empty()) {
 #ifndef LENS_NGX
@@ -120,11 +120,12 @@ void run(const Options& o, std::ostream& log) {
 
 int wmain(int argc, wchar_t** argv) {
     if (argc == 1 || (argc == 2 && std::wstring_view(argv[1]) == L"--help")) {
-        std::cout << "lens-bench --out NEW_DIR [--scene chart|lake|canal | --input FILE.png]\n"
+        std::cout << "DLSS5IT " DLSS5IT_VERSION "\n"
+                  << "lens-bench --out NEW_DIR [--scene chart|lake|canal | --input FILE.png]\n"
                   << "           [--debug] [--model PATH_TO_nvngx_dlssnr.dll]\n"
                   << "           [--passes 1..100 [--series all|T1|T2|T3|T4] [--style 0..2] [--mask 0|1]\n"
                   << "            [--intensity N] [--tone N] [--structure N]] (strengths -10..10)\n"
-                  << "Default: controls only. --model explicitly opts into the pinned modified RTX 40 DLL.\n";
+                  << "Default: controls only. --model explicitly opts into the pinned model DLL.\n";
         return argc == 1 ? 2 : 0;
     }
     std::ofstream log;

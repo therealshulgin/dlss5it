@@ -13,7 +13,7 @@ from collections import namedtuple
 from pathlib import Path
 
 
-# Keep the CSV checks and percentile definitions identical to the V1 report.
+# Keep the CSV checks and percentile definitions identical to the baseline report.
 bench = runpy.run_path(str(Path(__file__).with_name("report-bench.py")))
 require = bench["require"]
 Frame = bench["Frame"]
@@ -24,7 +24,7 @@ DURATION = 60000
 
 
 def check_log(folder, config, groups):
-    # The V1 run can have been interrupted in a later, unrelated profile.
+    # The baseline run can have been interrupted in a later, unrelated profile.
     # Check only our completed trials, ignoring discarded warm-ups.
     for path in [folder / "ui-test.log", *folder.parent.glob("sources-*/*-video/ui-test.log")]:
         if not path.is_file():
@@ -87,12 +87,12 @@ def main():
     parser = argparse.ArgumentParser(description="Comparer les latences du banc à une passe.")
     parser.add_argument("folder", type=Path, help="dossier runs/bench-…")
     parser.add_argument("--config", type=int, choices=(0, 1), default=0,
-                        help="0 pour le banc de latence (défaut), 1 pour le banc complet V1")
-    parser.add_argument("--reference", type=Path, help="dossier de référence V1, profil 1")
+                        help="0 pour le banc de latence (défaut), 1 pour le banc avant optimisation")
+    parser.add_argument("--reference", type=Path, help="dossier de référence avant optimisation, profil 1")
     parser.add_argument("-o", "--output", type=Path, help="fichier Markdown, sinon sortie standard")
     args = parser.parse_args()
     if args.reference and args.config != 0:
-        parser.error("--reference compare le profil 0 au profil 1 de la V1")
+        parser.error("--reference compare le profil 0 au profil 1 du banc avant optimisation")
     if args.output and args.output.suffix.lower() != ".md":
         parser.error("la sortie doit être un fichier .md")
     parts = [

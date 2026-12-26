@@ -1,10 +1,10 @@
-# DLSS5IT · Dossier technique
+# DLSS5IT 1.0 · Dossier technique
 
 [Accueil](../README.md) · [Guide utilisateur](STUDIO.md) · [Feuille de route](../ROADMAP.md) · 26 décembre 2026
 
 **DLSS5IT traite les pixels que Windows autorise à capturer.** La fenêtre flottante restitue l’image traitée au même emplacement que la source, avec une opacité réglable de 0 à 100 %. Une fois verrouillée, elle laisse passer les clics. L’impression de transparence dépend de l’alignement spatial et du délai entre la capture et la présentation. Le modèle reçoit l’image finale avec son texte et son interface. Il n’a pas accès à la scène 3D du jeu.
 
-Ce dossier décrit les chemins présents dans le code de la V1.1. Les [mesures de latence](LATENCE.md) distinguent le délai côté source du traitement après capture. Le [plan d’essais](PLAN-V1.md) fixe le périmètre. Les [jalons](../ROADMAP.md) et le [rapport de validation](VALIDATION.md) précisent les contrôles exécutés et leurs limites. Les cibles [nvof-tests](OPTICAL-FLOW.md) et [lens-hud](DERIVES.md) isolent les expériences hors écran. L’option `LENS_OPTICAL=ON` active le chemin matériel dans l’application. Elle requiert les en-têtes NVIDIA Optical Flow et le kit CUDA à la compilation.
+Ce dossier décrit les modes de capture et le traitement des images dans DLSS5IT 1.0. Les [mesures de latence](LATENCE.md) distinguent le délai côté source du traitement après capture. Le [plan d’essais](PLAN-1.0.md) fixe le périmètre. Les [jalons](../ROADMAP.md) et le [rapport de validation](VALIDATION.md) précisent les contrôles exécutés et leurs limites. Les cibles [nvof-tests](OPTICAL-FLOW.md) et [lens-hud](DERIVES.md) isolent les expériences hors écran. L’option `LENS_OPTICAL=ON` active le chemin matériel dans l’application. Elle requiert les en-têtes NVIDIA Optical Flow et le kit CUDA à la compilation.
 
 [Modes](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Mesures](#mesures) · [Limites et reprise](#risques)
 
@@ -16,15 +16,15 @@ Les trois modes du panneau **Direct** partagent le même moteur de traitement. L
 
 | Mode | Objet capturé | Comportement |
 |---|---|---|
-| A · Cadre libre | Moniteur, puis recadrage en pixels physiques | Déplacer le cadre ou faire passer une autre application dessous. En réglage, le centre déplace le cadre et les bords le redimensionnent. Un verrouillage transmet les clics au bureau. |
+| A · Fenêtre flottante | Application sous la fenêtre en diffusion, zone du moniteur en capture locale | Déplacer la fenêtre par sa barre de titre, ajuster ses dimensions par les bords ou déplacer une autre application dessous. En diffusion, les clics traversent le centre dès l’ouverture. |
 | B · Fenêtre suivie | Fenêtre choisie par son identifiant Win32, puis zone cliente | Suivre position et taille. Les clics passent même avec le panneau ouvert. La capture se suspend si la cible perd le premier plan au profit d’une autre application. |
-| C · Plein écran | Moniteur entier, barre des tâches comprise | Le cadre couvre `rcMonitor` et reste traversant. Le panneau se réduit. L’utilisateur peut changer d’application sous la lentille. |
+| C · Plein écran | Application au centre en diffusion, moniteur entier en capture locale | La lentille couvre `rcMonitor` et reste traversante. Le panneau se réduit. L’utilisateur peut changer d’application sous la lentille. |
 
 **Au démarrage**, l’application prépare la scène Canal en mémoire. Le premier lancement ouvre l’onglet Direct sans capturer d’image. Les lancements suivants restaurent les préférences. `--direct` impose cet onglet. `--demo` ouvre le laboratoire et traite Canal avec les valeurs de référence, sans utiliser les profils enregistrés.
 
-**Pendant la capture**, le panneau reçoit les raccourcis globaux `Ctrl + Alt`. X ferme la lentille. L verrouille ou déverrouille le cadre libre, et agit sur le panneau dans les deux autres modes. F bascule en plein écran et C fige la source au laboratoire. Ces quatre combinaisons sont réservées avant l’ouverture. En cas de conflit, un message indique la combinaison occupée et l’ouverture s’interrompt. E bascule l’effet et Page haut ou Page bas change le nombre de passes. Si ces raccourcis facultatifs sont indisponibles, leurs contrôles restent accessibles dans le panneau. Le [guide](STUDIO.md#suivi) détaille les interactions.
+**Pendant la capture**, le panneau reçoit les raccourcis globaux `Ctrl + Alt`. X ferme la lentille. L verrouille ou déverrouille la fenêtre flottante et agit sur le panneau dans les deux autres modes. F bascule en plein écran et C fige la source au laboratoire. Ces quatre combinaisons sont réservées avant l’ouverture. En cas de conflit, un message indique la combinaison occupée et l’ouverture s’interrompt. E bascule l’effet et Page haut ou Page bas change le nombre de passes. Si ces raccourcis facultatifs sont indisponibles, leurs contrôles restent accessibles dans le panneau. Le [guide](STUDIO.md#suivi) détaille les interactions.
 
-**Passage en plein écran.** La [surcouche](../src/overlay.hpp) conserve le rectangle libre, le verrouillage et, le cas échéant, la cible suivie. Un second F rétablit le mode précédent. Depuis un suivi, il vérifie d’abord que la cible existe encore. En cas de fermeture, il arrête la session et demande une nouvelle sélection. Une ouverture directe en C revient au cadre libre. L’arrêt libère les raccourcis et restaure le rectangle manuel.
+**Passage en plein écran.** La [surcouche](../src/overlay.hpp) conserve le rectangle libre, le verrouillage et, le cas échéant, la cible suivie. Un second F rétablit le mode précédent. Depuis un suivi, il vérifie d’abord que la cible existe encore. En cas de fermeture, il arrête la session et demande une nouvelle sélection. Une ouverture directe en C revient à la fenêtre flottante. L’arrêt libère les raccourcis et restaure le rectangle manuel.
 
 **Passage au laboratoire.** `Figer au labo` lit la dernière texture brute du rectangle à sa résolution d’affichage, avant l’échelle de calcul, les passes, le gain et le séparateur. Cette capture devient l’original en mémoire. Le laboratoire calcule une première passe. `Retour au direct` ouvre une session neuve dans le mode quitté, avec la cible suivie si elle existe toujours. L’ouverture du direct efface les passes du laboratoire. Pour conserver un résultat, l’exporter avant de revenir au direct.
 
@@ -136,7 +136,7 @@ Le contexte `CaptureContext` appartient au fil de travail. Il permet de réutili
 
 Le pool `CreateFreeThreaded` possède deux surfaces BGRA8. `FrameArrived` signale un événement. En direct ordinaire, le fil attend au plus 8 ms avant de réexaminer l’état. Il retire jusqu’à deux trames, garde la plus récente lue et compte les abandons. Après quatre arrivées traitées en retard, il peut attendre une trame plus récente pendant 8 ms au maximum, une fois par seconde au plus. Il conserve l’image disponible pendant cette attente. La [mesure du retard](../src/capture.cpp) repose sur l’heure du signal de capture. En diffusion, A et C conservent une copie GPU de la fenêtre pour recadrer une source immobile. En local, A conserve une copie du moniteur et C réutilise la texture partagée. En B, seul le rectangle client est publié.
 
-Le moteur sélectionne via DXGI un adaptateur matériel NVIDIA dont le nom contient `RTX 4090` et demande D3D12 au niveau 12_0. Le périphérique D3D11 de capture utilise le même identifiant d’adaptateur `LUID`. Une texture BGRA8 et une [barrière de synchronisation partagée](https://learn.microsoft.com/en-us/windows/win32/api/d3d11_4/nf-d3d11_4-id3d11device5-opensharedfence) suffisent pour le transfert.
+Le [sélecteur GPU](../src/gpu.cpp) parcourt les cartes selon l’ordre de performance de DXGI. Il [privilégie](../src/adapter_selection.hpp) les GeForce RTX série 40 ou plus récentes. À défaut, il retient la première GeForce RTX série 30. Le moteur demande ensuite D3D12 au niveau 12_0. La [fiche de compatibilité](COMPATIBILITE.md#gpu) précise le matériel testé. Le périphérique D3D11 de capture utilise le même identifiant d’adaptateur `LUID`. Une texture BGRA8 et une [barrière de synchronisation partagée](https://learn.microsoft.com/en-us/windows/win32/api/d3d11_4/nf-d3d11_4-id3d11device5-opensharedfence) suffisent pour le transfert.
 
 1. La file D3D12 signale la fin de lecture de la texture.
 2. D3D11 attend ce signal, exécute `CopySubresourceRegion`, signale la nouvelle valeur du compteur et appelle `Flush`.
@@ -160,7 +160,7 @@ Les essais initiaux ont relevé `0xBAD00002` à l’initialisation depuis le pro
 
 Le Studio charge le modèle à la première évaluation. L’effet désactivé présente explicitement la capture témoin. Une erreur de chargement est signalée à l’utilisateur. Le projet ne simule aucune passe neuronale.
 
-1. L’hôte initialise NGX par `NVSDK_NGX_D3D12_Init_with_ProjectID` avec le moteur personnalisé `dlss5it-0.1` et l’identifiant `6146f5c2-6180-4b79-9c46-a10897749730`. `AllocateParameters` fournit le bloc de paramètres.
+1. L’hôte initialise NGX par `NVSDK_NGX_D3D12_Init_with_ProjectID` avec le moteur personnalisé `dlss5it-1.0` et l’identifiant `6146f5c2-6180-4b79-9c46-a10897749730`. La [version du projet CMake](../CMakeLists.txt) détermine à la fois ce suffixe et la version affichée par Windows pour les exécutables et l’adaptateur. `AllocateParameters` fournit le bloc de paramètres.
 2. Il ouvre la DLL vérifiée par son chemin absolu avec `LoadLibraryExW` et `LOAD_LIBRARY_SEARCH_SYSTEM32`, puis appelle ses exports D3D12 `Init_Ext` et `CreateFeature` pour `NVSDK_NGX_Feature_Reserved18`. La création demande `Balanced`, `DLSSNR.Hint.Render.Preset = 1`, `Upscaling = 0` et des rapports d’échelle de 1.
 3. `EvaluateFeature` réutilise le même objet tant que les dimensions de calcul restent stables. Un changement de taille libère cet objet, vide les paramètres et recrée les textures et la fonctionnalité.
 4. À la fermeture, le module NR traite `ReleaseFeature` et `Shutdown1` avant son déchargement. Le noyau NGX gère séparément `DestroyParameters` et son propre `Shutdown1`. Le journal conserve les codes de retour.
@@ -187,7 +187,7 @@ En estimation standard, le shader compare deux captures brutes successives. Par 
 
 En boucle vivante ou en direct simple passe avec historique, le moteur contrôle aussi les coupes, même lorsque les vecteurs sont désactivés. Il compare 256 zones de 16 échantillons RGB et ne rapatrie qu’un score de quatre octets. À partir de 0,16, il réinitialise la chaîne avant l’évaluation. Un flash peut déclencher une fausse coupe. Un mouvement trop rapide, une occultation ou deux objets dans le même bloc peuvent fausser les vecteurs.
 
-### Mouvement, filtrage et restauration du HUD en V1.1
+### Mouvement, filtrage et restauration du HUD en direct
 
 Les modes A, B et C partagent les mêmes étapes. Les paramètres sont indépendants du choix de source.
 
@@ -326,7 +326,7 @@ Les fichiers `runs/bench-*/frames.csv` et `resources.csv` alimentent [report-ben
 | Perte du périphérique D3D12 | Si `GetDeviceRemovedReason` signale la perte, **Réinitialiser le moteur** recrée les ressources graphiques sur le fil de travail. Le moteur récupère l’original du laboratoire s’il est encore disponible en RAM. Les passes sont effacées et le direct doit être rouvert. Une défaillance du rendu D3D11 du panneau peut imposer de relancer l’application. |
 | Pression mémoire ou coût excessif | Arrêter entre deux passes, puis choisir une résolution de calcul ou une série plus courte. Les ressources réutilisables du modèle et de la capture peuvent rester en mémoire entre deux sessions. Une allocation persistante doit être examinée sur plusieurs cycles à configuration comparable. |
 
-La cible actuelle est un bureau SDR avec composition Windows et une RTX 4090. Une configuration HDR, plusieurs adaptateurs, des moniteurs à densités différentes ou un plein écran exclusif demandent des essais dédiés. En A et C, la capture reste limitée à un moniteur. Une application protégée peut refuser la capture ou fournir du noir. Une surface noire valide ne permet pas de reconnaître automatiquement un refus. Le programme ne tente aucun contournement. La compatibilité avec les règles et protections des jeux dépend de chaque titre.
+La configuration testée associe un bureau SDR avec composition Windows et une RTX 4090. Une configuration HDR, plusieurs adaptateurs, des moniteurs à densités différentes ou un plein écran exclusif demandent des essais dédiés. En A et C, la capture reste limitée à un moniteur. Une application protégée peut refuser la capture ou fournir du noir. Une surface noire valide ne permet pas de reconnaître automatiquement un refus. Le programme ne tente aucun contournement. La compatibilité avec les règles et protections des jeux dépend de chaque titre.
 
 ### Portée des contrôles
 

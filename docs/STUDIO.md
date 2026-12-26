@@ -1,4 +1,4 @@
-# DLSS5IT · Guide d’utilisation
+# DLSS5IT 1.0 · Guide d’utilisation
 
 [Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#j4)
 
@@ -108,7 +108,9 @@ L’historique temporel du modèle et la réinjection d’images sont indépenda
 
 Le [gain externe](BANC.md#gain) agit sur l’affichage et l’export de 0 à 4. Il laisse les entrées suivantes intactes. Les intensités supérieures à 1 ont parfois donné exactement les mêmes pixels qu’à 1. Les réglages extrêmes peuvent écrêter des couleurs ou dégrader l’image.
 
-## Limites de cette version
+## Limites de la version 1.0
+
+Consulter la [compatibilité GPU](COMPATIBILITE.md#gpu) pour distinguer les cartes visées et la configuration testée.
 
 Le modèle reçoit une profondeur constante de 0,5. Les mouvements estimés proviennent des deux dernières images et restent approximatifs. Le suivi se suspend sous 64 pixels par côté. Le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé. Le logiciel n’intervient pas dans le processus du jeu.
 
@@ -123,7 +125,7 @@ La capture vers le laboratoire reprend le recadrage brut à sa résolution d’o
 
 ## Compiler et vérifier
 
-L’exécutable de la V1.1 locale dans `build/V1.1/Release` est une compilation sans sondes de validation. Les commandes ci-dessous créent la version de développement et les exécutables de test dans un autre dossier. Le [rapport de validation](VALIDATION.md) décrit aussi la compilation sans sondes.
+Le [rapport de validation](VALIDATION.md#effets-direct) décrit la compilation de DLSS5IT 1.0 sans sondes. Les commandes ci-dessous créent la version de développement et les exécutables de test dans un dossier distinct.
 
 Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit CUDA. L’option `-Optical` prépare également les en-têtes NVIDIA. Sans cette option, seul l’interrupteur matériel devient indisponible. Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
 

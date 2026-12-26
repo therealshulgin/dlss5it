@@ -1,22 +1,22 @@
-# DLSS5IT · Latence de la V1.1 sur RTX 4090
+# DLSS5IT 1.0 · Latence sur RTX 4090
 
-[Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole V1](PERFORMANCES.md)
+[Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole initial](PERFORMANCES.md)
 
-**À 1080p et une passe, le délai médian entre le lecteur vidéo et la lentille passe de 64,53 à 56,96 ms.** Le gain est de 7,57 ms, soit 11,7 %. Après acquisition de l’image, le temps médian passe de 14,47 à 5,01 ms, soit une baisse de 65,4 %. Les deux versions maintiennent environ 60 images distinctes par seconde.
+**À 1080p et une passe, le délai médian entre le lecteur vidéo et la lentille passe de 64,53 à 56,96 ms.** Le gain est de 7,57 ms, soit 11,7 %. Après acquisition de l’image, le temps médian passe de 14,47 à 5,01 ms, soit une baisse de 65,4 %. Le débit reste proche de 60 images distinctes par seconde avant et après optimisation.
 
 Pour démarrer en jeu, choisir une passe et un calcul interne à 1080p. Sur le moniteur 4K de ce poste, cela correspond à **50 %** en plein écran. Pour travailler sur le mouvement, essayer [Optical Flow équilibré](OPTICAL-FLOW.md) avec une stabilité de 0,60. Choisir le profil détaillé pour examiner des zones plus petites ou quand le débit importe moins.
 
 ## Comparaison à protocole constant
 
-Les paires indiquent la médiane puis le 95ᵉ percentile, en millisecondes. Chaque version cumule trois périodes de 60 s, avec 10 s de chauffe avant chaque période. Le lecteur local affiche le même clip SDR marqué à 60 Hz en 1920 × 1080. La lentille suit sa zone cliente à échelle native avec une passe DLSS-NR, sans historique, mouvement, stabilisation ni masque. Le panneau est réduit. Windows 11 25H2, RTX 4090, pilote 621.01, un écran 3840 × 2160.
+Les paires indiquent la médiane puis le 95ᵉ percentile, en millisecondes. Chaque configuration cumule trois périodes de 60 s, avec 10 s de chauffe avant chaque période. Le lecteur local affiche le même clip SDR marqué à 60 Hz en 1920 × 1080. La lentille suit sa zone cliente à échelle native avec une passe DLSS-NR, sans historique, mouvement, stabilisation ni masque. Le panneau est réduit. Windows 11 25H2, RTX 4090, pilote 621.01, un écran 3840 × 2160.
 
 | Série | Lecteur → présentation | Lecteur → acquisition | Acquisition → présentation | Images distinctes | Écartées à la lecture |
 |---|---:|---:|---:|---:|---:|
-| V1, ensemble | 64,53 / 65,02 | 50,07 / 51,37 | 14,47 / 15,33 | 10 800 | 0 |
-| V1.1, essai 1 | 56,45 / 60,63 | 51,23 / 55,38 | 4,86 / 6,49 | 3 600 | 0 |
-| V1.1, essai 2 | 57,28 / 61,73 | 51,70 / 56,36 | 5,07 / 6,85 | 3 600 | 0 |
-| V1.1, essai 3 | 57,20 / 61,67 | 51,68 / 56,18 | 5,06 / 6,84 | 3 601 | 0 |
-| **V1.1, ensemble** | **56,96 / 61,39** | **51,53 / 56,03** | **5,01 / 6,76** | **10 801** | **0** |
+| Avant optimisation, ensemble | 64,53 / 65,02 | 50,07 / 51,37 | 14,47 / 15,33 | 10 800 | 0 |
+| 1.0, essai 1 | 56,45 / 60,63 | 51,23 / 55,38 | 4,86 / 6,49 | 3 600 | 0 |
+| 1.0, essai 2 | 57,28 / 61,73 | 51,70 / 56,36 | 5,07 / 6,85 | 3 600 | 0 |
+| 1.0, essai 3 | 57,20 / 61,67 | 51,68 / 56,18 | 5,06 / 6,84 | 3 601 | 0 |
+| **1.0, ensemble** | **56,96 / 61,39** | **51,53 / 56,03** | **5,01 / 6,76** | **10 801** | **0** |
 
 Le [lecteur](../tests/sources/source.cpp) inscrit un identifiant dans chaque image et conserve l’heure QPC juste avant son appel à `Present`. Le [banc](../tests/benchmark.hpp) retrouve cet identifiant dans la capture et mesure le délai jusqu’à l’appel à `Present` de la lentille. Le [moteur](../src/studio.cpp) horodate l’acquisition après la publication du recadrage par WGC et D3D11. Le temps après capture vaut `age_ms − acquire_ms`. Les deux mesures utilisent la même référence WGC, dont le décalage s’annule. La partie amont vaut `source_ms` moins ce temps. Les percentiles sont calculés séparément sur les images, donc leurs sommes peuvent différer.
 
@@ -57,4 +57,4 @@ python -B tools/report-latency.py runs/bench-42992-463538250 --reference runs/be
 .\tools\sources.ps1 -App $app -Source video -VideoWidth 1920 -Argument '--benchmark-latency-fx-quick'
 ```
 
-Traces locales du 26 décembre 2026 sous `runs/`. Les références sont `bench-69396-440556546` (V1, configuration 1), `bench-42992-463538250` (V1.1, configuration 0), `bench-53528-463762281` (options dans l’ordre du tableau), `bench-30128-463858906` (plein écran) et `bench-69780-463845515` (lecteur cadencé avec `DLSS5IT_TEST_PACED_SOURCE=1`).
+Traces locales du 26 décembre 2026 sous `runs/`. Les références sont `bench-69396-440556546` (avant optimisation, configuration 1), `bench-42992-463538250` (1.0, configuration 0), `bench-53528-463762281` (options dans l’ordre du tableau), `bench-30128-463858906` (plein écran) et `bench-69780-463845515` (lecteur cadencé avec `DLSS5IT_TEST_PACED_SOURCE=1`).

@@ -1,4 +1,5 @@
 #include "gpu.hpp"
+#include "adapter_selection.hpp"
 
 #include <d3d12sdklayers.h>
 
@@ -22,20 +23,22 @@ void check(HRESULT hr, std::string_view action) {
 ComPtr<IDXGIAdapter3> selectAdapter() {
     ComPtr<IDXGIFactory6> factory;
     check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "CreateDXGIFactory2");
+    ComPtr<IDXGIAdapter3> fallback;
     for (UINT index = 0;; ++index) {
         ComPtr<IDXGIAdapter3> adapter;
         const HRESULT hr = factory->EnumAdapterByGpuPreference(
             index, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter));
         if (hr == DXGI_ERROR_NOT_FOUND) {
-            throw std::runtime_error("No NVIDIA RTX 4090 adapter found by DXGI");
+            if (fallback) return fallback;
+            throw std::runtime_error("DXGI could not find a GeForce RTX 30 Series or newer GPU.");
         }
         check(hr, "EnumAdapterByGpuPreference");
         DXGI_ADAPTER_DESC1 desc{};
         check(adapter->GetDesc1(&desc), "GetDesc1");
-        if (desc.VendorId == 0x10de && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
-            && std::wstring_view(desc.Description).find(L"RTX 4090") != std::wstring_view::npos) {
-            return adapter;
-        }
+        const auto preference = adapterPreference(desc.VendorId, (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0,
+                                                  desc.Description);
+        if (preference == AdapterPreference::preferred) return adapter;
+        if (preference == AdapterPreference::fallback && !fallback) fallback = adapter;
     }
 }
 

@@ -77,7 +77,7 @@ class Clip {
     Clock::time_point next = Clock::now();
     bool paused = false;
     // Independent diagnostic only. The original source presentation
-    // schedule remains the default for all V1 comparisons.
+    // schedule remains the default for all baseline comparisons.
     bool paced = false;
     HANDLE canDraw = nullptr;
 
