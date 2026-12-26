@@ -134,6 +134,8 @@ Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 72
 | Export vidéo original et traité, balayage automatique des réglages | Séries d’images reproductibles, débit d’écriture et espace disque mesurés |
 | Comparaison de versions de DLSS-NR | Nouvelle variante identifiée et validée séparément par J1, sur les mêmes témoins |
 
+Le premier [masque manuel hors écran](docs/DERIVES.md) conserve le compteur de vie original jusqu’à 200 passes. Il reste à intégrer le choix de zone à la présentation, à définir son comportement après redimensionnement et à vérifier le résultat en mouvement. La profondeur, les profils automatiques par application, les optimisations supplémentaires du multipasse, l’export vidéo, le HDR et le multi-écran restent des pistes ultérieures.
+
 ## Journal de validation
 
 | Date | Jalon | Révision ou repère | Résultat et preuve |
@@ -161,3 +163,4 @@ Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 72
 | 2026-12-26 | J6 et livraison | `b2b735c` et banc complémentaire | RTX 4090, pilote 621.01. `extra-sources-20261226-150641-562-47324`, 14 essais en cadre libre. 9/9 en Debug et Release, `v1-suite.log`. Démarrages de la V1 sans sondes, processus 19780 et 46920. [Compte rendu](docs/VALIDATION.md). |
 | 2026-12-26 | Après V1 · Optical Flow | Banc CUDA hors écran | `flow-20261226-151753-1` et `flow-20261226-151802-2`. 250 lignes par série, 45 PNG identiques entre les séries. 10 tests sur 10 avec CUDA. Les 33 PNG de J5 sont reproduits dans `motion-20261226-151912`. |
 | 2026-12-26 | Après V1 · Stabilité | Extension de `3d2dff9` | `grid-20261226-152034-1` et `grid-20261226-152044-2`, 51 PNG identiques entre les séries, témoins reproduits et baisse de la variation sur cinq zones synthétiques. |
+| 2026-12-26 | Après V1 · HUD | Extension de `346f556` | `hud-20261226-152311`, dix images de Wesnoth et un bandeau de test. Vérification RGBA exacte à l’intérieur et à l’extérieur du rectangle. 11 tests sur 11 en Release avec les deux bancs facultatifs. |

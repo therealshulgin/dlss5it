@@ -25,6 +25,25 @@ Un pixel est compté comme vert lorsque `G > max(R, B) + 40`, comme dans le corp
 
 Au centre de la carte, les figurines et les arbres perdent leurs contours au profit de points brillants. À 200 passes en T2, des formes sombres verticales bordées de brun apparaissent autour de (650, 310). En T4, la même zone est presque blanche. Les reflets bleus persistent dans la moitié inférieure.
 
+## Après la V1 · Protéger le compteur de vie
+
+L’[outil expérimental de masque manuel](../tools/hud.cpp) prend deux PNG de mêmes dimensions et crée un troisième PNG. Il copie sur GPU la zone choisie depuis l’original vers une copie de la sortie traitée. Les coordonnées sont exprimées en pixels de l’image, à partir du bord supérieur gauche. La réinjection et l’historique conservent les résultats intégraux du modèle. La version interactive ne propose pas encore ce masque.
+
+Le dossier `runs/hud-20261226-152311` contient les résultats et le journal `test.log`. Sur Wesnoth à 10, 20, 50, 100 et 200 passes en T2 puis en T4, les 533 pixels de la zone du compteur sont reproduits à l’identique depuis l’original. Les 785 899 autres pixels restent strictement identiques au PNG traité, canal alpha compris. Le fichier sauvegardé est relu et comparé en entier. À 200 passes en T4, « 33/39 » est lisible en vert sur un rectangle sombre. Le raccord est visible sur le panneau devenu blanc. Si l’interface se déplace, le rectangle fixe peut révéler le décor à la place du texte.
+
+L’essai sur le [bandeau défilant](OPTICAL-FLOW.md) utilise les 64 premières lignes de la trame 9 avec stabilisation. Sur 32 768 pixels protégés, 32 081 sont rétablis et 687 concordaient déjà. Les 163 840 autres pixels sont inchangés. Le banc a aussi vérifié le premier et le dernier pixel, une zone intérieure, l’image entière, le refus des coordonnées invalides, des tailles incompatibles et de l’écrasement d’un fichier existant.
+
+Pour refaire l’essai sur ce poste avec CMake et les PNG locaux, choisir un nom de sortie neuf.
+
+```powershell
+cmake -S . -B build/Flow -G "Visual Studio 17 2022" -A x64 -DLENS_HUD_TEST=ON -DBUILD_TESTING=ON
+cmake --build build/Flow --config Release --target lens-hud --parallel 1
+ctest --test-dir build/Flow -C Release -R gpu-hud --output-on-failure
+$original = '.\runs\derive-20261226-122412\wesnoth-T4\source.png'
+$traite = '.\runs\loop-20261226-122451\wesnoth-T4-200.png'
+.\build\Flow\Release\lens-hud.exe $original $traite .\runs\compteur.png 965 249 41 13
+```
+
 ## Curiosity · Du monochrome au cyan
 
 Sur la photo originale, les trois composantes RGB sont égales. Les moyennes du ciel reprennent la zone de 40 × 20 pixels à (380, 70). La part de bleu mesure une zone du sol de 100 × 100 pixels à (160, 690). On compte les pixels tels que `B ≥ 180` et `B − R ≥ 90`. Les valeurs sont calculées sur les PNG 8 bits.

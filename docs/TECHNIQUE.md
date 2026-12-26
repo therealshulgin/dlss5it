@@ -4,7 +4,7 @@
 
 **DLSS5IT traite les pixels que Windows autorise à capturer.** La fenêtre flottante restitue une image opaque au même emplacement que la source. Une fois verrouillée, elle laisse passer les clics. L’impression de transparence dépend de l’alignement spatial et du délai entre la capture et la présentation. Le modèle reçoit l’image finale avec son texte et son interface. Il n’a pas accès à la scène 3D du jeu.
 
-Ce dossier décrit les chemins présents dans le code de la V1. Le [plan d’essais](PLAN-V1.md) fixe le périmètre. Les [jalons](../ROADMAP.md) et le [rapport de validation](VALIDATION.md) précisent les contrôles exécutés et leurs limites.
+Ce dossier décrit les chemins présents dans le code de la V1. Le [plan d’essais](PLAN-V1.md) fixe le périmètre. Les [jalons](../ROADMAP.md) et le [rapport de validation](VALIDATION.md) précisent les contrôles exécutés et leurs limites. Les deux cibles facultatives ajoutées ensuite, [nvof-tests](OPTICAL-FLOW.md) et [lens-hud](DERIVES.md), sont des expériences hors écran. Elles ne changent ni les dépendances ni le traitement de l’application livrée.
 
 [Modes](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Mesures](#mesures) · [Limites et reprise](#risques)
 
