@@ -25,6 +25,34 @@ void check(HRESULT hr) {
     if (FAILED(hr)) throw std::runtime_error(std::format("HRESULT 0x{:08x}",unsigned(hr)));
 }
 
+// Read-only for the benchmark. The video thread never waits for a reader.
+class Timecodes {
+    static constexpr DWORD slots=65536;
+    HANDLE mapping=nullptr;
+    LONGLONG* ticks=nullptr;
+public:
+    Timecodes() {
+        const auto name=std::format(L"Local\\DLSS5ITClip-{}",GetCurrentProcessId());
+        mapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,
+                                   slots*sizeof(LONGLONG),name.c_str());
+        if (!mapping) throw std::runtime_error("Timecode mapping creation failed");
+        if (GetLastError()!=ERROR_ALREADY_EXISTS)
+            ticks=static_cast<LONGLONG*>(MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,slots*sizeof(LONGLONG)));
+        if (!ticks) {
+            CloseHandle(mapping);
+            throw std::runtime_error("Invalid or existing timecode mapping");
+        }
+        // Page-file backed mappings are initially zero.
+    }
+    Timecodes(const Timecodes&)=delete;
+    Timecodes& operator=(const Timecodes&)=delete;
+    ~Timecodes() { UnmapViewOfFile(ticks); CloseHandle(mapping); }
+    void clear() {
+        for (DWORD i=0;i<slots;++i) InterlockedExchange64(&ticks[i],0);
+    }
+    void put(uint16_t index,LONGLONG tick) { InterlockedExchange64(&ticks[index],tick); }
+};
+
 // Deliberately limited reader for the local YUV4MPEG2 1080p60 clip.
 // A fixed-size frame and index make it possible to pause and seek exactly.
 class Clip {
@@ -42,6 +70,7 @@ class Clip {
     unsigned w = 0, h = 0, index = 0;
     struct Presented { uint16_t label = 0; LARGE_INTEGER tick{}; };
     std::array<Presented,256> stamps{};
+    Timecodes timecodes;
     unsigned previous = 0, shown = 0, missed = 0;
     Clock::time_point next = Clock::now();
     bool paused = false;
@@ -142,6 +171,7 @@ class Clip {
         auto& stamp=stamps[index%stamps.size()];
         stamp.label=uint16_t(index);
         QueryPerformanceCounter(&stamp.tick);
+        timecodes.put(stamp.label,stamp.tick.QuadPart);
         check(swap->Present(0,0));
         if (shown && index>previous+1 && !paused) missed+=index-previous-1;
         previous=index;
@@ -173,7 +203,7 @@ public:
     }
     LRESULT command(HWND win,WPARAM code,LPARAM frame) {
         if (code==1) paused=true;
-        else if (code==2) { paused=true; index=240; stamps={}; draw(win); }
+        else if (code==2) { paused=true; index=240; stamps={}; timecodes.clear(); draw(win); }
         else if (code==3) { paused=false; next=Clock::now()+16666667ns; }
         else if (code==5) {
             if (frame<0 || frame>65535) return 0;

@@ -327,6 +327,10 @@ struct Studio::Worker {
         return true;
     }
 
+#ifdef LENS_STUDIO_PROBES
+#include "worker_checks.hpp"
+#endif
+
     void capture() {
         if (!port.window || port.dragging) { resetLive = true; return; }
         if (port.paused) {
@@ -392,7 +396,12 @@ struct Studio::Worker {
         const bool pollNow=!loop || advance || resetLive || changed;
         bool fresh=false;
         if (pollNow) {
-            try { fresh = grab->poll(box); }
+            try {
+#ifdef LENS_STUDIO_PROBES
+                if (host.interrupt_.exchange(false)) throw std::runtime_error("Simulated WGC interruption");
+#endif
+                fresh = grab->poll(box);
+            }
             catch (const std::exception& e) {
                 if (!recover(e)) throw;
                 return;
@@ -523,6 +532,9 @@ struct Studio::Worker {
             host.measurements_.push_back({s.frames,s.dropped,tick,qpc.QuadPart,stamp,s.ms,s.motionMs,s.gpuMs,s.age,
                 s.frameMs,acquired,timecode,s.vram,s.ram,s.width,s.height,passes,cut});
         }
+#ifdef LENS_STUDIO_PROBES
+        checkProbe(raw,target);
+#endif
         previewPending=port.preview;
         if (previewPending && (now >= mini || updatePreview)) readPreview(w,h);
     }
@@ -731,6 +743,20 @@ std::deque<FrameSample> Studio::takeMeasurements() {
     result.swap(measurements_);
     return result;
 }
+#ifdef LENS_STUDIO_PROBES
+void Studio::probe(RECT region) {
+    {
+        std::scoped_lock lock(mutex_);
+        sample_=region;
+        probe_.reset();
+    }
+    send(Task::Refresh);
+}
+std::shared_ptr<const TestProbe> Studio::probe() {
+    std::scoped_lock lock(mutex_);
+    return probe_;
+}
+#endif
 void Studio::execute() {
     const HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
     try {

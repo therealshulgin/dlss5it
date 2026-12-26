@@ -38,10 +38,38 @@ struct Utilization {
         return secs(k)+secs(u);
     }
 };
+struct ClipTimes {
+    HANDLE mapping=nullptr;
+    const volatile LONG64* ticks=nullptr;
+    explicit ClipTimes(DWORD pid) {
+        const auto name=std::format(L"Local\\DLSS5ITClip-{}",pid);
+        mapping=OpenFileMappingW(FILE_MAP_READ,FALSE,name.c_str());
+        if (mapping) ticks=static_cast<const LONG64*>(MapViewOfFile(mapping,FILE_MAP_READ,0,0,65536*sizeof(LONG64)));
+        if (!ticks) {
+            if (mapping) CloseHandle(mapping);
+            throw std::runtime_error("Missing clip timing table");
+        }
+    }
+    ~ClipTimes() {
+        UnmapViewOfFile(const_cast<const LONG64*>(ticks));
+        CloseHandle(mapping);
+    }
+};
+
+struct TestDisplay {
+    TestDisplay() { SetThreadExecutionState(ES_CONTINUOUS|ES_DISPLAY_REQUIRED|ES_SYSTEM_REQUIRED); }
+    ~TestDisplay() { SetThreadExecutionState(ES_CONTINUOUS); }
+};
+
 struct Benchmark {
     TestSource source;
+    TestDisplay display;
+    ClipTimes timing{source.pid};
     Utilization load;
     std::ofstream log,frames,system;
+    std::ostringstream batch,resources;
+    unsigned interruptions=0;
+    uint64_t retryTime=0;
     struct Run { int n; bool history=false,motion=false; int height=0; };
     std::vector<Run> runs;
     bool quick,full;
@@ -86,6 +114,8 @@ struct Benchmark {
         if (!p.lens.active()) source.launch(p,mode);
         p.studio.update(cfg,p.lens.view());
         started=true;
+        batch.str({});
+        resources.str({});
         start=lastSystem=prevFrame=count=unique=0;
         prevClip=-1;
         p.studio.takeMeasurements();
@@ -110,7 +140,22 @@ struct Benchmark {
         }
         const auto run=runs.at(index);
         if (!source.ready(p,mode) || s.livePasses!=run.n || (full && int(s.height)!=run.height)) {
-            if (now>deadline || start) throw std::runtime_error("Invalid geometry or interruption in benchmark");
+            if (start || now>deadline) {
+                log<<"discard incomplete trial at "<<(start && now>start ? now-start : 0)
+                   <<" ms active="<<p.lens.active()<<" visible="<<IsWindowVisible(p.lens.handle())
+                   <<" targetForeground="<<(GetForegroundWindow()==source.win)<<" paused="<<s.paused
+                   <<" mode="<<int(p.mode)<<" panelMinimized="<<IsIconic(p.window)
+                   <<" presented="<<s.presentedWidth<<'x'<<s.presentedHeight<<'\n';
+                if (!p.lens.active() || ++interruptions>4)
+                    throw std::runtime_error("Invalid geometry or interruption in benchmark");
+                configure(p);
+                retryTime=now+2000;
+            }
+            if (retryTime && now>=retryTime) {
+                LASTINPUTINFO li{sizeof(LASTINPUTINFO)};
+                if (GetLastInputInfo(&li) && GetTickCount()-li.dwTime>10000) SetForegroundWindow(source.win);
+                retryTime=0;
+            }
             return;
         }
         if (!start) {
@@ -122,7 +167,7 @@ struct Benchmark {
         const auto duration=quick ? 3500u : 60000u;
         if (!lastSystem || now-lastSystem>=500 || now>=start+duration) {
             lastSystem=now;
-            system<<index<<','<<trial<<','<<now-start<<','<<std::format("{:.6f}",load.cpuSeconds())<<','
+            resources<<index<<','<<trial<<','<<now-start<<','<<std::format("{:.6f}",load.cpuSeconds())<<','
                   <<GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)<<','<<load.gpu()<<','<<s.ram<<','<<s.vram<<','
                   <<source.video(4)<<'\n';
         }
@@ -135,18 +180,18 @@ struct Benchmark {
             ++count;
             prevFrame=f.frame;
             prevClip=f.clip;
-            DWORD_PTR sourceTime=0;
+            if (f.clip<0 || f.clip>=65536) throw std::runtime_error("Time code missing");
+            const auto sourceTime=timing.ticks[f.clip];
             LARGE_INTEGER freq{};
             QueryPerformanceFrequency(&freq);
-            if (!SendMessageTimeoutW(source.win,WM_APP+123,5,f.clip,SMTO_ABORTIFHUNG,500,&sourceTime))
-                throw std::runtime_error("Source timing unavailable");
             const auto delay=sourceTime ? double(f.presentQpc-int64_t(sourceTime))*1000./double(freq.QuadPart) : -1.;
-            frames<<index<<','<<trial<<','<<f.tick-start<<','<<f.frame<<','<<f.stamp<<','<<f.clip<<','<<f.dropped
+            batch<<index<<','<<trial<<','<<f.tick-start<<','<<f.frame<<','<<f.stamp<<','<<f.clip<<','<<f.dropped
                   <<','<<f.width<<','<<f.height<<','<<f.passes<<','<<f.ms<<','<<f.motionMs<<','<<f.gpuMs<<','
                   <<f.acquireMs<<','<<f.age<<','<<f.frameMs<<','<<f.cut<<','<<delay<<'\n';
         }
         if (now<start+duration) return;
-        frames.flush(); system.flush();
+        frames<<batch.view()<<std::flush;
+        system<<resources.view()<<std::flush;
         log<<s.width<<'x'<<s.height<<" ms="<<duration<<" samples="<<count<<" clip_changes="<<unique
            <<" VRAM="<<s.vram<<" RAM="<<s.ram<<'\n';
         if (count<3 || unique<3) throw std::runtime_error("Benchmark source not advancing");

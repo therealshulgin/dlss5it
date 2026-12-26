@@ -57,6 +57,16 @@ struct FrameSample {
     int passes;
     bool cut;
 };
+#ifdef LENS_STUDIO_PROBES
+struct TestProbe {
+    RECT screen{};
+    int passes=0;
+    float split=0;
+    uint64_t frame=0;
+    unsigned width=0, height=0;
+    std::vector<uint8_t> original, displayed;
+};
+#endif
 struct Status {
     Picture original, image;
     std::string source, message, error;
@@ -88,6 +98,11 @@ public:
     Status state();
     std::deque<FrameSample> takeMeasurements();
     void measureClip(HWND video) { measureClip_=video; }
+#ifdef LENS_STUDIO_PROBES
+    void probe(RECT region);
+    std::shared_ptr<const TestProbe> probe();
+    void interruptCapture() { interrupt_=true; }
+#endif
 private:
     struct Worker;
     void execute();
@@ -102,6 +117,11 @@ private:
     bool quit_ = false;
     std::atomic<bool> done_ = false;
     std::atomic<HWND> measureClip_ = nullptr;
+#ifdef LENS_STUDIO_PROBES
+    RECT sample_{};
+    std::shared_ptr<const TestProbe> probe_;
+    std::atomic<bool> interrupt_ = false;
+#endif
     std::thread thread_;
 };
 

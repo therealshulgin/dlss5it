@@ -19,6 +19,7 @@
 #include <cmath>
 #include <format>
 #include <fstream>
+#include <sstream>
 #include <stdexcept>
 #include <string_view>
 
