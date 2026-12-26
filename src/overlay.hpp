@@ -16,9 +16,9 @@ class Overlay {
     ULONGLONG settle = 0;
     bool dragging = false;
     bool active_ = false, locked_ = false, full_ = false;
-    bool passKeys_ = false;
+    bool passKeys_ = false, effectKey_ = false;
     static constexpr int stopKey = 710, lockKey = 711, fullKey = 712, freezeKey = 713;
-    static constexpr int moreKey = 714, fewerKey = 715;
+    static constexpr int moreKey = 714, fewerKey = 715, toggleKey = 716;
 
     static RECT monitorRect(HMONITOR screen) {
         MONITORINFO m{};
@@ -102,7 +102,7 @@ public:
         const auto m = monitorRect(MonitorFromWindow(panel,MONITOR_DEFAULTTONEAREST));
         int size = std::min({640L,m.bottom-m.top-80,m.right-m.left-80});
         hwnd = CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_LAYERED,
-              cls.lpszClassName,L"DLSS5IT · Lentille",WS_POPUP|WS_THICKFRAME,
+              cls.lpszClassName,L"DLSS5IT",WS_POPUP|WS_THICKFRAME,
               m.left+40, m.top+48,size,size,nullptr,nullptr,instance,this);
         if (!hwnd) throw std::runtime_error("Fenêtre de lentille indisponible");
         SetLayeredWindowAttributes(hwnd,0,255,LWA_ALPHA);
@@ -112,10 +112,38 @@ public:
     bool locked() const { return locked_; }
     bool full() const { return full_; }
     bool passKeys() const { return passKeys_; }
+    bool effectKey() const { return effectKey_; }
+    bool excluded() const {
+        for (auto win : {panel,hwnd}) {
+            DWORD affinity=0;
+            if (!GetWindowDisplayAffinity(win,&affinity) || affinity!=WDA_EXCLUDEFROMCAPTURE) return false;
+        }
+        return true;
+    }
+    RECT manualRect() const {
+        if (target || full_) return restored;
+        RECT r{};
+        GetWindowRect(hwnd,&r);
+        return r;
+    }
+    void restoreManual(RECT box) {
+        if (active_ || IsRectEmpty(&box)) return;
+        position(box);
+        fit();
+    }
+    void displayChanged() {
+        if (!active_) return;
+        ++generation;
+        ShowWindow(hwnd,SW_HIDE);
+        if (!target) {
+            if (full_) position(monitorRect(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST)));
+            else fit();
+        }
+    }
     bool following() const { return target != nullptr; }
     bool suspended() const { return paused; }
     bool current(const Status& s) const {
-        return active_ && !paused && s.live && s.firstFrame && !s.paused && (!target || generation==s.generation);
+        return active_ && !paused && s.live && s.firstFrame && !s.paused && generation==s.generation;
     }
     HWND handle() const { return hwnd; }
 
@@ -136,17 +164,18 @@ public:
         passKeys_ = RegisterHotKey(panel,moreKey,mods,VK_PRIOR)
                  && RegisterHotKey(panel,fewerKey,mods,VK_NEXT);
         if (!passKeys_) UnregisterHotKey(panel,moreKey);
+        effectKey_ = RegisterHotKey(panel,toggleKey,mods,'E')!=FALSE;
         if (!exclude(panel) || !exclude(hwnd)) {
             hide();
             throw std::runtime_error("Windows n’a pas confirmé l’exclusion de capture.");
         }
         active_ = true;
+        ++generation;
         if (!follow) { fit(); return; }
         GetWindowRect(hwnd,&restored);
         target=follow;
         tracked={};
         paused=true;
-        ++generation;
         settle=0;
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,GetWindowLongPtrW(hwnd,GWL_EXSTYLE)|WS_EX_TRANSPARENT);
         SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED);
@@ -197,8 +226,8 @@ public:
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,GetWindowLongPtrW(hwnd,GWL_EXSTYLE) & ~WS_EX_TRANSPARENT);
         SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         SetWindowDisplayAffinity(panel,WDA_NONE);
-        for (int id = stopKey; id <= fewerKey; ++id) UnregisterHotKey(panel,id);
-        passKeys_ = false;
+        for (int id = stopKey; id <= toggleKey; ++id) UnregisterHotKey(panel,id);
+        passKeys_ = effectKey_ = false;
     }
     void lock(bool enabled) {
         if (!active_) return;
@@ -215,7 +244,7 @@ public:
             ShowWindow(panel,target ? SW_SHOWMINNOACTIVE : SW_MINIMIZE);
         }
         else {
-            if (full_) { full_ = false; position(restored); }
+            if (full_) { ShowWindow(hwnd,SW_HIDE); ++generation; full_ = false; position(restored); fit(); }
             ShowWindow(panel,SW_RESTORE);
             SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         }
@@ -224,6 +253,8 @@ public:
         if (!active_ || target) return;
         if (full_) { lock(false); return; }
         GetWindowRect(hwnd,&restored);
+        ShowWindow(hwnd,SW_HIDE);
+        ++generation;
         position(monitorRect(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST)));
         full_ = true;
         lock(true);
@@ -235,10 +266,10 @@ public:
         RECT rect{};
         GetClientRect(hwnd,&rect);
         MapWindowPoints(hwnd,nullptr,reinterpret_cast<POINT*>(&rect),2);
-        return {hwnd,screen,rect,dragging,!locked_};
+        return {hwnd,screen,rect,dragging,!locked_,nullptr,generation};
     }
     static int action(WPARAM key) {
-        return key >= stopKey && key <= fewerKey ? int(key)-stopKey : -1;
+        return key >= stopKey && key <= toggleKey ? int(key)-stopKey : -1;
     }
 };
 } // namespace lens

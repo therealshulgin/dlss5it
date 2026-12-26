@@ -1,0 +1,84 @@
+#include "preferences.hpp"
+#include <iostream>
+
+using namespace lens;
+namespace {
+void require(bool ok,const char* text) {
+    if (!ok) throw std::runtime_error(text);
+}
+template<typename Operation>
+void reject(Operation operation) {
+    try { operation(); }
+    catch (const std::exception&) { return; }
+    throw std::runtime_error("Expected failure");
+}
+}
+
+int main() try {
+    auto root = fs::temp_directory_path() / ("DLSS5IT-preferences-" + std::to_string(GetCurrentProcessId())
+                                            + "-" + std::to_string(GetTickCount64()));
+    require(fs::create_directory(root),"Temporary directory");
+    const auto path = root / L"préférences.txt";
+    Preferences config = Preferences::load(path);
+    require(!fs::exists(path) && config.current.settings.livePasses==1 &&
+            config.profiles[1].settings.livePasses==10 && config.profiles[2].extended,"Factory settings");
+    config.save(path);
+    config.slot = 2;
+    config.mode = ViewMode::Track;
+    config.direct = false;
+    config.stats = false;
+    config.comparison = 2;
+    config.manual = {-3210,-10,-1920,710};
+    config.current.extended = true;
+    auto& s = config.current.settings;
+    s.temporal = s.compareLive = s.motion = s.liveLoop = true;
+    s.effect = false;
+    s.liveBeta = .87f; s.gain = 4; s.feedback = .875f;
+    s.livePasses = 100; s.hz = 60; s.count = 50;
+    s.model.style = 2; s.model.mask = 0;
+    s.model.intensity = 10; s.model.tone = 5; s.model.structure = 7;
+    s.scale = 1.f/3; s.split = .7f;
+    config.profiles[2] = config.current;
+    config.profiles[1].settings.scale = .125f;
+    config.profiles[0].settings.hz = 1;
+    config.save(path);
+    const auto expected = config.encode();
+    auto loaded = Preferences::load(path);
+    require(loaded.encode()==expected && loaded.current.settings.scale==s.scale &&
+            loaded.mode==ViewMode::Track && EqualRect(&loaded.manual,&config.manual) &&
+            loaded.profiles[0].settings.hz==1 && loaded.profiles[2].settings.livePasses==100,
+            "Profiles and last session");
+    loaded.mode = ViewMode::Monitor;
+    require(Preferences::decode(loaded.encode()).mode==ViewMode::Monitor,"Monitor mode");
+    loaded.current.extended = false;
+    reject([&]{ loaded.save(path); });
+    loaded = config;
+    loaded.current.settings.feedback = std::numeric_limits<float>::quiet_NaN();
+    reject([&]{ loaded.save(path); });
+    loaded = config;
+    loaded.profiles[1].settings.livePasses = 101;
+    reject([&]{ loaded.save(path); });
+    loaded = config;
+    loaded.manual.left = LONG_MIN;
+    reject([&]{ loaded.save(path); });
+    reject([&]{ Preferences::decode(expected + " x"); });
+    reject([&]{ Preferences::decode(expected.substr(0,expected.size()-3)); });
+    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"2")); });
+    reject([&]{ Preferences::decode(std::string(expected).replace(10,1,"-1")); });
+    reject([&]{ Preferences::decode(std::string(expected).replace(12,1,"3")); });
+    require(Preferences::load(path).encode()==expected,"Validation protects previous settings");
+    const auto lock = CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,
+                                  FILE_ATTRIBUTE_NORMAL,nullptr);
+    require(lock!=INVALID_HANDLE_VALUE,"Simulate locked target");
+    reject([&]{ Preferences{}.save(path); });
+    CloseHandle(lock);
+    require(Preferences::load(path).encode()==expected,"Atomic replacement");
+    std::ofstream(path,std::ios::binary) << expected << std::string(8192,' ');
+    reject([&]{ Preferences::load(path); });
+    require(fs::remove(path) && fs::remove(root),"Temporary file cleanup");
+    std::cout << "Preferences OK: profiles, geometry, malformed data, atomic writes\n";
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr << "FAIL " << e.what() << '\n';
+    return 1;
+}

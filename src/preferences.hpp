@@ -1,0 +1,141 @@
+#pragma once
+#include "studio.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
+#include <stdexcept>
+
+namespace lens {
+enum class ViewMode { Free, Track, Monitor };
+
+struct Profile {
+    Settings settings;
+    bool extended = false;
+
+    bool valid() const {
+        const auto& s = settings;
+        const auto& m = s.model;
+        const auto in = [](float x,float lo,float hi) { return std::isfinite(x) && x>=lo && x<=hi; };
+        const float high = extended ? 10.f : 1.f;
+        return in(m.intensity,0,high) && in(m.structure,0,high) && in(m.tone,0,high)
+            && m.style>=0 && m.style<=2 && (m.mask==0 || m.mask==1)
+            && in(s.feedback,0,1) && in(s.gain,0,4) && in(s.split,0,1)
+            && in(s.scale,.125f,1) && in(s.liveBeta,0,1)
+            && s.count>=1 && s.count<=100 && s.livePasses>=1 && s.livePasses<=maxLivePasses
+            && s.hz>=1 && s.hz<=60;
+    }
+};
+
+// Only numerical settings are persisted. In particular there is no HWND,
+// application title, file path, capture, or flag that starts live processing.
+struct Preferences {
+    Profile current;
+    std::array<Profile,3> profiles{};
+    int slot = 0;
+    ViewMode mode = ViewMode::Free;
+    bool direct = true, stats = true;
+    int comparison = 1;
+    RECT manual{};
+
+    Preferences() {
+        profiles[1].settings.livePasses = 10;
+        auto& experiment = profiles[2];
+        experiment.extended = true;
+        experiment.settings.count = experiment.settings.livePasses = 20;
+        experiment.settings.scale = .5f;
+    }
+
+    bool valid() const {
+        const auto& r = manual;
+        const auto w = int64_t(r.right)-r.left, h = int64_t(r.bottom)-r.top;
+        const bool positioned = r.left>=-262144 && r.left<=262144 && r.top>=-262144 && r.top<=262144
+            && w>=192 && h>=144 && w<=16384 && h<=16384;
+        return (positioned || (!r.left && !r.top && !r.right && !r.bottom))
+            && slot>=0 && slot<int(profiles.size()) && mode>=ViewMode::Free && mode<=ViewMode::Monitor
+            && comparison>=0 && comparison<=2 && current.valid()
+            && std::all_of(profiles.begin(),profiles.end(),[](auto& p) { return p.valid(); });
+    }
+
+    std::string encode() const {
+        if (!valid()) throw std::runtime_error("Réglages hors limites.");
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out << std::setprecision(std::numeric_limits<float>::max_digits10);
+        out << "DLSS5IT 1\n" << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
+            << ' ' << comparison << '\n'
+            << manual.left << ' ' << manual.top << ' ' << manual.right << ' ' << manual.bottom << '\n';
+        const auto write = [&](const Profile& p) {
+            const auto& s = p.settings;
+            const auto& m = s.model;
+            out << p.extended << ' ' << m.intensity << ' ' << m.tone << ' ' << m.structure
+                << ' ' << m.style << ' ' << m.mask << ' ' << s.feedback << ' ' << s.gain
+                << ' ' << s.split << ' ' << s.scale << ' ' << s.count << ' ' << s.livePasses
+                << ' ' << s.hz << ' ' << s.temporal << ' ' << s.compareLive << ' ' << s.effect
+                << ' ' << s.motion << ' ' << s.liveLoop << ' ' << s.liveBeta << '\n';
+        };
+        write(current);
+        for (const auto& p : profiles) write(p);
+        out << "end\n";
+        return out.str();
+    }
+
+    static Preferences decode(const std::string& data) {
+        std::istringstream input(data);
+        input.imbue(std::locale::classic());
+        Preferences result;
+        std::string signature, end;
+        int version = 0, modeNumber = 0;
+        auto& r = result.manual;
+        input >> signature >> version >> result.slot >> modeNumber >> result.direct >> result.stats
+              >> result.comparison >> r.left >> r.top >> r.right >> r.bottom;
+        result.mode = ViewMode(modeNumber);
+        const auto read = [&](Profile& p) {
+            auto& s = p.settings;
+            auto& m = s.model;
+            input >> p.extended >> m.intensity >> m.tone >> m.structure >> m.style >> m.mask
+                  >> s.feedback >> s.gain >> s.split >> s.scale >> s.count >> s.livePasses
+                  >> s.hz >> s.temporal >> s.compareLive >> s.effect >> s.motion >> s.liveLoop >> s.liveBeta;
+        };
+        read(result.current);
+        for (auto& p : result.profiles) read(p);
+        if (!(input >> end) || signature!="DLSS5IT" || version!=1 || end!="end" ||
+            !(input >> std::ws).eof() || !result.valid())
+            throw std::runtime_error("Préférences invalides.");
+        return result;
+    }
+
+    static Preferences load(const fs::path& path) {
+        if (!fs::exists(path)) return {};
+        std::ifstream input(path,std::ios::binary);
+        std::array<char,8193> data{};
+        input.read(data.data(),data.size());
+        if (!input.eof() || input.bad()) throw std::runtime_error("Préférences illisibles.");
+        return decode({data.data(),size_t(input.gcount())});
+    }
+
+    // Write to a new file next to the destination and atomically replace it
+    // only after flushing. A short write or a sharing violation leaves the
+    // previous version intact.
+    void save(const fs::path& path) const {
+        const auto data = encode();
+        if (!path.parent_path().empty()) fs::create_directories(path.parent_path());
+        auto tmp = path;
+        tmp += L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetTickCount64()) + L".tmp";
+        const auto f = CreateFileW(tmp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if (f==INVALID_HANDLE_VALUE) throw std::runtime_error("Création des préférences impossible.");
+        DWORD written = 0;
+        const bool ok = WriteFile(f,data.data(),DWORD(data.size()),&written,nullptr)
+                     && written==data.size() && FlushFileBuffers(f);
+        const bool closed = CloseHandle(f)!=FALSE;
+        if (!ok || !closed || !MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
+            DeleteFileW(tmp.c_str());
+            throw std::runtime_error("Enregistrement des préférences impossible.");
+        }
+    }
+};
+} // namespace lens

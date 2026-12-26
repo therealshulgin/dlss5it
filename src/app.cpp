@@ -1,4 +1,5 @@
 #include "overlay.hpp"
+#include "preferences.hpp"
 #include "window_source.hpp"
 #ifdef LENS_UI_TEST
 #include "presenter.hpp"
@@ -154,6 +155,12 @@ struct Panel {
     Studio studio;
     Settings settings;
     Status state;
+    Preferences prefs;
+    ViewMode mode=ViewMode::Free;
+    bool persistence=false, autoSave=false, showStats=true;
+    bool canResume=false, resumeLocked=false;
+    std::string lastSaved, preferenceNotice;
+    ULONGLONG noticeUntil=0, nextAffinityCheck=0;
     WindowSource selectedWindow;
     std::vector<WindowSource> choices;
     WindowState location = WindowState::Ready;
@@ -167,6 +174,52 @@ struct Panel {
     ULONGLONG launched = 0;
     explicit Panel(HWND panel) : window(panel), root(projectRoot()), renderer(panel),
         lens(panel), studio(root,root / "local/model/nvngx_dlssnr.dll") {}
+
+    fs::path preferencePath() const { return root/"local/preferences-v1.txt"; }
+
+    void restorePreferences() {
+        persistence=true;
+        try {
+            prefs=Preferences::load(preferencePath());
+            lastSaved=prefs.encode();
+            autoSave=true;
+        } catch (const std::exception&) {
+            warning="Préférences illisibles. Enregistrer un profil pour remplacer le fichier.";
+        }
+        settings=prefs.current.settings;
+        extreme=prefs.current.extended;
+        mode=prefs.mode;
+        direct=prefs.direct;
+        showStats=prefs.stats;
+        display=prefs.comparison;
+        lens.restoreManual(prefs.manual);
+    }
+
+    void savePreferences(bool explicitSave=false) {
+        if (!persistence || (!autoSave && !explicitSave)) return;
+        try {
+            auto next=prefs;
+            next.current={settings,extreme};
+            if (explicitSave) next.profiles[next.slot]=next.current;
+            next.mode=mode;
+            next.direct=direct;
+            next.stats=showStats;
+            next.comparison=display;
+            next.manual=lens.manualRect();
+            const auto encoded=next.encode();
+            if (explicitSave || encoded!=lastSaved) next.save(preferencePath());
+            prefs=next;
+            lastSaved=encoded;
+            autoSave=true;
+            if (explicitSave) {
+                warning.clear();
+                preferenceNotice="Profil enregistré";
+                noticeUntil=GetTickCount64()+2200;
+            }
+        } catch (const std::exception&) {
+            warning="Enregistrement impossible. Vérifier les droits sur le dossier local.";
+        }
+    }
 
     void init() {
         auto& io=ui::GetIO();
@@ -220,6 +273,8 @@ struct Panel {
             return false;
         }
         selectedWindow=std::move(candidate);
+        mode=win ? ViewMode::Track : ViewMode::Free;
+        canResume=false;
         location=WindowState::Ready;
         warning.clear();
         return true;
@@ -235,18 +290,30 @@ struct Panel {
     void startLens() {
         if (lens.active() || finishing) return;
         try {
-            if (selectedWindow.handle && !selectedWindow.exists())
-                throw std::runtime_error("Fenêtre fermée. Choisir une autre source.");
-            lens.open(selectedWindow.handle);
+            if (mode==ViewMode::Track && !selectedWindow.exists())
+                throw std::runtime_error("Choisir une fenêtre disponible dans Source.");
+            lens.open(mode==ViewMode::Track ? selectedWindow.handle : nullptr);
             if (lens.following()) follow();
+            if (mode==ViewMode::Monitor) lens.fullscreen();
             direct=true;
             waiting=true;
+            canResume=false;
             launched=GetTickCount64();
+            nextAffinityCheck=launched+1000;
             request(Task::Live);
         } catch (const std::exception& e) { warning=e.what(); }
     }
+    void resumeLens() {
+        if (!canResume || finishing) return;
+        direct=true;
+        startLens();
+        if (lens.active() && resumeLocked && !lens.locked()) lens.lock(true);
+    }
     void stopLens(bool freeze=false,bool activate=true) {
         if (!lens.active()) return;
+        mode=lens.full() ? ViewMode::Monitor : lens.following() ? ViewMode::Track : ViewMode::Free;
+        canResume=freeze;
+        resumeLocked=lens.locked();
         lens.hide();
         finishing = true;
         waiting=false;
@@ -272,6 +339,12 @@ struct Panel {
                 studio.update(settings,lens.view());
             }
             break;
+        case 6:
+            if (lens.effectKey()) {
+                settings.effect=!settings.effect;
+                studio.update(settings,lens.view());
+            }
+            break;
         }
     }
     void tick() {
@@ -279,6 +352,17 @@ struct Panel {
         if (finishing && !state.live) finishing = false;
         if (lens.active()) {
             if (lens.locked() && !IsIconic(window)) lens.lock(false);
+            mode=lens.full() ? ViewMode::Monitor : lens.following() ? ViewMode::Track : ViewMode::Free;
+            if (GetTickCount64()>=nextAffinityCheck) {
+                if (!lens.excluded()) {
+                    stopLens();
+                    warning="Exclusion de capture perdue. Lentille arrêtée.";
+                    return;
+                }
+                nextAffinityCheck=GetTickCount64()+1000;
+            }
+            if (state.live && !state.firstFrame && IsWindowVisible(lens.handle()))
+                ShowWindow(lens.handle(),SW_HIDE);
             if (lens.following()) {
                 follow();
                 if (location==WindowState::Closed) {
@@ -340,14 +424,33 @@ struct Panel {
     }
 
     void header() {
+        if (button("Direct",100,direct?2:0,36)) {
+            if (!direct && state.running) request(Task::Stop);
+            direct=true;
+        }
+        ui::SameLine();
         if (button("Laboratoire",125,direct?0:2,36)) {
             stopLens();
             direct=false;
         }
-        ui::SameLine();
-        if (button("Lentille en jeu",143,direct?2:0,36)) direct=true;
         const float right=ui::GetWindowWidth()-u(20);
+        const auto& m=settings.model;
+        if (std::max({m.intensity,m.tone,m.structure})>1) {
+            ui::SameLine(0,u(14));
+            ui::AlignTextToFramePadding();
+            ui::TextColored(accent,"Forces > 1");
+            if (ui::IsItemHovered())
+                ui::SetTooltip("Intensité %.2f   ·   Tonalité %.2f   ·   Structure %.2f\nRisque de saturation.",
+                    m.intensity,m.tone,m.structure);
+        }
         if (!direct) {
+            if (canResume) {
+                ui::SameLine(0,u(14));
+                ui::BeginDisabled(finishing || state.live || state.busy);
+                if (button("Retour au direct",158,1,36)) resumeLens();
+                ui::EndDisabled();
+                if (ui::IsItemHovered()) ui::SetTooltip("Reprendre la capture. L’historique du labo sera effacé.");
+            }
             ui::SameLine(right-u(358));
             ui::BeginDisabled(finishing || state.running || state.live);
             ui::SetNextItemWidth(u(110));
@@ -370,8 +473,11 @@ struct Panel {
             if (button("Ouvrir PNG",116)) fileDialog(false);
             ui::SameLine();
             if (button("Exporter",116)) fileDialog(true);
+            if (ui::IsItemHovered()) ui::SetTooltip("Enregistrer le PNG et ses réglages dans un fichier .png.json.");
             ui::EndDisabled();
         } else {
+            ui::SameLine(right-u(404));
+            ui::Checkbox("Statistiques",&showStats);
             ui::SameLine(right-u(253));
             ui::AlignTextToFramePadding();
             ui::TextColored(accent,"Arrêt d’urgence    Ctrl + Alt + X");
@@ -437,7 +543,7 @@ struct Panel {
             d->AddRectFilled(p,{p.x+w+u(17),p.y+u(27)},IM_COL32(20,21,26,220),u(6));
             d->AddText({p.x+u(8),p.y+u(4)},ui::GetColorU32(ink),value.c_str());
         };
-        if (direct) tag("Aperçu du cadre",false);
+        if (direct) tag(settings.liveLoop ? state.loopPaused ? "Boucle en pause" : "Boucle en direct" : "Aperçu",false);
         if (compare || original) tag("Original",false);
         if (!direct && !original) tag(std::format("Passe {:02}",state.step),true);
         d->PopClipRect();
@@ -488,18 +594,16 @@ struct Panel {
     }
 
     void chooseSource() {
-        const char* manual="Cadre libre   ·   Zone du bureau";
         ui::AlignTextToFramePadding();
         ui::TextUnformatted("Source");
         ui::SameLine(u(75));
         ui::SetNextItemWidth(-1);
         ui::BeginDisabled(lens.active() || finishing);
-        const char* label=selectedWindow.handle ? selectedWindow.label.c_str() : manual;
+        const char* label=selectedWindow.exists() ? selectedWindow.label.c_str() : "Choisir une fenêtre…";
         if (ui::BeginCombo("##source",label,ImGuiComboFlags_HeightLarge)) {
             if (ui::IsWindowAppearing()) choices=WindowSource::list();
-            if (ui::Selectable(manual,!selectedWindow.handle)) selectWindow(nullptr);
+            if (button("Actualiser la liste",-1,0,29)) choices=WindowSource::list();
             ui::Separator();
-            heading("Suivre une fenêtre");
             if (choices.empty()) caption("Aucune fenêtre disponible");
             for (const auto& choice : choices) {
                 ui::PushID(choice.handle);
@@ -519,7 +623,7 @@ struct Panel {
         ui::EndDisabled();
         if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ui::SetTooltip("%s",lens.active() ? "Arrêter la lentille pour changer de source." :
-                           "Choisir un jeu dans les fenêtres ouvertes. La liste s’actualise à chaque ouverture.");
+                           "La liste s’actualise à chaque ouverture.");
     }
 
     const char* followStatus() const {
@@ -533,71 +637,173 @@ struct Panel {
         }
     }
 
-    void live() {
-        const bool active=lens.active();
-        const bool ready=lens.current(state);
-        const bool tracking=selectedWindow.handle!=nullptr;
-        ui::PushFont(title);
-        ui::TextUnformatted(tracking ? "Suivi de fenêtre" : active ? "Retour de la lentille" : "Choisir la zone à traiter");
-        ui::PopFont();
-        chooseSource();
-        space();
-        const float h=ui::GetContentRegionAvail().y-u(tracking ? 193.f : 218.f);
-        if (ready) canvas(h);
-        else {
-            ui::BeginChild("##how",{0,h},ImGuiChildFlags_AlwaysUseWindowPadding);
-            if (active && tracking) {
-                ui::TextColored(accent,"Suivi de fenêtre");
-                ui::TextWrapped("%s",followStatus());
-            } else heading(active ? "Connexion en cours…" : "Jeu fenêtré ou plein écran sans bordure");
-            space();
-            if (tracking) {
-                ui::TextWrapped("La lentille épouse la zone de jeu, sans barre de titre. Elle suit les déplacements et les changements de taille. Les clics atteignent directement le jeu.");
-                space();
-                ui::TextWrapped("Le bouton Jouer réduit ce panneau. Ctrl + Alt + L le rappelle. Le suivi se suspend si le jeu est réduit ou si une autre application prend le premier plan.");
-            } else {
-                ui::TextWrapped("Pour suivre un jeu automatiquement, choisir sa fenêtre dans Source.");
-                space();
-                ui::TextWrapped("En cadre libre, déplacer le cadre orange et tirer ses bords pour choisir la zone. Verrouiller avec Ctrl + Alt + L pour rendre la souris au jeu.");
+    void displayModes() {
+        const float third=(avail()-16)/3;
+        ui::BeginDisabled(lens.active() || finishing);
+        auto choose=[&](ViewMode value,const char* label) {
+            if (value!=ViewMode::Free) ui::SameLine();
+            if (button(label,value==ViewMode::Monitor ? -1.f : third,mode==value ? 2 : 0,38)
+                && mode!=value) {
+                selectWindow(nullptr);
+                mode=value;
             }
+            if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && lens.active() && mode!=value)
+                ui::SetTooltip("Arrêter la capture pour choisir un autre mode.");
+        };
+        choose(ViewMode::Free,"Cadre libre");
+        choose(ViewMode::Track,"Fenêtre suivie");
+        choose(ViewMode::Monitor,"Plein écran");
+        ui::EndDisabled();
+        if (mode==ViewMode::Track) chooseSource();
+        else {
+            auto r=lens.manualRect();
+            const bool monitor=mode==ViewMode::Monitor;
+            MONITORINFO info{};
+            info.cbSize=sizeof(info);
+            if (monitor && GetMonitorInfoW(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&info)) r=info.rcMonitor;
+            ui::AlignTextToFramePadding();
+            ui::TextColored(muted,"%s    ·    %ld × %ld px",monitor?"Moniteur entier":"Zone du bureau",
+                            r.right-r.left,r.bottom-r.top);
+        }
+    }
+
+    void instructions() {
+        if (mode==ViewMode::Track) {
+            heading("Suivre une application");
+            ui::TextWrapped("Choisir une fenêtre dans Source. La lentille suit son contenu quand elle change de position ou de taille. Les clics atteignent l’application.");
             space();
-            ui::TextWrapped("Choisir de 1 à 100 passes par image. Chaque passe reprend le résultat précédent. La capture suivante repart de zéro.");
+            ui::TextWrapped("Jouer réduit le panneau. Le suivi se suspend quand une autre application passe au premier plan.");
+        } else if (mode==ViewMode::Monitor) {
+            heading("Traiter tout le moniteur");
+            ui::TextWrapped("Le panneau disparaît à l’ouverture. Clavier et souris restent disponibles pour changer d’application, faire défiler une page ou lire une vidéo.");
             space();
-            ui::TextWrapped("Réduire l’échelle de calcul si le jeu ralentit.");
+            ui::TextWrapped("Ctrl + Alt + F rétablit le cadre libre et le panneau. La taille de calcul peut être inférieure à celle du moniteur.");
+        } else {
+            heading("Une zone fixe sur le bureau");
+            ui::TextWrapped("Déplacer le cadre orange par son centre et tirer ses bords pour le redimensionner. Verrouiller le cadre pour cliquer à travers.");
             space();
-            if (!active) ui::TextWrapped("L’ouverture efface les passes du labo et lance la capture. Aucun enregistrement automatique.");
+            ui::TextWrapped("Faire glisser une photo, une vidéo ou un jeu sous le cadre. Seule la zone couverte est traitée.");
+        }
+        space();
+        caption("À l’ouverture");
+        ui::TextWrapped("L’historique du labo sera effacé. La capture reste en mémoire.");
+    }
+
+    void statistics() {
+        ui::Text("%.1f i/s   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   Âge %.0f ms",
+                 state.fps,state.gpuMs,state.p95,state.age);
+        ui::TextColored(muted,"%llu distinctes   ·   %llu écartées   ·   %u Mio VRAM   ·   %u Mio RAM",
+                        state.distinct,state.dropped,state.vram,state.ram);
+        if (ui::IsItemHovered())
+            ui::SetTooltip("%llu présentations   ·   %llu itérations   ·   %llu coupes\n"
+                           "Mouvement %.2f ms   ·   Image %.2f ms\n"
+                           "L’âge est mesuré avant présentation. Les abandons comptent les trames écartées à la lecture.",
+                           state.frames,state.iterations,state.cuts,state.motionMs,state.frameMs);
+    }
+
+    void shortcuts() {
+        auto key=[&](const char* chord,const char* action,bool available=true) {
+            ui::TextColored(available ? accent : muted,"%s",chord);
+            ui::SameLine();
+            ui::TextUnformatted(available ? action : "Indisponible");
+        };
+        const float half=ui::GetWindowWidth()*.5f;
+        const bool tracking=mode==ViewMode::Track;
+        key("Ctrl + Alt + L",tracking?"Panneau":"Verrouiller");
+        ui::SameLine(half);
+        key("Ctrl + Alt + Pg↑ / Pg↓","Passes",!lens.active() || lens.passKeys());
+        key("Ctrl + Alt + C","Figer");
+        ui::SameLine(half);
+        key("Ctrl + Alt + E","Effet",!lens.active() || lens.effectKey());
+        if (!tracking) {
+            key("Ctrl + Alt + F","Plein écran");
+            ui::SameLine(half);
+        }
+        key("Ctrl + Alt + X","Arrêter");
+    }
+
+    void live() {
+        displayModes();
+        space(1);
+        const bool active=lens.active(), ready=lens.current(state);
+        const bool tracking=mode==ViewMode::Track, full=mode==ViewMode::Monitor;
+        const bool stats=ready && showStats;
+        const float height=std::max(u(110),ui::GetContentRegionAvail().y-u(stats ? 213.f : 151.f));
+        if (ready && state.image) canvas(height);
+        else {
+            ui::BeginChild("##how",{0,height},ImGuiChildFlags_AlwaysUseWindowPadding);
+            if (active) {
+                heading(tracking ? "Suivi de fenêtre" : "Capture en cours");
+                ui::TextWrapped("%s",tracking ? followStatus() : state.message.c_str());
+            } else instructions();
             ui::EndChild();
         }
+        if (stats) statistics();
+        space(1);
         ui::BeginDisabled(finishing);
-        if (button(active ? "Arrêter la lentille" : tracking ? "Suivre la fenêtre" : "Ouvrir la lentille",-1,1,39)) {
-            if (active) stopLens(); else startLens();
-        }
-        ui::EndDisabled();
-        const float w=tracking ? (avail()-8)/2 : (avail()-16)/3;
-        ui::BeginDisabled(!ready && !(tracking && active));
-        if (button(tracking ? "Jouer" : "Verrouiller",w)) lens.lock(true);
-        if (!tracking) {
+        if (!active) {
+            ui::BeginDisabled(tracking && !selectedWindow.exists());
+            if (button(tracking ? "Suivre la fenêtre" : full ? "Activer le plein écran" : "Ouvrir la lentille",-1,1,39))
+                startLens();
+            ui::EndDisabled();
+        } else {
+            const float size=tracking ? (avail()-16)/3 : (avail()-24)/4;
+            ui::BeginDisabled(!ready && !tracking);
+            if (button(tracking ? "Jouer" : "Verrouiller",size,1,39)) lens.lock(true);
+            if (!tracking) {
+                ui::SameLine();
+                if (button("Plein écran",size,0,39)) lens.fullscreen();
+            }
+            ui::EndDisabled();
             ui::SameLine();
-            if (button("Plein écran",w)) lens.fullscreen();
+            ui::BeginDisabled(!ready);
+            if (button("Figer au labo",size,0,39)) stopLens(true);
+            ui::EndDisabled();
+            ui::SameLine();
+            if (button("Arrêter",-1,0,39)) stopLens();
         }
         ui::EndDisabled();
+        space(1);
+        shortcuts();
+    }
+
+    void profileControls() {
+        static constexpr const char* names[]{"Direct","Laboratoire","Expérimental"};
+        ui::SetNextItemWidth(u(avail()-161));
+        ui::Combo("##profil",&prefs.slot,names,int(std::size(names)));
+        if (ui::IsItemHovered()) ui::SetTooltip("Choisir un profil à charger ou à enregistrer.");
         ui::SameLine();
-        ui::BeginDisabled(!ready);
-        if (button("Figer au labo",-1)) stopLens(true);
+        if (button("Charger",76,0,30)) {
+            const auto& profile=prefs.profiles[prefs.slot];
+            settings=profile.settings;
+            extreme=profile.extended;
+            warning.clear();
+            preferenceNotice="Profil chargé";
+            noticeUntil=GetTickCount64()+2200;
+        }
+        if (ui::IsItemHovered()) ui::SetTooltip("Appliquer les réglages du profil %s.",names[prefs.slot]);
+        ui::SameLine();
+        ui::BeginDisabled(!persistence);
+        if (button("Sauver",-1,0,30)) savePreferences(true);
+        if (ui::IsItemHovered()) ui::SetTooltip("Remplacer le profil %s par les réglages actuels.",names[prefs.slot]);
         ui::EndDisabled();
-        space();
-        auto key=[](const char* text,const char* desc) {
-            ui::TextColored(accent,"Ctrl + Alt + %s",text);
-            ui::SameLine(u(176));
-            ui::TextUnformatted(desc);
+    }
+
+    void resolution() {
+        slider("Échelle",settings.scale,.125f,1.f,"%.3f ×");
+        const float width=(avail()-24)/4;
+        auto preset=[&](float value,const char* label) {
+            if (value>1.f/3) ui::SameLine();
+            if (button(label,value==1 ? -1.f : width,std::abs(settings.scale-value)<.00001f ? 2 : 0,28))
+                settings.scale=value;
+            if (ui::IsItemHovered()) {
+                const auto axis=[&](unsigned n) { return std::clamp(std::lround(n*value),64L,8192L); };
+                if (state.live && state.presentedWidth && state.presentedHeight)
+                    ui::SetTooltip("Calcul en %ld × %ld px",axis(state.presentedWidth),axis(state.presentedHeight));
+                else ui::SetTooltip("Échelle de calcul %.2f %%",100*value);
+            }
         };
-        key("L",tracking ? "Jouer ou rappeler le panneau" : "Verrouiller ou déplacer");
-        if (!tracking) key("F","Plein écran ou retour au cadre");
-        if (active && !lens.passKeys())
-            ui::TextColored(accent,"Touches de passes déjà prises. Utiliser le curseur.");
-        else key("Pg↑ / Pg↓","Ajouter ou retirer une passe");
-        key("C","Figer la source dans le labo");
-        key("X","Couper la capture et masquer la lentille");
+        preset(1.f/3,"33 %"); preset(.5f,"50 %"); preset(2.f/3,"67 %"); preset(1,"100 %");
     }
 
     void controls() {
@@ -612,10 +818,54 @@ struct Panel {
             ui::PopID();
         };
         auto group=[&](const char* label) {
-            space(1); ui::Separator(); space(1);
+            ui::Separator();
             heading(label);
         };
-        heading("DLSS 5   /   Réglages du modèle");
+        heading("Profils locaux");
+        profileControls();
+        if (direct) {
+            group("Direct");
+            ui::Checkbox("Activer le modèle",&settings.effect);
+            ui::SameLine();
+            ui::BeginDisabled(!settings.effect);
+            ui::Checkbox("Boucle",&settings.liveLoop);
+            if (ui::IsItemHovered()) ui::SetTooltip("Réinjecter la sortie précédente dans la capture en cours.");
+            number("Passes",settings.livePasses,maxLivePasses,"%d");
+            const float size=(avail()-32.f)/5.f;
+            for (const int n : {1,3,5,10,20}) {
+                if (n!=1) ui::SameLine();
+                if (button(std::format("{}×",n).c_str(),n==20 ? -1.f : size,settings.livePasses==n ? 2 : 0,29))
+                    settings.livePasses=n;
+            }
+            if (settings.livePasses>=10) ui::TextColored(accent,"Le débit peut fortement baisser.");
+            if (settings.liveLoop) {
+                slider("Feedback",settings.liveBeta,0,1);
+                if (ui::IsItemHovered()) ui::SetTooltip("0   Capture courante\n1   Sortie précédente intégrale");
+                number("Cadence",settings.hz,60,"%d / s");
+                ui::BeginDisabled(!lens.current(state));
+                const float third=(avail()-16)/3;
+                if (button(state.loopPaused ? "Reprendre" : "Pause",third,0,30)) request(Task::PauseLive);
+                ui::SameLine();
+                ui::BeginDisabled(!state.loopPaused);
+                if (button("+ 1 étape",third,0,30)) request(Task::StepLive);
+                ui::EndDisabled();
+                ui::SameLine();
+                if (button("Réinitialiser",-1,0,30)) request(Task::ResetLive);
+                ui::EndDisabled();
+            }
+            resolution();
+            ui::Checkbox("Comparer dans la lentille",&settings.compareLive);
+            if (settings.compareLive) slider("Séparation",settings.split,0,1);
+            ui::EndDisabled();
+        } else {
+            group("Série");
+            number("Passes",settings.count,100,"%d");
+            number("Cadence",settings.hz,60,"%d / s");
+            slider("Feedback",settings.feedback,0,1);
+            caption("0   Original à chaque passe");
+            caption("1   Sortie précédente intégrale");
+        }
+        group("Réglages du modèle");
         ui::BeginDisabled(direct && !settings.effect);
         const float high=extreme ? 10.f : 1.f;
         slider("Intensité",m.intensity,0,high);
@@ -628,8 +878,16 @@ struct Panel {
         ui::Combo("##style",&m.style,"Style 0\0Style 1\0Style 2\0");
         bool mask=m.mask!=0;
         if (ui::Checkbox("Masque automatique",&mask)) m.mask=mask;
-        ui::Checkbox(direct && settings.livePasses>1 ? "Historique entre les passes" :
+        ui::Checkbox(direct && settings.livePasses>1 && !settings.liveLoop ? "Historique entre les passes" :
                      "Garder l’historique temporel",&settings.temporal);
+        if (direct) {
+            const bool canEstimate=settings.temporal && (settings.livePasses==1 || settings.liveLoop);
+            ui::BeginDisabled(!canEstimate);
+            ui::Checkbox("Estimer le mouvement",&settings.motion);
+            ui::EndDisabled();
+            if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ui::SetTooltip("Utilise deux captures. Activer l’historique temporel\navec une passe ou en boucle.");
+        }
         if (ui::Checkbox("Étendre les forces à 10",&extreme) && !extreme) {
             m.intensity=std::min(m.intensity,1.f);
             m.tone=std::min(m.tone,1.f);
@@ -637,35 +895,10 @@ struct Panel {
         }
         if (extreme) ui::TextColored(accent,"Expérimental   ·   Saturation possible");
         ui::EndDisabled();
-        if (direct) {
-            group("Direct   /   Passes par image");
-            ui::Checkbox("Activer le modèle",&settings.effect);
-            ui::BeginDisabled(!settings.effect);
-            number("Passes",settings.livePasses,maxLivePasses,"%d");
-            const float size=(avail()-32.f)/5.f;
-            for (const int n : {1,3,5,10,20}) {
-                if (n!=1) ui::SameLine();
-                if (button(std::format("{}×",n).c_str(),n==20 ? -1.f : size,settings.livePasses==n ? 2 : 0,29))
-                    settings.livePasses=n;
-            }
-            if (settings.effect && settings.livePasses>=10)
-                ui::TextColored(accent,"Le débit peut fortement baisser.");
-            slider("Échelle",settings.scale,.5f,1.f,"%.2f ×");
-            ui::Checkbox("Comparer dans la lentille",&settings.compareLive);
-            if (settings.compareLive) slider("Séparation",settings.split,0,1);
-            ui::EndDisabled();
-        } else {
-            group("Série   /   Réinjection");
-            number("Passes",settings.count,100,"%d");
-            number("Cadence",settings.hz,60,"%d / s");
-            slider("Feedback",settings.feedback,0,1);
-            caption("0   Original à chaque passe");
-            caption("1   Sortie précédente intégrale");
-        }
-        group("Affichage   /   Après le modèle");
+        group("Affichage");
         ui::BeginDisabled(direct && !settings.effect);
         slider("Gain externe",settings.gain,0.f,4.f,"%.2f ×");
-        caption("Le gain ne modifie pas la passe suivante.");
+        ui::TextColored(muted,"Le gain agit après la dernière passe.");
         ui::EndDisabled();
         space();
         if (button("Réglages d’origine",-1)) {
@@ -703,27 +936,32 @@ struct Panel {
             ui::TextColored(accent,"%s",err.c_str());
             if (ui::IsItemHovered()) ui::SetTooltip("%s",err.c_str());
         } else {
-            if (state.live && state.passesDone)
+            if (GetTickCount64()<noticeUntil) ui::TextColored(green,"%s",preferenceNotice.c_str());
+            else if (state.live && state.passesDone)
                 ui::TextColored(accent,"Calcul  %d / %d",state.passesDone,state.passesTarget);
-            else if (state.live && state.livePasses)
+            else if (state.live && state.firstFrame && state.livePasses)
                 ui::TextColored(green,"Direct  ·  %d passe%s",state.livePasses,state.livePasses>1 ? "s" : "");
             else ui::TextColored(green,"%s",direct&&!state.live ? "En attente" : state.message.c_str());
             ui::SameLine(0,u(22));
             if (direct && !state.live) {
                 caption("SDR    ·    Capture à l’ouverture");
+            } else if (state.live && state.firstFrame) {
+                ui::Text("Calcul  %u × %u    ·    Affichage  %u × %u",state.width,state.height,
+                         state.presentedWidth,state.presentedHeight);
+                if (showStats) {
+                    ui::SameLine(0,u(24));
+                    ui::TextColored(muted,"NR total %.2f ms",state.ms);
+                }
             } else if (state.live) {
-                ui::Text("%u × %u    ·    %.1f i/s    ·    Âge %.0f ms",state.width,state.height,state.fps,state.age);
+                caption("En attente d’image");
             } else {
                 const auto x=ui::GetCursorScreenPos();
                 ui::PushClipRect(x,{ui::GetWindowWidth()-u(465),x.y+u(25)},true);
                 ui::Text("%u × %u    ·    %s",state.width,state.height,state.source.c_str());
                 ui::PopClipRect();
-            }
-            ui::SameLine(ui::GetWindowWidth()-u(435));
-            if (state.live)
-                ui::TextColored(muted,"NR total %.2f ms    ·    VRAM %u Mio",state.ms,state.vram);
-            else if (!direct)
+                ui::SameLine(ui::GetWindowWidth()-u(435));
                 ui::TextColored(muted,"D3D12    ·    NR %.2f ms    ·    VRAM %u Mio",state.ms,state.vram);
+            }
         }
         ui::End();
     }
@@ -747,6 +985,12 @@ LRESULT CALLBACK events(HWND window, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     case Overlay::geometryChanged:
         if (p) p->studio.update(p->settings,p->lens.view());
+        return 0;
+    case WM_DISPLAYCHANGE:
+        if (p) {
+            p->lens.displayChanged();
+            p->studio.update(p->settings,p->lens.view());
+        }
         return 0;
     case WM_DROPFILES: {
         auto drop=reinterpret_cast<HDROP>(w);
@@ -804,6 +1048,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
     {
         Panel p(hwnd);
         p.init();
+        if (mode.empty() || mode==L"--direct") p.restorePreferences();
         SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(&p));
         ShowWindow(hwnd,SW_SHOWNORMAL);
         ShowWindow(hwnd,SW_SHOW);
@@ -852,6 +1097,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         }
         // DXGI can synchronously message its HWND when presenting or releasing
         // a swap chain. Keep servicing those messages until the worker exits.
+        p.savePreferences();
         p.lens.hide();
         p.studio.shutdown();
         ShowWindow(hwnd,SW_HIDE);
