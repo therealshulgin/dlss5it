@@ -40,6 +40,13 @@ struct ProfileSmoke {
             s.compareLive=i!=1;
             s.effect=i!=1;
             s.motion=s.liveLoop=i==2;
+            s.optical=i!=0;
+            s.opticalQuality=i==2;
+            s.stabilize=i!=1;
+            s.protectHud=i==2;
+            s.stability=.25f*(i+1);
+            s.hudCount=2;
+            s.hud[1]={.15f,.7f,.36f,.91f};
             s.liveBeta=.91f;
         }
     }
@@ -53,7 +60,10 @@ struct ProfileSmoke {
         expect(a.feedback==b.feedback && a.gain==b.gain && a.split==b.split && a.scale==b.scale
             && a.count==b.count && a.livePasses==b.livePasses && a.hz==b.hz
             && a.temporal==b.temporal && a.compareLive==b.compareLive && a.effect==b.effect
-            && a.motion==b.motion && a.liveLoop==b.liveLoop && a.liveBeta==b.liveBeta,
+            && a.motion==b.motion && a.liveLoop==b.liveLoop && a.liveBeta==b.liveBeta
+            && a.optical==b.optical && a.opticalQuality==b.opticalQuality
+            && a.stabilize==b.stabilize && a.stability==b.stability
+            && a.protectHud==b.protectHud && a.hudCount==b.hudCount && a.hud==b.hud,
             "Pass, feedback or display settings lost");
     }
 

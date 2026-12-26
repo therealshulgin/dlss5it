@@ -32,6 +32,9 @@
             return gpu.read(patch.Get());
         };
         auto result=std::make_shared<TestProbe>();
+        result->features=(config.optical ? 1u : 0u) | (config.stabilize ? 2u : 0u) | (config.protectHud ? 4u : 0u);
+        result->hasVectors=s.hasVectors;
+        result->stabilized=s.stabilized;
         result->screen=region;
         result->passes=s.livePasses;
         result->split=config.compareLive ? config.split : 0;

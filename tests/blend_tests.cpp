@@ -7,6 +7,7 @@
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 using namespace lens;
@@ -161,6 +162,77 @@ void resizeAndSplit(Gpu& gpu, Blend& blend) {
             "Bilinear edge clamp failed");
     reject([&] { blend.mix(bgra.Get(), bgra.Get(), src.Get(), 1.f); });
 }
+
+void protectHud(Gpu& gpu, Blend& blend) {
+    // Odd dimensions exercise non-aligned dispatches and window resizing.
+    // The WGC source keeps its native resolution, the model runs at half size.
+    for (const auto& [w,h] : {std::pair{137u,93u}, {241u,157u}}) {
+        std::ostringstream log;
+        auto raw = gpu.make(w,h,DXGI_FORMAT_B8G8R8A8_UNORM);
+        auto result = prepare(gpu,makeScene(w/2,h/2,2),log);
+        auto dst = gpu.make(w,h,rgba,true);
+        const auto pristine = gpu.read(result.Get());
+        std::vector<uint8_t> bgra(4*w*h), original(4*w*h);
+        for (unsigned y=0; y<h; ++y) {
+            for (unsigned x=0; x<w; ++x) {
+                const unsigned p = 4*(y*w+x);
+                original[p]   = bgra[p+2] = uint8_t(3*x+y);
+                original[p+1] = bgra[p+1] = uint8_t(x+5*y);
+                original[p+2] = bgra[p]   = uint8_t(x^y);
+                original[p+3] = 255; // Capture alpha is zero, presentation alpha must be one.
+            }
+        }
+        gpu.upload(raw.Get(),bgra);
+        constexpr std::array regions{
+            HudRegion{0,0,.25f,.5f}, HudRegion{.125f,.25f,.5f,.75f},
+            HudRegion{.75f,.75f,1,1}, HudRegion{.5f,.5f,.75f,.875f}};
+        for (bool guide : {false,true}) {
+            const float gain = guide ? 2.f : 1.f, split = guide ? .2f : 0.f;
+            const unsigned badge = guide ? 100u : 0u;
+            blend.show(raw.Get(),result.Get(),dst.Get(),gain,split,guide,badge);
+            const auto baseline = gpu.read(dst.Get());
+            auto* list = gpu.begin();
+            blend.recordShow(list,raw.Get(),result.Get(),dst.Get(),gain,split,guide,badge,regions);
+            gpu.finish();
+            const auto actual = gpu.read(dst.Get());
+            require(actual!=baseline && actual!=original,"HUD control is not discriminating");
+            for (unsigned y=0; y<h; ++y) {
+                for (unsigned x=0; x<w; ++x) {
+                    // Reference rounds rational boundaries with integer arithmetic.
+                    const bool inside =
+                        (x < (w+2)/4 && y < (h+1)/2) ||
+                        (x >= (w+4)/8 && x < (w+1)/2 && y >= (h+2)/4 && y < (3*h+2)/4) ||
+                        (x >= (3*w+2)/4 && y >= (3*h+2)/4) ||
+                        (x >= (w+1)/2 && x < (3*w+2)/4 && y >= (h+1)/2 && y < (7*h+4)/8);
+                    const auto& expected = inside ? original : baseline;
+                    const unsigned p = 4*(y*w+x);
+                    for (unsigned c=0; c<4; ++c)
+                        require(actual[p+c]==expected[p+c],"HUD boundary, gain, split or channel mismatch");
+                }
+            }
+            blend.show(raw.Get(),result.Get(),dst.Get(),gain,split,guide,badge);
+            require(gpu.read(dst.Get())==baseline,"HUD persisted after disabling protection");
+        }
+        const auto show = [&](std::span<const HudRegion> r) {
+            blend.show(raw.Get(),result.Get(),dst.Get(),1.f,0.f,false,0,r);
+        };
+        show(std::array{HudRegion{0,0,1,1}});
+        require(gpu.read(dst.Get())==original,"Full HUD changed raw pixels");
+        show({});
+        auto expected = gpu.read(dst.Get());
+        // A small region at the bottom right may shrink below a single pixel.
+        show(std::array{HudRegion{.99999f,.99999f,1,1}});
+        for (size_t i=expected.size()-4; i<expected.size(); ++i) expected[i]=original[i];
+        require(gpu.read(dst.Get())==expected,"Subpixel HUD did not preserve the corner pixel");
+        require(gpu.read(raw.Get())==bgra && gpu.read(result.Get())==pristine,"HUD changed model input or output");
+        reject([&] { show(std::array<HudRegion,5>{{regions[0],regions[1],regions[2],regions[3],regions[0]}}); });
+        for (auto r : {HudRegion{-.01f,0,1,1}, HudRegion{0,0,1,1.01f},
+                       HudRegion{.5f,0,.5f,1}, HudRegion{0,.9f,.6f,.2f},
+                       HudRegion{0,0,std::numeric_limits<float>::quiet_NaN(),1},
+                       HudRegion{0,0,1,std::numeric_limits<float>::infinity()}})
+            reject([&] { show(std::array{r}); });
+    }
+}
 } // namespace
 
 int main() {
@@ -172,7 +244,8 @@ int main() {
         captureCodes(gpu, blend);
         resizeAndSplit(gpu, blend);
         passBadge(gpu, blend);
-        std::cout << "Blend: exact endpoints, feedback 0/0.5/0.9/1, gain 0/1/2, BGRA, resize, split, badge OK\n";
+        protectHud(gpu, blend);
+        std::cout << "Blend: exact endpoints, feedback 0/0.5/0.9/1, gain 0/1/2, BGRA, resize, split, badge, HUD OK\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

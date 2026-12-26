@@ -1,9 +1,24 @@
 #pragma once
 
 #include "gpu.hpp"
+#include <cstddef>
 #include <memory>
+#include <span>
 
 namespace lens {
+
+inline constexpr std::size_t maxHudRegions = 4;
+
+// Relative to the full presentation surface, independent of model scale.
+// The right and bottom edges are exclusive, as in a Win32 RECT.
+struct HudRegion {
+    float x0{}, y0{}, x1{}, y1{};
+    bool operator==(const HudRegion&) const = default;
+    constexpr bool valid() const {
+        return 0.f <= x0 && x0 < x1 && x1 <= 1.f &&
+               0.f <= y0 && y0 < y1 && y1 <= 1.f;
+    }
+};
 
 // Synchronous D3D12 operations. The two sources may be the same texture.
 // The separate destination needs UAV support. All textures enter and leave
@@ -20,15 +35,18 @@ public:
 
     // Keep an original fraction on the left, apply gain to the rest.
     // The alpha of the presentation texture is always one. Badge 1..100
-    // draws a pass count on this frame only. Zero hides it.
+    // draws a pass count on this frame only. Zero hides it. Protected
+    // regions show the raw input and never change either source texture.
     void show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resource* dst,
-              float gain, float split, bool guide = false, unsigned badge = 0);
+              float gain, float split, bool guide = false, unsigned badge = 0,
+              std::span<const HudRegion> protectedRegions = {});
 
     // Record presentation and copy in one submission. Caller must finish
     // the list before reusing this Blend's descriptors.
     void recordShow(ID3D12GraphicsCommandList*, ID3D12Resource* original,
                     ID3D12Resource* result, ID3D12Resource* dst,
-                    float gain, float split, bool guide, unsigned badge);
+                    float gain, float split, bool guide, unsigned badge,
+                    std::span<const HudRegion> protectedRegions = {});
 
 private:
     struct Impl;

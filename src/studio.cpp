@@ -1,6 +1,10 @@
 #include "studio.hpp"
 #include "capture.hpp"
 #include "motion.hpp"
+#include "stabilizer.hpp"
+#ifdef LENS_OPTICAL
+#include "optical.hpp"
+#endif
 #include "clip_counter.hpp"
 #include <psapi.h>
 #include "presenter.hpp"
@@ -39,7 +43,9 @@ bool different(const Settings& a, const Settings& b) {
 
 bool liveChanged(const Settings& a, const Settings& b) {
     return different(a,b) || a.scale != b.scale || a.effect != b.effect || a.livePasses != b.livePasses
-        || a.motion != b.motion || a.liveLoop != b.liveLoop || a.liveBeta != b.liveBeta;
+        || a.motion != b.motion || a.liveLoop != b.liveLoop || a.liveBeta != b.liveBeta
+        || a.optical != b.optical || (a.optical && a.opticalQuality!=b.opticalQuality)
+        || a.stabilize != b.stabilize || (a.stabilize && a.stability!=b.stability);
 }
 
 unsigned memoryMiB() {
@@ -74,6 +80,10 @@ struct Studio::Worker {
     Gpu gpu{false};
     Blend mixer{gpu};
     Motion motion{gpu};
+    Stabilizer stabilizer{gpu};
+#ifdef LENS_OPTICAL
+    OpticalFlow optical{gpu};
+#endif
     ClipCounter clip;
     Clock::time_point retryAfter{}, nextLoop{};
     unsigned failures = 0;
@@ -236,6 +246,10 @@ struct Studio::Worker {
         if (s.live) log << "live end frames=" << s.frames << '\n';
         grab.reset();
         motion.clear();
+        stabilizer.clear();
+#ifdef LENS_OPTICAL
+        optical.clear();
+#endif
         costs.clear();
         failures = 0;
         retryAfter = nextLoop = {};
@@ -300,9 +314,12 @@ struct Studio::Worker {
             }
             // A multipass frame starts like T2/T4, never with the tail of
             // the previous frame. Single-pass temporal mode stays continuous.
-            const bool restart = i == 0 && (resetLive || (passes > 1 && !config.liveLoop));
+            const bool dedicated=config.optical && passes>1 && !config.liveLoop;
+            const bool restart = i == 0 && (resetLive || (passes > 1 && !config.liveLoop && !dedicated));
             const float beta = i ? 1.f : (config.liveLoop ? config.liveBeta : 0.f);
-            total += nr->step(raw,config.model,beta,config.temporal,restart,i ? nullptr : vectors);
+            const bool useHistory=config.temporal || (config.optical && !i);
+            total += nr->step(raw,config.model,beta,useHistory,restart,i ? nullptr : vectors,
+                              dedicated && !i,dedicated && i==1);
             if (i+1 < passes && Clock::now() >= report) {
                 s.passesDone = i+1;
                 s.passesTarget = passes;
@@ -446,15 +463,26 @@ struct Studio::Worker {
         const int64_t stamp = grab->time100ns();
         const bool distinct = stamp!=lastTime;
         const double acquired = ageMs(stamp);
+        const auto acquiredAt=Clock::now();
         if (lastTime && distinct && (stamp<lastTime || (!loop && stamp-lastTime>5000000))) resetLive=true;
         const auto gpuStart=gpu.elapsedMs();
         last = box;
+        if (!config.effect || !config.stabilize) stabilizer.clear();
+#ifdef LENS_OPTICAL
+        if (!config.effect || !config.optical) optical.clear();
+#endif
+        if (resetLive)
+            log << "options optical=" << config.optical << " quality=" << config.opticalQuality
+                << " stabilization=" << config.stabilize << " strength=" << config.stability
+                << " hud=" << config.regions().size() << '\n';
         used = config;
         ID3D12Resource* result = raw;
         s.width = w;
         s.height = h;
         bool cut=false;
-        s.motionMs=0;
+        s.motionMs=s.stabilityMs=0;
+        s.hasVectors=s.stabilized=false;
+        s.optical=config.optical && config.effect;
         if (config.effect) {
             auto axis = [&](unsigned pixels) {
                 return std::clamp(unsigned(std::lround(float(pixels)*config.scale)),64u,8192u);
@@ -464,15 +492,33 @@ struct Studio::Worker {
             if (distinct || resetLive || advance) {
                 ensure(s.width,s.height);
                 MotionResult analysis;
-                if ((loop || (passes==1 && config.temporal)) && (distinct || resetLive)) {
-                    analysis=motion.analyze(raw,s.width,s.height,resetLive,config.motion && config.temporal);
+                if ((loop || (passes==1 && config.temporal) || config.stabilize || config.optical) &&
+                    (distinct || resetLive)) {
+                    if (config.optical) {
+#ifdef LENS_OPTICAL
+                        analysis=optical.analyze(raw,s.width,s.height,resetLive,
+                                                 config.stabilize && config.stability>0,config.opticalQuality);
+#else
+                        throw std::runtime_error("Optical Flow indisponible dans cette compilation. Désactiver l’option.");
+#endif
+                    } else {
+                        analysis=motion.analyze(raw,s.width,s.height,resetLive,
+                                                config.stabilize || (config.motion && config.temporal));
+                    }
                     if (analysis.cut) {
                         cut=resetLive=true;
                         ++s.cuts;
                     }
                     s.motionMs=analysis.ms;
+                    s.hasVectors=analysis.vectors!=nullptr;
                 }
-                if (!evaluateFrame(raw,passes,analysis.vectors)) return;
+                if (!evaluateFrame(raw,passes,config.optical || config.motion ? analysis.vectors : nullptr)) return;
+                if (config.stabilize) {
+                    const auto before=gpu.elapsedMs();
+                    stabilizer.resolve(raw,nr->output(),analysis.vectors,config.stability);
+                    s.stabilityMs=gpu.elapsedMs()-before;
+                    s.stabilized=s.hasVectors && config.stability>0;
+                }
                 if (loop) {
                     if (resetLive) s.iterations=0;
                     ++s.iterations;
@@ -480,7 +526,7 @@ struct Studio::Worker {
                     nextLoop=start+std::chrono::microseconds(1000000/std::clamp(config.hz,1,60));
                 } else s.iterations=0;
             }
-            result = nr->output();
+            result = config.stabilize ? stabilizer.output() : nr->output();
         } else { s.ms = 0; s.iterations=0; }
         if (countChanged) {
             log << "live passes=" << passes << " scale=" << config.scale << " temporal=" << config.temporal << '\n';
@@ -495,7 +541,7 @@ struct Studio::Worker {
         auto* batch = gpu.begin();
         mixer.recordShow(batch,raw,result,target,config.effect ? config.gain : 0.f,
                          config.compareLive ? config.split : 0.f,port.preview && !port.target && !port.full,
-                         badgeUntil > Clock::now() ? unsigned(passes) : 0u);
+                         badgeUntil > Clock::now() ? unsigned(passes) : 0u,config.regions());
         const auto video=host.measureClip_.load();
         if (video) {
             POINT offset{};
@@ -507,12 +553,15 @@ struct Studio::Worker {
             if (offset.x<0 || offset.y<0) throw std::runtime_error("Video marker outside lens");
             clip.record(gpu,batch,raw,UINT(offset.x),UINT(offset.y));
         }
+        const auto beforeCopy=Clock::now();
         output->copy(batch);
         s.age = ageMs(stamp);
         const auto tick=GetTickCount64();
         LARGE_INTEGER qpc{};
         QueryPerformanceCounter(&qpc);
+        const auto flipStart=Clock::now();
         output->flip();
+        const auto flipped=Clock::now();
         s.gpuMs=gpu.elapsedMs()-gpuStart;
         s.frameMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
         const bool updatePreview = resetLive || redraw;
@@ -547,7 +596,9 @@ struct Studio::Worker {
             std::scoped_lock lock(host.mutex_);
             if (host.measurements_.size()>=1024) host.measurements_.pop_front();
             host.measurements_.push_back({s.frames,s.dropped,tick,qpc.QuadPart,stamp,s.ms,s.motionMs,s.gpuMs,s.age,
-                s.frameMs,acquired,timecode,s.vram,s.ram,s.width,s.height,passes,cut});
+                s.frameMs,acquired,timecode,s.vram,s.ram,s.width,s.height,passes,cut,
+                std::chrono::duration<double,std::milli>(beforeCopy-acquiredAt).count(),
+                std::chrono::duration<double,std::milli>(flipped-flipStart).count()});
         }
 #ifdef LENS_STUDIO_PROBES
         checkProbe(raw,target);
@@ -676,7 +727,9 @@ struct Studio::Worker {
                 if (host.quit_) break;
                 todo.swap(host.requests_);
                 if (s.live && (config.gain != host.settings_.gain || config.split != host.settings_.split ||
-                    config.compareLive != host.settings_.compareLive || port.preview != host.viewport_.preview))
+                    config.compareLive != host.settings_.compareLive || port.preview != host.viewport_.preview ||
+                    config.protectHud!=host.settings_.protectHud || config.hudCount!=host.settings_.hudCount ||
+                    config.hud!=host.settings_.hud))
                     redraw = true;
                 config = host.settings_;
                 port = host.viewport_;
@@ -778,13 +831,13 @@ std::deque<FrameSample> Studio::takeMeasurements() {
     return result;
 }
 #ifdef LENS_STUDIO_PROBES
-void Studio::probe(RECT region) {
+void Studio::probe(RECT region, bool refresh) {
     {
         std::scoped_lock lock(mutex_);
         sample_=region;
         probe_.reset();
     }
-    send(Task::Refresh);
+    if (refresh) send(Task::Refresh);
 }
 std::shared_ptr<const TestProbe> Studio::probe() {
     std::scoped_lock lock(mutex_);

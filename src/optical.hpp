@@ -1,0 +1,27 @@
+#pragma once
+#include "motion.hpp"
+
+namespace lens {
+
+// One worker thread, one D3D12 device. Loading the CUDA and Optical Flow
+// driver entry points is deferred until the first request.
+class OpticalFlow {
+public:
+    explicit OpticalFlow(Gpu&);
+    ~OpticalFlow();
+
+    // Same reset, cut and borrowed RG16F field contract as Motion. ms is
+    // wall time across D3D12, CUDA and the hardware optical flow engine.
+    // quality=false requests MEDIUM and 4x4 blocks, true SLOW and 1x1.
+    // Either mode outputs a field at full model resolution in model pixels.
+    MotionResult analyze(ID3D12Resource* raw, unsigned width, unsigned height,
+                         bool reset, bool stabilize, bool quality = false);
+    void clear();
+
+private:
+    struct Impl;
+    Gpu& gpu_;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace lens

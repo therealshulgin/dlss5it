@@ -2,7 +2,8 @@ param(
     [ValidateSet('Debug', 'Release')] [string]$Config = 'Release',
     [switch]$WithoutNgx,
     [switch]$GpuTests,
-    [switch]$Studio
+    [switch]$Studio,
+    [switch]$Optical
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -15,8 +16,10 @@ $ctest = Join-Path $bin 'ctest.exe'
 $ngx = if ($WithoutNgx) { 'OFF' } else { 'ON' }
 $build = Join-Path $root "build/$Config-$ngx"
 if ($Studio) { & (Join-Path $PSScriptRoot 'get-imgui.ps1') }
+if ($Optical) { & (Join-Path $PSScriptRoot 'get-nvof.ps1') }
+$flow = if ($Optical) { 'ON' } else { 'OFF' }
 $interactive = if ($Studio) { 'ON' } else { 'OFF' }
-& $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A x64 "-DLENS_NGX=$ngx" "-DLENS_STUDIO=$interactive"
+& $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A x64 "-DLENS_NGX=$ngx" "-DLENS_STUDIO=$interactive" "-DLENS_OPTICAL=$flow"
 if ($LASTEXITCODE) { throw 'Configure failed' }
 & $cmake --build $build --config $Config --parallel 1
 if ($LASTEXITCODE) { throw 'Build failed' }

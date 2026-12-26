@@ -85,6 +85,7 @@ class Session {
     HMODULE module = nullptr;
     Params* params = nullptr;
     Handle* handle = nullptr;
+    Handle* guided = nullptr;
     bool core = false, nr = false;
     decltype(&NVSDK_NGX_D3D12_Shutdown1) stop = nullptr;
     decltype(&NVSDK_NGX_D3D12_EvaluateFeature) evaluate = nullptr;
@@ -101,6 +102,7 @@ public:
             log << label << " -> 0x" << std::hex << unsigned(code) << std::dec << '\n';
             if (code != NVSDK_NGX_Result_Success) ok = false;
         };
+        if (guided) report("nr.release.guided", release(std::exchange(guided,nullptr)));
         if (handle) report("nr.release", release(std::exchange(handle, nullptr)));
         if (nr) { report("nr.shutdown", stop(gpu.device())); nr = false; }
         if (module) FreeLibrary(std::exchange(module, nullptr));
@@ -128,6 +130,7 @@ public:
     }
 
     void configure(unsigned width, unsigned height) {
+        if (guided) check(log,"nr.release.guided",release(std::exchange(guided,nullptr)));
         if (handle) {
             check(log, "nr.release", release(std::exchange(handle, nullptr)));
             params->Reset();
@@ -145,7 +148,22 @@ public:
     }
 
     double apply(ID3D12Resource* src, ID3D12Resource* dst, ID3D12Resource* mv, ID3D12Resource* depth,
-                 const Experiment& e, bool reset, bool verbose = true) {
+                 const Experiment& e, bool reset, bool verbose = true, bool separateFirst = false) {
+        // Keep the first pass of a guided chain temporally adjacent to the
+        // *first* pass of the previous capture, never the final feedback pass.
+        if (separateFirst && !guided) {
+            params->Reset();
+            const auto d=dst->GetDesc();
+            dimensions(*params,UINT(d.Width),d.Height);
+            auto create=symbol<Create>(module,"NVSDK_NGX_D3D12_CreateFeature");
+            auto* createList=gpu.begin();
+            Handle* other=nullptr;
+            check(log,"nr.create.guided",create(createList,feature,params,&other));
+            if (!other || other==handle) throw std::runtime_error("Historique séparé indisponible.");
+            guided=other;
+            gpu.finish();
+            reset=true;
+        }
         bindTexture(*params, "DLSSNR.Color", src);
         bindTexture(*params, "DLSSNR.Output", dst);
         bindTexture(*params, "DLSSNR.MVec", mv);
@@ -164,7 +182,7 @@ public:
         auto* list = gpu.begin();
         for (auto* tex : {src, mv, depth}) transition(list, tex, idle, reading);
         transition(list, dst, idle, writing);
-        auto code = evaluate(list, handle, params, nullptr);
+        auto code = evaluate(list, separateFirst ? guided : handle, params, nullptr);
         if (verbose || code != NVSDK_NGX_Result_Success) check(log, "nr.evaluate", code);
         transition(list, dst, writing, idle);
         for (auto* tex : {src, mv, depth}) transition(list, tex, reading, idle);
@@ -208,7 +226,8 @@ void Engine::resize(unsigned w, unsigned h) {
 }
 
 double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
-                    bool temporal, bool restart, ID3D12Resource* vectors) {
+                    bool temporal, bool restart, ID3D12Resource* vectors,
+                    bool separateFirst, bool resetHistoryOnly) {
     auto& p = *impl_;
     if (!p.w || !source) throw std::logic_error("Engine has no input");
     restart |= p.fresh;
@@ -222,7 +241,7 @@ double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
     if (!restart && feedback == 1.f) p.input.Swap(p.result);
     else p.mixer.mix(source, restart ? source : p.result.Get(), p.input.Get(), restart ? 0.f : feedback);
     const double ms = p.session.apply(p.input.Get(), p.result.Get(), vectors,
-                                      p.depth.Get(), e, restart || !temporal, false);
+                                      p.depth.Get(), e, restart || !temporal || resetHistoryOnly, false, separateFirst);
     p.fresh = false;
     return ms;
 }

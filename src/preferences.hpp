@@ -22,6 +22,8 @@ struct Profile {
         const auto& m = s.model;
         const auto in = [](float x,float lo,float hi) { return std::isfinite(x) && x>=lo && x<=hi; };
         const float high = extended ? 10.f : 1.f;
+        if (!in(s.stability,0,1) || !s.hudCount || s.hudCount>s.hud.size()) return false;
+        for (unsigned i=0; i<s.hudCount; ++i) if (!s.hud[i].valid()) return false;
         return in(m.intensity,0,high) && in(m.structure,0,high) && in(m.tone,0,high)
             && m.style>=0 && m.style<=2 && (m.mask==0 || m.mask==1)
             && in(s.feedback,0,1) && in(s.gain,0,4) && in(s.split,0,1)
@@ -66,7 +68,7 @@ struct Preferences {
         std::ostringstream out;
         out.imbue(std::locale::classic());
         out << std::setprecision(std::numeric_limits<float>::max_digits10);
-        out << "DLSS5IT 1\n" << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
+        out << "DLSS5IT 2\n" << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
             << ' ' << comparison << '\n'
             << manual.left << ' ' << manual.top << ' ' << manual.right << ' ' << manual.bottom << '\n';
         const auto write = [&](const Profile& p) {
@@ -76,7 +78,14 @@ struct Preferences {
                 << ' ' << m.style << ' ' << m.mask << ' ' << s.feedback << ' ' << s.gain
                 << ' ' << s.split << ' ' << s.scale << ' ' << s.count << ' ' << s.livePasses
                 << ' ' << s.hz << ' ' << s.temporal << ' ' << s.compareLive << ' ' << s.effect
-                << ' ' << s.motion << ' ' << s.liveLoop << ' ' << s.liveBeta << '\n';
+                << ' ' << s.motion << ' ' << s.liveLoop << ' ' << s.liveBeta
+                << ' ' << s.optical << ' ' << s.stabilize << ' ' << s.protectHud
+                << ' ' << s.stability << ' ' << s.opticalQuality << ' ' << s.hudCount;
+            for (unsigned i=0; i<s.hudCount; ++i) {
+                const auto& box=s.hud[i];
+                out << ' ' << box.x0 << ' ' << box.y0 << ' ' << box.x1 << ' ' << box.y1;
+            }
+            out << '\n';
         };
         write(current);
         for (const auto& p : profiles) write(p);
@@ -100,10 +109,18 @@ struct Preferences {
             input >> p.extended >> m.intensity >> m.tone >> m.structure >> m.style >> m.mask
                   >> s.feedback >> s.gain >> s.split >> s.scale >> s.count >> s.livePasses
                   >> s.hz >> s.temporal >> s.compareLive >> s.effect >> s.motion >> s.liveLoop >> s.liveBeta;
+            if (version==2) {
+                input >> s.optical >> s.stabilize >> s.protectHud >> s.stability >> s.opticalQuality >> s.hudCount;
+                if (!s.hudCount || s.hudCount>s.hud.size()) throw std::runtime_error("Nombre de zones invalide.");
+                for (unsigned i=0; i<s.hudCount; ++i) {
+                    auto& box=s.hud[i];
+                    input >> box.x0 >> box.y0 >> box.x1 >> box.y1;
+                }
+            }
         };
         read(result.current);
         for (auto& p : result.profiles) read(p);
-        if (!(input >> end) || signature!="DLSS5IT" || version!=1 || end!="end" ||
+        if (!(input >> end) || signature!="DLSS5IT" || (version!=1 && version!=2) || end!="end" ||
             !(input >> std::ws).eof() || !result.valid())
             throw std::runtime_error("Préférences invalides.");
         return result;

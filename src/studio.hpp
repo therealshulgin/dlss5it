@@ -1,5 +1,7 @@
 #pragma once
 #include "nr.hpp"
+#include "blend.hpp"
+#include <array>
 #include <thread>
 #include <atomic>
 #include <mutex>
@@ -27,6 +29,14 @@ struct Settings {
     bool effect = true;
     bool motion = false, liveLoop = false;
     float liveBeta = .5f;
+    bool optical = false, stabilize = false, protectHud = false, opticalQuality = false;
+    float stability = .6f;
+    unsigned hudCount = 1;
+    std::array<HudRegion,maxHudRegions> hud{{{0.f,0.f,1.f,.12f}}};
+    std::span<const HudRegion> regions() const {
+        return protectHud && effect && hudCount<=hud.size()
+            ? std::span<const HudRegion>(hud.data(),hudCount) : std::span<const HudRegion>{};
+    }
 };
 
 enum class Task { Load, Demo, Restart, Step, Run, Loop, Stop, Reset, Review, Export,
@@ -57,9 +67,12 @@ struct FrameSample {
     unsigned vram, ram, width, height;
     int passes;
     bool cut;
+    double beforeCopyMs=0, flipMs=0;
 };
 #ifdef LENS_STUDIO_PROBES
 struct TestProbe {
+    unsigned features=0;
+    bool hasVectors=false, stabilized=false;
     RECT screen{};
     int passes=0;
     float split=0;
@@ -81,6 +94,8 @@ struct Status {
     uint64_t frames = 0;
     uint64_t dropped = 0, distinct = 0, iterations = 0, cuts = 0;
     double motionMs = 0, frameMs = 0, gpuMs = 0, p95 = 0;
+    bool optical = false, hasVectors = false, stabilized = false;
+    double stabilityMs = 0;
     unsigned ram = 0;
     unsigned presentedWidth = 0, presentedHeight = 0;
     bool loopPaused = false;
@@ -101,7 +116,7 @@ public:
     std::deque<FrameSample> takeMeasurements();
     void measureClip(HWND video) { measureClip_=video; }
 #ifdef LENS_STUDIO_PROBES
-    void probe(RECT region);
+    void probe(RECT region, bool refresh=true);
     std::shared_ptr<const TestProbe> probe();
     void interruptCapture() { interrupt_=true; }
     void simulateDeviceLoss() { simulatedLoss_=true; send(Task::Refresh); }

@@ -1,6 +1,7 @@
 #include "blend.hpp"
 
 #include <d3dcompiler.h>
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <stdexcept>
@@ -12,10 +13,21 @@ using Microsoft::WRL::ComPtr;
 struct Arguments {
     UINT width, height;
     float weight;
-    UINT originalColumns, opaque, halfTarget, badge;
+    UINT originalColumns, opaque, halfTarget, badge, protect;
+    struct Rect { UINT x0, y0, x1, y1; } regions[maxHudRegions];
 };
 constexpr UINT argumentCount = sizeof(Arguments) / sizeof(UINT);
-static_assert(sizeof(Arguments) == 7 * sizeof(UINT));
+static_assert(maxHudRegions == 4 && sizeof(Arguments) == 24 * sizeof(UINT));
+
+// Snap edges to presentation pixels, preserving a one-pixel region if the
+// user subsequently shrinks the window. Empty slots are zero-sized.
+Arguments::Rect pixels(HudRegion r, UINT w, UINT h) {
+    if (!r.valid()) throw std::invalid_argument("Invalid HUD coordinates");
+    const auto edge = [](float t, UINT size) { return UINT(std::lround(t * float(size))); };
+    const UINT left = std::min(edge(r.x0, w), w - 1);
+    const UINT top = std::min(edge(r.y0, h), h - 1);
+    return {left, top, std::max(edge(r.x1, w), left + 1), std::max(edge(r.y1, h), top + 1)};
+}
 
 constexpr char shader[] = R"HLSL(
 Texture2D<float4> sourceA : register(t0);
@@ -28,7 +40,13 @@ cbuffer Arguments : register(b0) {
     uint opaque;
     uint halfTarget;
     uint badge;
+    uint protect;
+    uint4 hud0, hud1, hud2, hud3;
 };
+
+bool inside(uint2 pixel, uint4 rect) {
+    return all(pixel >= rect.xy) && all(pixel < rect.zw);
+}
 
 float4 decodeSRGB(float4 v) {
     float3 high = pow(max((v.rgb + 0.055) / 1.055, 0.0), 2.4);
@@ -92,7 +110,10 @@ float3 drawBadge(float3 base, uint2 pixel) {
 void main(uint3 dispatchId : SV_DispatchThreadID) {
     uint2 pixel = dispatchId.xy;
     if (any(pixel >= dimensions)) return;
-    float w = pixel.x < originalColumns ? 0.0 : weight;
+    bool keep = false;
+    [branch] if (protect != 0)
+        keep = inside(pixel, hud0) || inside(pixel, hud1) || inside(pixel, hud2) || inside(pixel, hud3);
+    float w = (keep || pixel.x < originalColumns) ? 0.0 : weight;
     float4 value;
     [branch] if (w == 0.0) value = fetchPixel(sourceA, pixel);
     else if (w == 1.0) value = fetchPixel(sourceB, pixel);
@@ -102,9 +123,9 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
         value = encodeSRGB(a + w * (b - a));
     }
     if (opaque != 0) value.a = 1.0;
-    if (opaque == 2 && (any(pixel < 2) || any(pixel + 2 >= dimensions)))
+    if (!keep && opaque == 2 && (any(pixel < 2) || any(pixel + 2 >= dimensions)))
         value = float4(1,0.57,0.36,1);
-    [branch] if (badge != 0 && pixel.x < 74 && pixel.y < 40)
+    [branch] if (!keep && badge != 0 && pixel.x < 74 && pixel.y < 40)
         value.rgb = drawBadge(value.rgb, pixel);
     // FP16 UAV writes may truncate. Match XMConvertFloatToHalf used for PNG
     // inputs by rounding the 23-bit mantissa to 10 bits, ties to even.
@@ -187,7 +208,8 @@ struct Blend::Impl {
 
     void dispatch(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst,
                   float weight, float split, UINT opaque, UINT badge,
-                  ID3D12GraphicsCommandList* batch = nullptr) {
+                  ID3D12GraphicsCommandList* batch = nullptr,
+                  std::span<const HudRegion> protectedRegions = {}) {
         if (dst == a || dst == b) throw std::invalid_argument("Blend requires a separate output");
         if (!std::isfinite(weight) || !std::isfinite(split) || split < 0 || split > 1)
             throw std::invalid_argument("Invalid blend controls");
@@ -197,8 +219,13 @@ struct Blend::Impl {
         const auto size = dst->GetDesc();
         const auto width = static_cast<UINT>(size.Width);
         const auto cut = static_cast<UINT>(std::lround(split * static_cast<float>(width)));
-        const Arguments args{width, size.Height, weight, cut, opaque,
-                             UINT(size.Format == DXGI_FORMAT_R16G16B16A16_FLOAT), badge};
+        if (protectedRegions.size() > maxHudRegions)
+            throw std::invalid_argument("Too many HUD regions");
+        Arguments args{width, size.Height, weight, cut, opaque,
+                       UINT(size.Format == DXGI_FORMAT_R16G16B16A16_FLOAT), badge,
+                       UINT(!protectedRegions.empty()), {}};
+        for (size_t i = 0; i < protectedRegions.size(); ++i)
+            args.regions[i] = pixels(protectedRegions[i], width, size.Height);
 
         auto* device = gpu.device();
         const UINT stride = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -240,15 +267,18 @@ void Blend::mix(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst, float
 }
 
 void Blend::show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resource* dst,
-                 float gain, float split, bool guide, unsigned badge) {
+                 float gain, float split, bool guide, unsigned badge,
+                 std::span<const HudRegion> protectedRegions) {
     if (badge > 100) throw std::invalid_argument("Pass badge must be in [0,100]");
-    impl_->dispatch(original, result, dst, gain, split, guide ? 2u : 1u, badge);
+    impl_->dispatch(original, result, dst, gain, split, guide ? 2u : 1u, badge,
+                    nullptr, protectedRegions);
 }
 
 void Blend::recordShow(ID3D12GraphicsCommandList* batch, ID3D12Resource* original, ID3D12Resource* result,
-                       ID3D12Resource* dst, float gain, float split, bool guide, unsigned badge) {
+                       ID3D12Resource* dst, float gain, float split, bool guide, unsigned badge,
+                       std::span<const HudRegion> protectedRegions) {
     if (!batch || badge>100) throw std::invalid_argument("Invalid presentation batch");
-    impl_->dispatch(original,result,dst,gain,split,guide ? 2u : 1u,badge,batch);
+    impl_->dispatch(original,result,dst,gain,split,guide ? 2u : 1u,badge,batch,protectedRegions);
 }
 
 } // namespace lens

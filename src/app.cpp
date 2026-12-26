@@ -1168,6 +1168,7 @@ HWND createPanel(HINSTANCE instance) {
 #include "peer_fixture.hpp"
 #include "controlled_source.hpp"
 #include "benchmark.hpp"
+#include "features_test.hpp"
 #include "source_test.hpp"
 #include "interaction_test.hpp"
 #include "failure_smoke.hpp"
@@ -1202,6 +1203,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         std::unique_ptr<WindowSmoke> windowTest;
         std::unique_ptr<PeerSmoke> peerTest;
         std::unique_ptr<Benchmark> bench;
+        std::unique_ptr<FeaturesTest> features;
+        if (mode==L"--features-test") features=std::make_unique<FeaturesTest>(p);
         std::unique_ptr<Soak> soak;
         if (mode==L"--soak" || mode==L"--soak-quick") soak=std::make_unique<Soak>(p,mode==L"--soak-quick");
         std::unique_ptr<SourceTest> sourceTest;
@@ -1244,6 +1247,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 if (windowTest) windowTest->poll(p);
                 if (peerTest) peerTest->poll(p);
                 if (bench) bench->poll(p);
+                if (features) features->poll(p);
                 if (soak) soak->poll(p);
                 if (sourceTest) sourceTest->poll(p);
                 if (interaction) interaction->poll(p);
