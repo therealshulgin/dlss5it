@@ -1,4 +1,6 @@
 #include "overlay.hpp"
+#include "landscape.hpp"
+#include <type_traits>
 #include "preferences.hpp"
 #include "window_source.hpp"
 #ifdef LENS_UI_TEST
@@ -29,11 +31,12 @@ namespace {
 using namespace lens;
 using Microsoft::WRL::ComPtr;
 namespace ui = ImGui;
-constexpr ImVec4 ink{.945f,.95f,.97f,1}, muted{.65f,.69f,.75f,1};
-constexpr ImVec4 accent{1.f,.57f,.39f,1}, dark{.066f,.074f,.09f,1};
-constexpr ImVec4 surface{.113f,.124f,.146f,1}, grey{.19f,.205f,.238f,1};
-constexpr ImVec4 hot{.27f,.292f,.33f,1}, selected{.28f,.18f,.155f,1};
-constexpr ImVec4 green{.45f,.86f,.69f,1};
+constexpr ImVec4 ink{.93f,.95f,.97f,1}, muted{.63f,.69f,.74f,1};
+constexpr ImVec4 accent{.4f,.89f,.79f,1}, dark{.047f,.060f,.076f,1};
+constexpr ImVec4 surface{.079f,.098f,.12f,1}, grey{.128f,.153f,.184f,1};
+constexpr ImVec4 hot{.21f,.259f,.297f,1}, selected{.082f,.197f,.193f,1};
+constexpr ImVec4 green=accent, warn{1.f,.63f,.46f,1};
+constexpr ImVec4 rail{.25f,.30f,.35f,1}, border{.162f,.193f,.222f,1}, borderActive{.22f,.54f,.49f,1};
 
 float scale = 1.f;
 float u(float units) { return std::round(scale*units); }
@@ -143,10 +146,11 @@ struct Visual {
 bool button(const char* label, float width, int tone=0, float height=34) {
     const bool lit = tone == 1, active = tone == 2;
     ui::PushStyleColor(ImGuiCol_Button,lit ? accent : active ? selected : grey);
-    ui::PushStyleColor(ImGuiCol_ButtonHovered,lit ? ImVec4(1,.68f,.53f,1) : hot);
-    ui::PushStyleColor(ImGuiCol_ButtonActive,lit ? ImVec4(.88f,.48f,.33f,1) : selected);
+    ui::PushStyleColor(ImGuiCol_ButtonHovered,lit ? ImVec4(.57f,.96f,.86f,1) : hot);
+    ui::PushStyleColor(ImGuiCol_ButtonActive,lit ? ImVec4(.32f,.79f,.71f,1) : selected);
     ui::PushStyleColor(ImGuiCol_Text,lit ? dark : active ? accent : ink);
     bool pressed = ui::Button(label,{width>0 ? u(width) : width,u(height)});
+    if (ui::IsItemHovered()) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
     ui::PopStyleColor(4);
     return pressed;
 }
@@ -175,7 +179,12 @@ struct Panel {
     WindowSource selectedWindow;
     std::vector<WindowSource> choices;
     WindowState location = WindowState::Ready;
-    Visual before, after;
+    Visual before, after, planTexture;
+    Picture landscape;
+    bool modelPage=false, editHud=false, drawing=false;
+    unsigned hudIndex=0;
+    ImVec2 dragOrigin{};
+    ImFont* captionFont=nullptr;
     bool direct=false, waiting=false, finishing=false, close=false, extreme=false;
     int display=1;
     float zoomFactor=1;
@@ -188,19 +197,23 @@ struct Panel {
 
 #ifdef LENS_UI_TEST
     fs::path testPreferencePath;
+    ImVec2 featureToggles[3]{}, editorTop{}, editorBottom{};
 #endif
     fs::path preferencePath() const {
 #ifdef LENS_UI_TEST
         if (!testPreferencePath.empty()) return testPreferencePath;
 #endif
-        return root/"local/preferences-v1.txt";
+        return root/"local/preferences-v2.txt";
     }
 
     void restorePreferences() {
         persistence=true;
         autoSave=false;
         try {
-            prefs=Preferences::load(preferencePath());
+            auto path=preferencePath();
+            if (path==root/"local/preferences-v2.txt" && !fs::exists(path))
+                path=root/"local/preferences-v1.txt";
+            prefs=Preferences::load(path);
             lastSaved=prefs.encode();
             autoSave=true;
         } catch (const std::exception&) {
@@ -255,16 +268,19 @@ struct Panel {
         font("C:\\Windows\\Fonts\\segoeui.ttf",17);
         bold=font("C:\\Windows\\Fonts\\seguisb.ttf",17);
         title=font("C:\\Windows\\Fonts\\seguisb.ttf",22);
+        captionFont=font("C:\\Windows\\Fonts\\segoeui.ttf",15);
         auto& st=ui::GetStyle();
         st=ImGuiStyle{};
-        st.WindowPadding={20,16};
+        st.WindowPadding={22,14};
         st.ItemSpacing={8,7};
         st.FramePadding={10,6};
-        st.FrameRounding=6;
+        st.FrameRounding=7;
+        st.PopupRounding=9;
+        st.ScrollbarRounding=5;
         st.GrabRounding=5;
         st.ChildRounding=11;
-        st.ScrollbarSize=10;
-        st.WindowBorderSize=st.ChildBorderSize=0;
+        st.ScrollbarSize=7;
+        st.WindowBorderSize=0; st.ChildBorderSize=1;
         st.GrabMinSize=12;
         st.ScaleAllSizes(scale);
         auto& c=st.Colors;
@@ -276,6 +292,10 @@ struct Panel {
         c[ImGuiCol_PopupBg]=surface; c[ImGuiCol_Separator]=grey;
         c[ImGuiCol_Header]=selected; c[ImGuiCol_HeaderHovered]=hot;
         c[ImGuiCol_NavCursor]=accent;
+        c[ImGuiCol_Button]=grey; c[ImGuiCol_ButtonHovered]=hot; c[ImGuiCol_ButtonActive]=selected;
+        c[ImGuiCol_Border]=border; c[ImGuiCol_Separator]=border; c[ImGuiCol_HeaderActive]=selected;
+        c[ImGuiCol_ScrollbarBg]=surface; c[ImGuiCol_ScrollbarGrab]=rail;
+        c[ImGuiCol_TextSelectedBg]={.2f,.56f,.5f,.5f};
     }
 
     void init() {
@@ -462,29 +482,136 @@ struct Panel {
         }
     }
 
-    void heading(const char* name) {
+    // Native ImGui controls retain keyboard focus and keyboard operation.
+    // Custom drawing keeps the track, handle and numerical field separate.
+    void heading(const char* label) {
         ui::PushFont(bold);
-        ui::TextColored(accent,"%s",name);
+        ui::TextColored(ink,"%s",label);
         ui::PopFont();
     }
 
-    void slider(const char* label,float& v,float min,float max, const char* fmt="%.2f") {
-        ui::AlignTextToFramePadding();
-        ui::TextUnformatted(label);
-        ui::SameLine(u(120));
-        ui::SetNextItemWidth(-1);
+    bool toggle(const char* label,bool& on,const char* help=nullptr,float width=0) {
         ui::PushID(label);
-        ui::SliderFloat("##value",&v,min,max,fmt,ImGuiSliderFlags_AlwaysClamp);
+        const float span=width>0 ? u(width) : ui::GetContentRegionAvail().x;
+        const auto p=ui::GetCursorScreenPos();
+        auto* d=ui::GetWindowDrawList();
+        ui::PushStyleVar(ImGuiStyleVar_FramePadding,{0,0});
+        const bool pressed=ui::InvisibleButton("##switch",{span,u(27)},ImGuiButtonFlags_EnableNav);
+#ifdef LENS_UI_TEST
+        const ImVec2 center{p.x+span*.5f,p.y+u(13.5f)};
+        if (&on==&settings.optical) featureToggles[0]=center;
+        if (&on==&settings.stabilize) featureToggles[1]=center;
+        if (&on==&settings.protectHud) featureToggles[2]=center;
+#endif
+        if (pressed) on=!on;
+        const bool hover=ui::IsItemHovered();
+        if (hover) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        const float x=p.x+span-u(35),y=p.y+u(4);
+        d->AddText({p.x,p.y+(u(27)-ui::GetFontSize())*.5f},ui::GetColorU32(hover ? accent : ink),label);
+        d->AddRectFilled({x,y},{x+u(35),y+u(19)},ui::GetColorU32(on ? accent : hover ? hot : rail),u(10));
+        d->AddCircleFilled({x+u(on?25.5f:9.5f),y+u(9.5f)},u(6.5f),ui::GetColorU32(on ? dark : ink),24);
+        if (help && ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::SetTooltip("%s",help);
+        ui::PopStyleVar();
         ui::PopID();
+        return pressed;
+    }
+
+    template<typename T>
+    void level(const char* label,T& val,T lo,T hi,const char* format,float indent=95.f) {
+        const auto start=ui::GetCursorScreenPos();
+        const auto span=ui::GetContentRegionAvail().x;
+        const float numeric=u(70);
+        const auto width=span-u(indent+10)-numeric;
+        const auto h=ui::GetFrameHeight();
+        const bool integral=std::is_integral_v<T>;
+        const auto type=integral ? ImGuiDataType_S32 : ImGuiDataType_Float;
+        ui::PushID(label);
+        auto* d=ui::GetWindowDrawList();
+        d->AddText({start.x,start.y+(h-ui::GetFontSize())*.5f},ui::GetColorU32(ink),label);
+        ui::SetCursorScreenPos({start.x+u(indent),start.y});
+        ui::SetNextItemWidth(width);
+        for (auto col : {ImGuiCol_FrameBg,ImGuiCol_FrameBgHovered,ImGuiCol_FrameBgActive,
+                         ImGuiCol_SliderGrab,ImGuiCol_SliderGrabActive,ImGuiCol_Text})
+            ui::PushStyleColor(col,IM_COL32(0,0,0,0));
+        ui::SliderScalar("##track",type,&val,&lo,&hi,format,ImGuiSliderFlags_NoInput|ImGuiSliderFlags_NoRoundToFormat);
+        ui::PopStyleColor(6);
+        const bool focus=ui::IsItemActive() || ui::IsItemHovered();
+        const float y=start.y+h*.5f, x=start.x+u(indent+6), end=start.x+u(indent)+width-u(6);
+        const float pos=x+(end-x)*std::clamp(float(val-lo)/float(hi-lo),0.f,1.f);
+        d->AddRectFilled({x,y-u(2)},{end,y+u(2)},ui::GetColorU32(rail),u(3));
+        if (pos>x) d->AddRectFilled({x,y-u(2)},{pos,y+u(2)},ui::GetColorU32(accent),u(3));
+        if (focus) d->AddCircleFilled({pos,y},u(10),ui::GetColorU32(selected),32);
+        d->AddCircleFilled({pos,y},u(5.5f),ui::GetColorU32(accent),28);
+        ui::SameLine(0,u(10));
+        ui::SetNextItemWidth(-1);
+        ui::DragScalar("##entry",type,&val,integral ? .3f : .005f,&lo,&hi,format,ImGuiSliderFlags_AlwaysClamp);
+        if (ui::IsItemHovered()) ui::SetTooltip("Glisser ou double-cliquer pour saisir la valeur.");
+        ui::PopID();
+    }
+    void slider(const char* label,float& v,float min,float max, const char* fmt="%.2f") {
+        level(label,v,min,max,fmt);
+    }
+
+    void glyph(ImVec2 c,int id,ImU32 color,float r=9) {
+        auto* d=ui::GetWindowDrawList();
+        auto point=[&](float x,float y){return ImVec2{c.x+u(r*x),c.y+u(r*y)};};
+        auto line=[&](float x,float y,float a,float b){d->AddLine(point(x,y),point(a,b),color,u(1.6f));};
+        if (id==1) {
+            d->AddRect(point(-1,-.8f),point(1,.8f),color,u(3),0,u(1.5f));
+            line(-1,-.25f,1,-.25f);
+            d->AddCircleFilled(point(-.62f,-.5f),u(1),color);
+        } else if (id==0 || id==2) {
+            for (float i : {-1.f,1.f}) for (float j : {-1.f,1.f}) {
+                line(i,j*.84f,.47f*i,j*.84f);
+                line(i,j*.84f,i,.33f*j);
+            }
+            if (id==0) d->AddRect(point(-.54f,-.39f),point(.54f,.39f),color,u(1),0,u(1.3f));
+        } else if (id==3) {
+            d->AddCircle(point(0,0),u(r),color,32,u(1.4f));
+            d->AddTriangleFilled(point(-.25f,-.46f),point(-.25f,.46f),point(.5f,0),color);
+        } else {
+            line(-.44f,-.9f,.44f,-.9f);
+            for (float k : {-1.f,1.f}) {
+                line(k*.27f,-.9f,k*.27f,-.19f);
+                line(k*.27f,-.19f,k*.88f,.76f);
+                line(k*.88f,.76f,k*.75f,.92f);
+            }
+            line(-.75f,.92f,.75f,.92f);
+            line(-.54f,.26f,.54f,.26f);
+        }
+    }
+
+    bool tab(const char* label,int id,bool active,float width,float height=39) {
+        const auto s=ui::GetCursorScreenPos();
+        ImVec2 size{width<0 ? ui::GetContentRegionAvail().x : u(width),u(height)};
+        const bool pressed=ui::InvisibleButton(label,size,ImGuiButtonFlags_EnableNav);
+        const bool hover=ui::IsItemHovered();
+        if (hover) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        auto* d=ui::GetWindowDrawList();
+        const ImVec2 end{s.x+size.x,s.y+size.y};
+        const bool top=id>=3;
+        const auto col=ui::GetColorU32(active ? accent : hover ? ink : muted);
+        if (top) {
+            if (active) d->AddRectFilled({s.x,end.y-u(2)},end,col,u(1));
+        } else {
+            d->AddRectFilled(s,end,ui::GetColorU32(active ? selected : hover ? grey : surface),u(8));
+            d->AddRect(s,end,ui::GetColorU32(active ? borderActive : border),u(8),0,std::max(1.f,u(1)));
+        }
+        ui::PushFont(bold);
+        const float left=s.x+(size.x-ui::CalcTextSize(label).x-u(28))*.5f;
+        glyph({left+u(9),s.y+size.y*.5f},id,col);
+        d->AddText({left+u(28),s.y+(size.y-ui::GetFontSize())*.5f},col,label);
+        ui::PopFont();
+        return pressed;
     }
 
     void header() {
-        if (button("Direct",100,direct?2:0,36)) {
+        if (tab("Direct",3,direct,101,42)) {
             if (!direct && state.running) request(Task::Stop);
             direct=true;
         }
         ui::SameLine();
-        if (button("Laboratoire",125,direct?0:2,36)) {
+        if (tab("Laboratoire",4,!direct,142,42)) {
             stopLens();
             direct=false;
         }
@@ -493,7 +620,7 @@ struct Panel {
         if (std::max({m.intensity,m.tone,m.structure})>1) {
             ui::SameLine(0,u(14));
             ui::AlignTextToFramePadding();
-            ui::TextColored(accent,"Forces > 1");
+            ui::TextColored(warn,"Forces > 1");
             if (ui::IsItemHovered())
                 ui::SetTooltip("Intensité %.2f   ·   Tonalité %.2f   ·   Structure %.2f\nRisque de saturation.",
                     m.intensity,m.tone,m.structure);
@@ -532,14 +659,97 @@ struct Panel {
             ui::EndDisabled();
         } else {
             ui::SameLine(right-u(404));
-            ui::Checkbox("Statistiques",&showStats);
+            toggle("Statistiques",showStats,nullptr,126);
             ui::SameLine(right-u(253));
             ui::AlignTextToFramePadding();
-            ui::TextColored(accent,"Arrêt d’urgence    Ctrl + Alt + X");
+            ui::TextColored(muted,"Arrêt d’urgence"); ui::SameLine(0,u(14));
+            ui::TextColored(warn,"Ctrl + Alt + X");
         }
         space(3);
         ui::Separator();
         space(2);
+    }
+
+    void hudEditor(ImDrawList* d,ImVec2 a,ImVec2 b) {
+#ifdef LENS_UI_TEST
+        editorTop=a;
+        editorBottom=b;
+#endif
+        const auto mouse=ui::GetIO().MousePos;
+        hudIndex=std::min(hudIndex,settings.hudCount-1);
+        auto position=[&](float x,float y){return ImVec2{a.x+x*(b.x-a.x),a.y+y*(b.y-a.y)};};
+        const auto cursor=ImVec2{std::clamp((mouse.x-a.x)/(b.x-a.x),0.f,1.f),
+                                 std::clamp((mouse.y-a.y)/(b.y-a.y),0.f,1.f)};
+        const bool inside=mouse.x>=a.x && mouse.y>=a.y && mouse.x<b.x && mouse.y<b.y;
+        if (inside && ui::IsItemActivated()) {
+            dragOrigin=cursor;
+            drawing=true;
+        }
+        if (drawing) {
+            if (ui::IsMouseDragging(ImGuiMouseButton_Left,2.f) && ui::IsItemActive()) {
+                const HudRegion box{std::min(dragOrigin.x,cursor.x),std::min(dragOrigin.y,cursor.y),
+                                    std::max(dragOrigin.x,cursor.x),std::max(dragOrigin.y,cursor.y)};
+                if (box.valid()) settings.hud[hudIndex]=box;
+            }
+            if (!ui::IsMouseDown(ImGuiMouseButton_Left) || !ui::IsItemActive()) drawing=false;
+        }
+        for (unsigned i=0;i<settings.hudCount;++i) {
+            const auto& box=settings.hud[i];
+            const auto from=position(box.x0,box.y0), to=position(box.x1,box.y1);
+            const auto color=i==hudIndex ? accent : ink;
+            d->AddRectFilled(from,to,ui::GetColorU32(ImVec4(color.x,color.y,color.z,.11f)));
+            d->AddRect(from,to,ui::GetColorU32(color),0,0,u(i==hudIndex?2.f:1.f));
+            const auto text=std::to_string(i+1);
+            const float dx=std::clamp(from.x+u(4),a.x,std::max(a.x,b.x-u(21)));
+            const float dy=std::clamp(from.y+u(4),a.y,std::max(a.y,b.y-u(21)));
+            d->AddRectFilled({dx,dy},{dx+u(19),dy+u(19)},ui::GetColorU32(color),u(4));
+            d->AddText({dx+u(5),dy+u(1)},ui::GetColorU32(dark),text.c_str());
+        }
+    }
+
+    void hudControls() {
+        if (toggle("Protection du HUD",settings.protectHud,
+            "Restituer les pixels de la source dans les zones choisies.\nPar défaut, le bandeau supérieur est protégé."))
+            editHud=settings.protectHud;
+        if (!settings.protectHud) { editHud=drawing=false; return; }
+        if (button(editHud ? "Terminer le tracé" :
+                   std::format("Modifier les zones  ·  {}",settings.hudCount).c_str(),-1,editHud?2:0,30))
+            editHud=!editHud;
+        if (!editHud) return;
+        hudIndex=std::min(hudIndex,settings.hudCount-1);
+        ui::PushID("hud");
+        for (unsigned i=0;i<settings.hudCount;++i) {
+            if (i) ui::SameLine();
+            if (button(std::to_string(i+1).c_str(),33,hudIndex==i?2:0,29)) hudIndex=i;
+        }
+        ui::SameLine();
+        ui::BeginDisabled(settings.hudCount>=maxHudRegions);
+        if (button("+",33,0,29)) {
+            hudIndex=settings.hudCount++;
+            const float y=.15f+.18f*hudIndex;
+            settings.hud[hudIndex]={.1f,y,.45f,y+.13f};
+        }
+        ui::EndDisabled();
+        ui::SameLine();
+        ui::BeginDisabled(settings.hudCount<=1);
+        if (button("Retirer",-1,0,29)) {
+            for (unsigned i=hudIndex+1;i<settings.hudCount;++i) settings.hud[i-1]=settings.hud[i];
+            settings.hud[--settings.hudCount]={};
+            hudIndex=std::min(hudIndex,settings.hudCount-1);
+        }
+        ui::EndDisabled();
+        ui::PushFont(captionFont);
+        ui::TextWrapped("Glisser dans l’aperçu pour tracer la zone %u.",hudIndex+1);
+        ui::PopFont();
+        auto& box=settings.hud[hudIndex];
+        if (button("Haut",66,0,27)) box={0,0,1,.12f};
+        ui::SameLine();
+        if (button("Bas",66,0,27)) box={0,.83f,1,1};
+        ui::SameLine();
+        if (button("Gauche",71,0,27)) box={0,0,.2f,1};
+        ui::SameLine();
+        if (button("Droite",-1,0,27)) box={.8f,0,1,1};
+        ui::PopID();
     }
 
     void canvas(float height) {
@@ -598,7 +808,8 @@ struct Panel {
             d->AddRectFilled(p,{p.x+w+u(17),p.y+u(27)},IM_COL32(20,21,26,220),u(6));
             d->AddText({p.x+u(8),p.y+u(4)},ui::GetColorU32(ink),value.c_str());
         };
-        if (direct) tag(settings.liveLoop ? state.loopPaused ? "Boucle en pause" : "Boucle en direct" : "Aperçu",false);
+        if (direct && settings.effect && settings.protectHud && editHud) hudEditor(d,a,b);
+        else if (direct) tag(settings.liveLoop ? state.loopPaused ? "Boucle en pause" : "Boucle en direct" : "Aperçu",false);
         if (compare || original) tag("Original",false);
         if (!direct && !original) tag(std::format("Passe {:02}",state.step),true);
         d->PopClipRect();
@@ -697,7 +908,7 @@ struct Panel {
         ui::BeginDisabled(lens.active() || finishing);
         auto choose=[&](ViewMode value,const char* label) {
             if (value!=ViewMode::Free) ui::SameLine();
-            if (button(label,value==ViewMode::Monitor ? -1.f : third,mode==value ? 2 : 0,38)
+            if (tab(label,int(value),mode==value,value==ViewMode::Monitor ? -1.f : third,43)
                 && mode!=value) {
                 selectWindow(nullptr);
                 mode=value;
@@ -722,108 +933,110 @@ struct Panel {
         }
     }
 
-    // No monitor pixels are read. Only a physical rectangle is moved on
-    // the hidden HWND, with the same bounds as the live manual frame.
+    // This illustration is a placement reference, never a desktop snapshot.
     void placementMap() {
-        const auto room=ui::GetContentRegionAvail();
-        if (room.y<u(168) || room.x<u(464)) return;
         auto box=lens.manualRect();
-        MONITORINFO info{};
-        info.cbSize=sizeof(info);
+        MONITORINFO info{}; info.cbSize=sizeof(info);
         if (!GetMonitorInfoW(MonitorFromRect(&box,MONITOR_DEFAULTTONEAREST),&info)) return;
         const auto& screen=info.rcMonitor;
         const LONG width=screen.right-screen.left, height=screen.bottom-screen.top;
         const LONG w=box.right-box.left, h=box.bottom-box.top;
         if (w<=0 || h<=0 || w>width || h>height) return;
-        const float k=std::min((room.x-u(232))/width,(room.y-u(12))/height);
-        space(2);
-        auto* draw=ui::GetWindowDrawList();
-        const auto origin=ui::GetCursorScreenPos();
+        const bool editing=settings.effect && settings.protectHud && editHud;
+        const bool free=mode==ViewMode::Free;
+        const auto room=ui::GetContentRegionAvail();
+        const float k=std::min(room.x/width,std::max(room.y-u(69),u(115))/height);
         const ImVec2 size{width*k,height*k};
-        const ImVec2 end{origin.x+size.x,origin.y+size.y};
+        const auto origin=ui::GetCursorScreenPos();
+        const float dx=std::max(0.f,(room.x-size.x)*.5f);
+        const float dy=std::max(0.f,(room.y-u(69)-size.y)*.5f);
+        const ImVec2 start{origin.x+dx,origin.y+dy},end{start.x+size.x,start.y+size.y};
+        auto* d=ui::GetWindowDrawList();
+        if (!landscape) landscape=std::make_shared<Image>(placementLandscape());
+        d->AddRectFilled(origin,{origin.x+room.x,end.y+dy},IM_COL32(7,12,16,255),u(10));
+        d->AddImageRounded(planTexture.get(renderer,landscape),start,end,{0,0},{1,1},IM_COL32_WHITE,u(9));
+        ui::SetCursorScreenPos(start);
         ui::BeginDisabled(finishing);
         ui::InvisibleButton("##placement",size);
-        if (ui::IsItemHovered() || ui::IsItemActive()) ui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-        if (ui::IsItemActive() && ui::IsMousePosValid()) {
-            const auto mouse=ui::GetIO().MousePos;
-            POINT at{screen.left+std::lround((mouse.x-origin.x)/k),
-                     screen.top+std::lround((mouse.y-origin.y)/k)};
-            if (ui::IsItemActivated())
-                mapGrab=PtInRect(&box,at) ? POINT{at.x-box.left,at.y-box.top} : POINT{w/2,h/2};
-            const auto x=std::clamp(at.x-mapGrab.x,screen.left,screen.right-w);
-            const auto y=std::clamp(at.y-mapGrab.y,screen.top,screen.bottom-h);
-            if (x!=box.left || y!=box.top) {
-                box={x,y,x+w,y+h};
-                lens.restoreManual(box);
+        if (editing) hudEditor(d,start,end);
+        else if (free) {
+            if (ui::IsItemHovered() || ui::IsItemActive()) ui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+            if (ui::IsItemActive() && ui::IsMousePosValid()) {
+                const auto mouse=ui::GetIO().MousePos;
+                POINT at{screen.left+std::lround((mouse.x-start.x)/k),
+                         screen.top+std::lround((mouse.y-start.y)/k)};
+                if (ui::IsItemActivated())
+                    mapGrab=PtInRect(&box,at) ? POINT{at.x-box.left,at.y-box.top} : POINT{w/2,h/2};
+                const auto x=std::clamp(at.x-mapGrab.x,screen.left,screen.right-w);
+                const auto y=std::clamp(at.y-mapGrab.y,screen.top,screen.bottom-h);
+                if (x!=box.left || y!=box.top) {
+                    box={x,y,x+w,y+h};
+                    lens.restoreManual(box);
+                }
             }
+            const ImVec2 a{start.x+(box.left-screen.left)*k,start.y+(box.top-screen.top)*k};
+            const ImVec2 b{a.x+w*k,a.y+h*k};
+            const auto color=ui::GetColorU32(accent);
+            const auto shade=IM_COL32(4,11,21,80);
+            d->AddRectFilled(start,{a.x,end.y},shade);
+            d->AddRectFilled({b.x,start.y},end,shade);
+            d->AddRectFilled({a.x,start.y},{b.x,a.y},shade);
+            d->AddRectFilled({a.x,b.y},{b.x,end.y},shade);
+            d->AddRect(a,b,color,u(2),0,u(1.6f));
+            for (float x:{a.x,b.x}) for (float y:{a.y,b.y})
+                d->AddRectFilled({x-u(3),y-u(3)},{x+u(3),y+u(3)},color,u(1.3f));
+            const ImVec2 c{(a.x+b.x)*.5f,(a.y+b.y)*.5f};
+            for (int i=0;i<2;++i) for (int j=-1;j<2;++j)
+                d->AddCircleFilled({c.x+u(5*i-2.5f),c.y+u(5.f*j)},u(1.5f),IM_COL32_WHITE,10);
+        } else if (mode==ViewMode::Track) {
+            const ImVec2 a{start.x+size.x*.19f,start.y+size.y*.18f};
+            const ImVec2 b{end.x-size.x*.19f,end.y-size.y*.18f};
+            d->AddRectFilled(a,{b.x,a.y+u(21)},IM_COL32(13,25,32,220),u(6),ImDrawFlags_RoundCornersTop);
+            for (int i=0;i<3;i++) d->AddCircleFilled({a.x+u(12.f+9*i),a.y+u(10)},u(2),ui::GetColorU32(accent));
+            d->AddRect(a,b,ui::GetColorU32(accent),u(6),0,u(1.7f));
         }
         ui::EndDisabled();
-        draw->AddRectFilled(origin,end,ui::GetColorU32(dark),u(5));
-        draw->AddRect(origin,end,ui::GetColorU32(hot),u(5));
-        for (int i=1;i<8;i++) {
-            const float x=origin.x+i*size.x/8;
-            const float y=origin.y+i*size.y/8;
-            draw->AddLine({x,origin.y},{x,end.y},ui::GetColorU32(grey));
-            draw->AddLine({origin.x,y},{end.x,y},ui::GetColorU32(grey));
+        ui::SetCursorScreenPos({origin.x,end.y+dy+u(11)});
+        ui::PushFont(bold);
+        ui::TextUnformatted(editing ? "Zones protégées" : free ? "Position du cadre" :
+                            mode==ViewMode::Track ? "Suivi de la zone cliente" : "Moniteur entier");
+        ui::PopFont();
+        if (free && !editing) {
+            ui::SameLine(0,u(14));
+            ui::TextColored(muted,"X  %ld     Y  %ld",box.left,box.top);
         }
-        const ImVec2 a{origin.x+(box.left-screen.left)*k,origin.y+(box.top-screen.top)*k};
-        const ImVec2 b{a.x+w*k,a.y+h*k};
-        draw->AddRectFilled(a,b,ui::GetColorU32({accent.x,accent.y,accent.z,.24f}),u(3));
-        draw->AddRect(a,b,ui::GetColorU32(accent),u(3),0,u(2));
-        ui::SameLine(0,u(20));
-        ui::BeginGroup();
-        heading("Position du cadre");
-        ui::TextWrapped("Cliquer ou glisser sur le plan de l’écran pour placer le cadre.");
-        space(2);
-        ui::Text("X   %ld     Y   %ld",box.left,box.top);
-        ui::TextColored(muted,"Écran   %ld × %ld",width,height);
-        const auto axis=[&](LONG n) {
-            return settings.effect ? std::clamp(std::lround(n*settings.scale),64L,8192L) : n;
-        };
-        ui::TextColored(muted,"Calcul   %ld × %ld",axis(w),axis(h));
-        ui::EndGroup();
+        ui::PushFont(captionFont);
+        ui::PushStyleColor(ImGuiCol_Text,muted);
+        ui::TextWrapped("%s",editing ? "Glisser pour tracer une zone. Ajuster sur l’image réelle après ouverture." :
+            free ? "Glisser sur ce plan pour placer le cadre. Ses bords sont redimensionnables à l’ouverture." :
+            mode==ViewMode::Track ? "Le cadre suit la fenêtre choisie et se met en pause si elle passe au second plan." :
+            "Le panneau se réduit à l’ouverture. Ctrl + Alt + L rappelle les réglages.");
+        ui::PopStyleColor();
+        ui::PopFont();
     }
 
-    void instructions() {
-        if (mode==ViewMode::Track) {
-            heading("Suivre une application");
-            ui::TextWrapped("Choisir une fenêtre dans Source. La lentille suit son contenu quand elle change de position ou de taille. Les clics atteignent l’application.");
-            space();
-            ui::TextWrapped("Jouer réduit le panneau. Le suivi se suspend quand une autre application passe au premier plan.");
-        } else if (mode==ViewMode::Monitor) {
-            heading("Traiter tout le moniteur");
-            ui::TextWrapped("Le panneau disparaît à l’ouverture. Clavier et souris restent disponibles pour changer d’application, faire défiler une page ou lire une vidéo.");
-            space();
-            ui::TextWrapped("Ctrl + Alt + F rétablit le cadre libre et le panneau. La taille de calcul peut être inférieure à celle du moniteur.");
-        } else {
-            heading("Une zone fixe sur le bureau");
-            ui::TextWrapped("Déplacer le cadre orange par son centre et tirer ses bords pour le redimensionner. Verrouiller le cadre pour cliquer à travers.");
-            space();
-            ui::TextWrapped("Faire glisser une photo, une vidéo ou un jeu sous le cadre. Seule la zone couverte est traitée.");
-        }
-        space();
-        caption("À l’ouverture");
-        ui::TextWrapped("L’historique du labo sera effacé. La capture reste en mémoire.");
-        if (mode==ViewMode::Free) placementMap();
-    }
+    void instructions() { placementMap(); }
 
     void statistics() {
-        ui::Text("%.1f i/s   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   WGC %+.0f ms",
-                 state.fps,state.gpuMs,state.p95,state.age);
+        ui::Text("%.1f i/s   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   Après capture %.2f ms",
+                 state.fps,state.gpuMs,state.p95,state.postAcquireMs);
+        if (ui::IsItemHovered())
+            ui::SetTooltip("Après capture : de l’acquisition à l’appel de présentation.\n"
+                           "Hors délai de la source, du compositeur et de l’écran. Horodatage WGC %+.1f ms.",state.age);
         ui::TextColored(muted,"%llu distinctes   ·   %llu écartées   ·   %u Mio VRAM   ·   %u Mio RAM",
                         state.distinct,state.dropped,state.vram,state.ram);
         if (ui::IsItemHovered())
             ui::SetTooltip("%llu présentations   ·   %llu itérations   ·   %llu coupes\n"
-                           "Mouvement %.2f ms   ·   Image %.2f ms\n"
-                           "Écart à l’horodatage WGC avant présentation, parfois négatif. Abandons observés à la lecture.",
-                           state.frames,state.iterations,state.cuts,state.motionMs,state.frameMs);
+                           "%s %.2f ms   ·   Stabilisation %.2f ms   ·   Image %.2f ms\n"
+                           "Images écartées à la lecture de la capture.",
+                           state.frames,state.iterations,state.cuts,state.optical ? "Optical Flow (durée totale)" : "Mouvement",state.motionMs,state.stabilityMs,state.frameMs);
     }
 
     void shortcuts() {
         auto key=[&](const char* chord,const char* action,bool available=true) {
-            ui::TextColored(available ? accent : muted,"%s",chord);
+            ui::TextColored(available ? ink : muted,"%s",chord);
             ui::SameLine();
-            ui::TextUnformatted(available ? action : "Indisponible");
+            ui::TextColored(muted,"%s",available ? action : "Indisponible");
         };
         const float half=ui::GetWindowWidth()*.5f;
         const bool tracking=mode==ViewMode::Track;
@@ -878,12 +1091,15 @@ struct Panel {
         }
         ui::EndDisabled();
         space(1);
+        ui::PushFont(captionFont);
         shortcuts();
+        ui::PopFont();
     }
 
     void loadProfile() {
         const auto& profile=prefs.profiles[prefs.slot];
         settings=profile.settings;
+        drawing=editHud=false; hudIndex=0;
         extreme=profile.extended;
         warning.clear();
         preferenceNotice="Profil chargé";
@@ -923,40 +1139,68 @@ struct Panel {
 
     void controls() {
         auto& m=settings.model;
-        auto number=[](const char* name,int& n,int maximum,const char* fmt) {
-            ui::PushID(name);
-            ui::AlignTextToFramePadding();
-            ui::TextUnformatted(name);
-            ui::SameLine(u(120));
-            ui::SetNextItemWidth(-1);
-            ui::SliderInt("##int",&n,1,maximum,fmt,ImGuiSliderFlags_AlwaysClamp);
-            ui::PopID();
-        };
+        const float half=(avail()-8)*.5f;
+        ui::PushFont(bold);
+        if (button(direct ? "Rendu" : "Série",half,modelPage ? 0 : 2,35)) modelPage=false;
+        ui::SameLine();
+        if (button("Modèle",-1,modelPage ? 2 : 0,35)) modelPage=true;
+        ui::PopFont();
         auto group=[&](const char* label) {
-            ui::Separator();
-            heading(label);
+            space(1); ui::Separator(); space(1);
+            ui::PushFont(captionFont);
+            ui::TextColored(muted,"%s",label);
+            ui::PopFont();
         };
-        heading("Profils locaux");
-        profileControls();
-        if (direct) {
-            group("Direct");
-            ui::Checkbox("Activer le modèle",&settings.effect);
-            ui::SameLine();
-            ui::BeginDisabled(!settings.effect);
-            ui::Checkbox("Boucle",&settings.liveLoop);
-            if (ui::IsItemHovered()) ui::SetTooltip("Réinjecter la sortie précédente dans la capture en cours.");
-            number("Passes",settings.livePasses,maxLivePasses,"%d");
+        auto presets=[&](int& count) {
             const float size=(avail()-32.f)/5.f;
             for (const int n : {1,3,5,10,20}) {
                 if (n!=1) ui::SameLine();
-                if (button(std::format("{}×",n).c_str(),n==20 ? -1.f : size,settings.livePasses==n ? 2 : 0,29))
-                    settings.livePasses=n;
+                if (button(std::format("{}×",n).c_str(),n==20 ? -1.f : size,count==n ? 2 : 0,29)) count=n;
             }
-            if (settings.livePasses>=10) ui::TextColored(accent,"Le débit peut fortement baisser.");
+        };
+        space(1);
+        if (!modelPage && direct) {
+            toggle("Traitement neuronal",settings.effect,"Désactiver pour afficher la source brute.  Ctrl + Alt + E");
+            ui::BeginDisabled(!settings.effect);
+            level("Passes",settings.livePasses,1,maxLivePasses,"%d");
+            presets(settings.livePasses);
+            if (settings.livePasses>=10) {
+                ui::PushFont(captionFont);
+                ui::TextColored(warn,"Le débit peut fortement baisser.");
+                ui::PopFont();
+            }
+            resolution();
+            group("MOUVEMENT ET INTERFACE");
+#ifndef LENS_OPTICAL
+            ui::BeginDisabled(!settings.optical);
+#endif
+            toggle("NVIDIA Optical Flow",settings.optical,
+#ifdef LENS_OPTICAL
+                   "Guide la première passe par le mouvement matériel.\nL’historique de cette passe est activé automatiquement."
+#else
+                   "Cette compilation ne contient pas Optical Flow."
+#endif
+            );
+#ifndef LENS_OPTICAL
+            ui::EndDisabled();
+#endif
+            if (settings.optical) {
+                if (button("Équilibré",half,settings.opticalQuality?0:2,28)) settings.opticalQuality=false;
+                ui::SameLine();
+                if (button("Détaillé",-1,settings.opticalQuality?2:0,28)) settings.opticalQuality=true;
+                if (ui::IsItemHovered()) ui::SetTooltip("Grille de 1 px, coût élevé en haute résolution.");
+            }
+            toggle("Stabilisation temporelle",settings.stabilize,
+                   "Atténuer les variations entre captures, après la dernière passe.\nFonctionne aussi sans Optical Flow.");
+            if (settings.stabilize) slider("Stabilité",settings.stability,0.f,1.f);
+            hudControls();
+            group("AFFICHAGE ET BOUCLE");
+            toggle("Comparaison avant / après",settings.compareLive);
+            if (settings.compareLive) slider("Séparation",settings.split,0,1);
+            toggle("Boucle en direct",settings.liveLoop,"Réinjecter la sortie précédente dans la capture en cours.");
             if (settings.liveLoop) {
                 slider("Feedback",settings.liveBeta,0,1);
-                if (ui::IsItemHovered()) ui::SetTooltip("0   Capture courante\n1   Sortie précédente intégrale");
-                number("Cadence",settings.hz,60,"%d / s");
+                level("Cadence",settings.hz,1,60,"%d / s");
                 ui::BeginDisabled(!lens.current(state));
                 const float third=(avail()-16)/3;
                 if (button(state.loopPaused ? "Reprendre" : "Pause",third,0,30)) request(Task::PauseLive);
@@ -968,59 +1212,65 @@ struct Panel {
                 if (button("Réinitialiser",-1,0,30)) request(Task::ResetLive);
                 ui::EndDisabled();
             }
-            resolution();
-            ui::Checkbox("Comparer dans la lentille",&settings.compareLive);
-            if (settings.compareLive) slider("Séparation",settings.split,0,1);
             ui::EndDisabled();
-        } else {
-            group("Série");
-            number("Passes",settings.count,100,"%d");
-            number("Cadence",settings.hz,60,"%d / s");
+        } else if (!modelPage) {
+            level("Passes",settings.count,1,100,"%d");
+            presets(settings.count);
+            level("Cadence",settings.hz,1,60,"%d / s");
             slider("Feedback",settings.feedback,0,1);
+            ui::PushFont(captionFont);
             caption("0   Original à chaque passe");
             caption("1   Sortie précédente intégrale");
-        }
-        group("Réglages du modèle");
-        ui::BeginDisabled(direct && !settings.effect);
-        const float high=extreme ? 10.f : 1.f;
-        slider("Intensité",m.intensity,0,high);
-        slider("Tonalité",m.tone,0,high);
-        slider("Structure",m.structure,0,high);
-        ui::AlignTextToFramePadding();
-        ui::TextUnformatted("Style");
-        ui::SameLine(u(120));
-        ui::SetNextItemWidth(-1);
-        ui::Combo("##style",&m.style,"Style 0\0Style 1\0Style 2\0");
-        bool mask=m.mask!=0;
-        if (ui::Checkbox("Masque automatique",&mask)) m.mask=mask;
-        ui::Checkbox(direct && settings.livePasses>1 && !settings.liveLoop ? "Historique entre les passes" :
-                     "Garder l’historique temporel",&settings.temporal);
-        if (direct) {
-            const bool canEstimate=settings.temporal && (settings.livePasses==1 || settings.liveLoop);
-            ui::BeginDisabled(!canEstimate);
-            ui::Checkbox("Estimer le mouvement",&settings.motion);
+            ui::PopFont();
+            group("HISTORIQUE");
+            toggle("Historique temporel",settings.temporal);
+            slider("Gain externe",settings.gain,0.f,4.f,"%.2f ×");
+        } else {
+            ui::BeginDisabled(direct && !settings.effect);
+            const float high=extreme ? 10.f : 1.f;
+            slider("Intensité",m.intensity,0,high);
+            slider("Tonalité",m.tone,0,high);
+            slider("Structure",m.structure,0,high);
+            ui::AlignTextToFramePadding();
+            ui::TextUnformatted("Style");
+            ui::SameLine(u(115));
+            ui::SetNextItemWidth(-1);
+            ui::Combo("##style",&m.style,"Style 0\0Style 1\0Style 2\0");
+            bool mask=m.mask!=0;
+            if (toggle("Masque automatique",mask,"Masque interne du modèle, indépendant des zones HUD.")) m.mask=mask;
+            if (toggle("Étendre les forces à 10",extreme) && !extreme) {
+                m.intensity=std::min(m.intensity,1.f);
+                m.tone=std::min(m.tone,1.f);
+                m.structure=std::min(m.structure,1.f);
+            }
+            if (extreme) ui::TextColored(warn,"Expérimental   ·   Saturation possible");
+            group("HISTORIQUE");
+            const bool multi=direct && settings.livePasses>1 && !settings.liveLoop;
+            toggle(multi ? "Historique entre les passes" : "Historique temporel",settings.temporal,
+                   direct && settings.optical ? "Le guidage optique conserve son historique sur la première passe." :
+                   "Garder l’état interne du modèle entre les évaluations.");
+            if (direct) {
+                ui::BeginDisabled(!settings.temporal || multi || settings.optical);
+                toggle("Estimation standard",settings.motion,
+                       "Guidage par blocs de 16 px. Activer l’historique à une passe\nou en boucle. Optical Flow est prioritaire.");
+                ui::EndDisabled();
+                if (settings.optical) caption("Optical Flow guide la première passe.");
+            }
+            group("SORTIE");
+            slider("Gain externe",settings.gain,0.f,4.f,"%.2f ×");
+            ui::PushFont(captionFont);
+            caption("Le gain agit après la dernière passe.");
+            ui::PopFont();
             ui::EndDisabled();
-            if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ui::SetTooltip("Utilise deux captures. Activer l’historique temporel\navec une passe ou en boucle.");
+            space();
+            if (button("Réglages d’origine",-1)) {
+                settings={};
+                extreme=editHud=drawing=false;
+                if (!direct) request(Task::Reset);
+            }
         }
-        if (ui::Checkbox("Étendre les forces à 10",&extreme) && !extreme) {
-            m.intensity=std::min(m.intensity,1.f);
-            m.tone=std::min(m.tone,1.f);
-            m.structure=std::min(m.structure,1.f);
-        }
-        if (extreme) ui::TextColored(accent,"Expérimental   ·   Saturation possible");
-        ui::EndDisabled();
-        group("Affichage");
-        ui::BeginDisabled(direct && !settings.effect);
-        slider("Gain externe",settings.gain,0.f,4.f,"%.2f ×");
-        ui::TextColored(muted,"Le gain agit après la dernière passe.");
-        ui::EndDisabled();
-        space();
-        if (button("Réglages d’origine",-1)) {
-            settings={};
-            extreme=false;
-            if (!direct) request(Task::Reset);
-        }
+        group("PROFILS LOCAUX");
+        profileControls();
     }
 
     void draw() {
@@ -1039,7 +1289,7 @@ struct Panel {
         header();
         const auto available=ui::GetContentRegionAvail();
         const float h=available.y-u(40);
-        ui::BeginChild("##work",{available.x-u(369),h},0,ImGuiWindowFlags_NoBackground);
+        ui::BeginChild("##work",{available.x-u(385),h},0,ImGuiWindowFlags_NoBackground);
         if (direct) live();
         else {
             ui::BeginDisabled(state.live || finishing || !state.original);
@@ -1048,7 +1298,7 @@ struct Panel {
         }
         ui::EndChild();
         ui::SameLine(0,u(18));
-        ui::BeginChild("##settings",{0,h},ImGuiChildFlags_AlwaysUseWindowPadding);
+        ui::BeginChild("##settings",{0,h},ImGuiChildFlags_AlwaysUseWindowPadding|ImGuiChildFlags_Borders);
         ui::BeginDisabled(finishing);
         controls();
         ui::EndDisabled();
@@ -1056,7 +1306,7 @@ struct Panel {
         ui::Separator();
         const auto& err=warning.empty()?state.error:warning;
         if (!err.empty()) {
-            ui::TextColored(accent,"%s",err.c_str());
+            ui::TextColored(warn,"%s",err.c_str());
             if (ui::IsItemHovered()) ui::SetTooltip("%s",err.c_str());
         } else {
             if (GetTickCount64()<noticeUntil) ui::TextColored(green,"%s",preferenceNotice.c_str());
@@ -1150,7 +1400,7 @@ HWND createPanel(HINSTANCE instance) {
     SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
     const int width=work.right-work.left, height=work.bottom-work.top;
     scale=std::max(1.f,std::min({GetDpiForSystem()/96.f,width/1450.f,height/895.f,2.5f}));
-    const int w=std::min(int(u(1170)),width), h=std::min(int(u(860)),height);
+    const int w=std::min(int(u(1230)),width), h=std::min(int(u(851)),height);
     const auto hwnd=CreateWindowExW(WS_EX_LAYERED,c.lpszClassName,L"DLSS5IT",
         WS_OVERLAPPEDWINDOW,work.right-w-std::min(40,width-w),work.top+(height-h)/2,
         w,h,nullptr,nullptr,instance,nullptr);
@@ -1169,6 +1419,7 @@ HWND createPanel(HINSTANCE instance) {
 #include "controlled_source.hpp"
 #include "benchmark.hpp"
 #include "features_test.hpp"
+#include "design_test.hpp"
 #include "source_test.hpp"
 #include "interaction_test.hpp"
 #include "failure_smoke.hpp"
@@ -1204,6 +1455,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         std::unique_ptr<PeerSmoke> peerTest;
         std::unique_ptr<Benchmark> bench;
         std::unique_ptr<FeaturesTest> features;
+        std::unique_ptr<DesignTest> design;
+        if (mode==L"--design-test") design=std::make_unique<DesignTest>(p);
         if (mode==L"--features-test") features=std::make_unique<FeaturesTest>(p);
         std::unique_ptr<Soak> soak;
         if (mode==L"--soak" || mode==L"--soak-quick") soak=std::make_unique<Soak>(p,mode==L"--soak-quick");
@@ -1237,10 +1490,16 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 if (visible) {
                     ImGui_ImplDX11_NewFrame();
                     ImGui_ImplWin32_NewFrame();
+#ifdef LENS_UI_TEST
+                    if (design) design->input(p);
+#endif
                     ui::NewFrame();
                     p.draw();
                     ui::Render();
                     p.renderer.render(hwnd);
+#ifdef LENS_UI_TEST
+                    if (design) design->check(p);
+#endif
                 }
 #ifdef LENS_UI_TEST
                 if (test) test->poll(p);

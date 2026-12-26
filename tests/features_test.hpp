@@ -7,11 +7,11 @@ struct FeaturesTest {
     enum class Phase { Open, Ready, Warmup, Sample, Stopped };
     Phase phase=Phase::Open;
     ViewMode mode=ViewMode::Free;
-    struct Step { unsigned flags; int passes; };
+    struct Step { unsigned flags; int passes; bool detailed=false, loop=false; };
     // Bits 1, 2 and 4 select Optical Flow, stabilization and HUD respectively.
     // Toggle each feature both ways, then use the real bypass/restore command.
     static constexpr Step plan[]{{0,1},{4,1},{3,1},{6,1},{1,1},{2,1},{5,1},{7,1},
-                                 {7,3},{7,0},{7,3}};
+                                 {7,3},{7,0},{7,3},{7,1,true},{7,10},{7,1,false,true}};
     size_t index=0;
     uint64_t since=GetTickCount64(),sampleAfter=0;
     int lastClip=-1;
@@ -49,6 +49,9 @@ struct FeaturesTest {
         c.optical=(step.flags&1)!=0;
         c.stabilize=(step.flags&2)!=0;
         c.protectHud=(step.flags&4)!=0;
+        c.opticalQuality=step.detailed;
+        c.liveLoop=step.loop;
+        c.hz=30;
         if (step.passes) c.livePasses=step.passes;
         if (c.effect!=(step.passes!=0)) {
             if (!p.lens.effectKey()) throw std::runtime_error("Effect shortcut unavailable");
@@ -64,7 +67,8 @@ struct FeaturesTest {
     }
 
     void verify(const TestProbe& image,const FrameSample& f,const Status& s) {
-        const auto [flags,passes]=plan[index];
+        const auto [flags,passes,detailed,loop]=plan[index];
+        log<<" detailed="<<detailed<<" loop="<<loop;
         const auto divisor=mode==ViewMode::Monitor && passes ? 2u : 1u;
         if (image.passes!=passes || f.passes!=passes || image.features!=flags ||
             f.width!=(s.presentedWidth+divisor-1)/divisor || f.height!=(s.presentedHeight+divisor-1)/divisor ||

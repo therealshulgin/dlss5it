@@ -2,7 +2,7 @@
 // pixels stay in memory. The sole test artifact is local/ui-test.log.
 struct WindowSmoke {
     enum Phase { init, select, first, moved, resized, panelFocus, minimized,
-                 suspended, restored, locked, lockedMove, background, resumed, unlocked, effect,
+                 suspended, restored, locked, lockedMove, background, resumed, unlocked, effect, hudResized,
                  full, panelUp, panelDown, frozenFull, resumedFull, backToWindow, closed };
     Phase phase=init;
     HWND board=nullptr;
@@ -172,6 +172,29 @@ struct WindowSmoke {
         return true;
     }
 
+    bool hudPreview(Panel& p) {
+        const auto& s=p.state;
+        if (!p.lens.current(s) || s.livePasses!=3 || !s.image || s.image->width!=width ||
+            s.image->height!=height || !aligned(p)) return false;
+        const auto& rgb=s.image->rgba;
+        const auto edge=(width+1)/2;
+        unsigned changed=0;
+        for (unsigned y=8;y<height-8;++y) for (unsigned x=8;x<width-8;++x) {
+            const auto i=y*width+x;
+            const auto pixel=(unsigned(rgb[4*i])<<16)|(unsigned(rgb[4*i+1])<<8)|rgb[4*i+2];
+            if (pixel==(bgra[i]&0xffffffu)) continue;
+            if (x<edge) {
+                mismatch=std::format("HUD changed at {},{}",x,y);
+                return false;
+            }
+            ++changed;
+        }
+        if (changed<width*height/4) return false;
+        log<<"HUD "<<width<<"x"<<height<<" original RGB up to x="<<edge-1
+           <<" changed outside="<<changed<<'\n';
+        return true;
+    }
+
     void click() {
         const auto r=client();
         const POINT pt{r.left+LONG(width/2),r.top+LONG(height/2)};
@@ -303,11 +326,21 @@ struct WindowSmoke {
             log<<"Lock/unlock and "<<hits<<" click-through checks OK\n";
             p.settings.livePasses=3;
             p.settings.effect=true;
+#ifdef LENS_OPTICAL
+            p.settings.optical=true;
+#endif
+            p.settings.protectHud=p.settings.stabilize=true;
+            p.settings.hud[0]={0,0,.5f,1};
             advance(effect);
             break;
         case effect:
-            if (!s.live || !s.firstFrame || s.livePasses!=3 || s.passesDone || !aligned(p)) return;
+            if (s.passesDone || !hudPreview(p)) return;
             log<<"Live x3 "<<s.ms<<" ms\n";
+            place(17,11,536,308);
+            advance(hudResized);
+            break;
+        case hudResized:
+            if (!hudPreview(p)) return;
             p.settings.scale=.25f;
             p.shortcut(712);
             advance(full);
