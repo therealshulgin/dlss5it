@@ -176,13 +176,19 @@ void compareClip(Gpu& gpu, Engine& engine, Motion& motion, const fs::path& out,
     std::array<Frame,frames> clean, zero;
     double zeroBackground = 0, zeroHud = 0;
     engine.resize(w,h);
-    struct Path { const char* name; int factor; bool history = true; bool detect = true; bool optical = false; };
+    struct Path {
+        const char* name;
+        int factor;
+        bool history = true, detect = true, optical = false, lockExact = false;
+        bool zeroReference() const { return history && factor==0 && detect && !optical; }
+    };
 #ifdef LENS_FLOW_TEST
     test::OpticalFlow flow(gpu,w,h);
 #endif
     for (const auto path : {Path{"clean",0,false}, Path{"zero",0}, Path{"estimated",1},
 #ifdef LENS_FLOW_TEST
                             Path{"nvof",0,true,true,true},
+                            Path{"locked",0,true,true,true,true},
 #endif
                             Path{"inverse",-1}, Path{"double",2}, Path{"uncut",0,true,false}}) {
         if (!clip.cut && !path.detect) continue;
@@ -207,7 +213,7 @@ void compareClip(Gpu& gpu, Engine& engine, Motion& motion, const fs::path& out,
             if (path.optical) {
                 if (i && !mv.cut) {
                     const auto start = std::chrono::steady_clock::now();
-                    flow.estimate(current,previous);
+                    flow.estimate(current,previous,path.lockExact);
                     wall.add(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
                     vectors = flow.vectors();
                 }
@@ -230,7 +236,7 @@ void compareClip(Gpu& gpu, Engine& engine, Motion& motion, const fs::path& out,
             const double ms = engine.step(raw.Get(),{},0,path.history,reset,vectors);
             auto result = readFrame(gpu,engine.output());
             if (!path.history) clean[i] = result;
-            if (path.history && !path.factor && path.detect && !path.optical) zero[i] = result;
+            if (path.zeroReference()) zero[i] = result;
             if (reset) require(result.half==clean[i].half,"Cut or reset differed from clean FP16");
             const auto cleanMae = compare(result,clean[i]).mae;
             const auto zeroMae = path.history ? compare(result,zero[i]).mae : 0.;
@@ -268,7 +274,7 @@ void compareClip(Gpu& gpu, Engine& engine, Motion& motion, const fs::path& out,
             if (!clip.cut) require(delta.mean()>0,"Model ignored Optical Flow");
         }
 #endif
-        if (path.history && !path.factor && path.detect && !path.optical) {
+        if (path.zeroReference()) {
             zeroBackground = background.mean();
             zeroHud = hud.mean();
         }

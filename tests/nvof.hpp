@@ -11,7 +11,7 @@ class OpticalFlow {
 public:
     OpticalFlow(Gpu& gpu, unsigned w, unsigned h);
     ~OpticalFlow();
-    void estimate(const Image& current, const Image& previous);
+    void estimate(const Image& current, const Image& previous, bool lockExact = false);
     ID3D12Resource* vectors() const;
 private:
     struct State;

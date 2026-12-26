@@ -16,7 +16,6 @@ SOURCES = ("pan", "hud", "fast", "cut")
 PATHS = ("clean", "zero", "estimated", "inverse", "double", "nvof")
 OUTPUTS = ("aligned_rgb", "hud_rgb", "mae_clean", "mae_zero")
 PAIRS = [(clip, path) for clip in SOURCES for path in PATHS] + [("cut", "uncut")]
-KEYS = {(clip, path, i) for clip, path in PAIRS for i in range(10)}
 
 
 def require(condition, message):
@@ -24,8 +23,9 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def read_metrics(folder):
+def read_metrics(folder, pairs):
     rows = {}
+    keys = {(clip, path, i) for clip, path in pairs for i in range(10)}
     with (folder / "metrics.csv").open(newline="", encoding="utf-8-sig") as src:
         reader = csv.reader(src, strict=True)
         require(next(reader, []) == FIELDS, f"{folder} — colonnes inattendues")
@@ -33,7 +33,7 @@ def read_metrics(folder):
             where = f"{folder} — ligne {reader.line_num}"
             require(len(values) == len(FIELDS), f"{where} incomplète")
             clip, path, frame = key = (values[0], values[1], int(values[2]))
-            require(key in KEYS and key not in rows, f"{where} inattendue ou dupliquée")
+            require(key in keys and key not in rows, f"{where} inattendue ou dupliquée")
             cut = clip == "cut" and frame == 5
             reset = frame == 0 or path == "clean" or (cut and path != "uncut")
             require(values[3:5] == [str(int(reset)), str(int(cut))], f"{where} coupe ou reset incorrect")
@@ -49,7 +49,7 @@ def read_metrics(folder):
             if path == "zero":
                 require(v["mae_zero"] == 0, f"{where} divergence du témoin zéro")
             rows[key] = v
-    require(len(rows) == len(KEYS), f"{folder} — {len(rows)}/{len(KEYS)} relevés")
+    require(len(rows) == len(keys), f"{folder} — {len(rows)}/{len(keys)} relevés")
     return rows
 
 
@@ -76,9 +76,9 @@ def bright_red(png):
     return count
 
 
-def read_images(folder):
+def read_images(folder, pairs):
     images, bright = {}, {}
-    for clip, path in PAIRS + [(s, "raw") for s in SOURCES]:
+    for clip, path in pairs + [(s, "raw") for s in SOURCES]:
         for frame in ((4, 5, 9) if clip == "cut" else (9,)):
             name = f"{clip}-{path}-{frame}.png"
             data = images[name] = (folder / name).read_bytes()
@@ -94,7 +94,7 @@ def read_images(folder):
                 if chunk.startswith(b"IDAT"):
                     pixels.extend(chunk[4:])
             require(pos == len(data) and pixels and data[-8:-4] == b"IEND", f"{name} incomplet")
-            if clip == "hud" and path in ("raw", "zero", "estimated", "nvof"):
+            if clip == "hud" and path in ("raw", "zero", "estimated", "nvof", "locked"):
                 bright[path] = bright_red(pixels)
     return images, bright
 
@@ -105,16 +105,20 @@ def fmt(value, digits=3):
 
 def report(first, second):
     require(not first.samefile(second), "Choisir deux dossiers distincts")
-    a, b = read_metrics(first), read_metrics(second)
-    imgs, counts = read_images(first)
-    other, again = read_images(second)
+    locked = any((p / 'pan-locked-9.png').exists() for p in (first, second))
+    pairs = PAIRS + ([(s, "locked") for s in SOURCES] if locked else [])
+    a, b = read_metrics(first, pairs), read_metrics(second, pairs)
+    imgs, counts = read_images(first, pairs)
+    other, again = read_images(second, pairs)
     changed = sorted(name for name, data in imgs.items() if data != other[name])
     out = [f"Comparaison de `{first.name}` et `{second.name}`. {len(a)} évaluations consignées par série. "
            f"{len(imgs)-len(changed)}/{len(imgs)} PNG identiques octet pour octet."]
     if changed:
         out.append("Fichiers différents dans la seconde série — " + ", ".join(changed) + ".")
-    for flow, label in ((False, "Autres chemins"), (True, "Optical Flow")):
-        keys = [k for k in a if (k[1] == "nvof") == flow]
+    for flow, label in ((None, "Autres chemins"), ("nvof", "Optical Flow"), ("locked", "Stabilisation")):
+        keys = [k for k in a if (k[1] == flow if flow else k[1] not in ("nvof", "locked"))]
+        if not keys:
+            continue
         diffs = [{f: abs(a[k][f] - b[k][f]) for f in OUTPUTS} for k in keys]
         n = sum(any(d.values()) for d in diffs)
         peak = ", ".join(f"`{f}` " + format(max(d[f] for d in diffs), ".6g").replace(".", ",") for f in OUTPUTS)
@@ -127,8 +131,9 @@ def report(first, second):
             "Un pourcentage négatif indique une variation plus faible avec Optical Flow.", "",
             "| Zone | Vecteurs nuls | Estimation V1 | Optical Flow | Face aux nuls | Face à V1 |",
             "|---|---:|---:|---:|---:|---:|"]
-    for clip, field, label in (("pan", "aligned_rgb", "Panoramique"), ("hud", "aligned_rgb", "Décor"),
-                               ("hud", "hud_rgb", "Bandeau"), ("fast", "aligned_rgb", "Déplacement rapide")):
+    areas = (("pan", "aligned_rgb", "Panoramique"), ("hud", "aligned_rgb", "Décor"),
+             ("hud", "hud_rgb", "Bandeau"), ("fast", "aligned_rgb", "Déplacement rapide"))
+    for clip, field, label in areas:
         zero, estimated, flow = [statistics.fmean(a[clip, p, i][field] for i in range(1, 10))
                                  for p in ("zero", "estimated", "nvof")]
         delta = [fmt(100 * (flow / x - 1), 1) + " %" if x else "—" for x in (zero, estimated)]
@@ -137,6 +142,15 @@ def report(first, second):
             "", "| Série | Original | Vecteurs nuls | Estimation V1 | Optical Flow |", "|---|---:|---:|---:|---:|"]
     for folder, values in ((first, counts), (second, again)):
         out.append(f"| {folder.name} | {values['raw']} | {values['zero']} | {values['estimated']} | {values['nvof']} |")
+    if locked:
+        out += ["", "| Zone | Estimation V1 | Optical Flow | Stabilisation | Face à V1 |",
+                "|---|---:|---:|---:|---:|"]
+        for clip, field, label in (*areas, ("cut", "aligned_rgb", "Plans fixes hors coupe")):
+            values = [statistics.fmean(a[clip, p, i][field] for i in range(1, 10)
+                                       if clip != "cut" or i != 5) for p in ("estimated", "nvof", "locked")]
+            delta = fmt(100 * (values[2] / values[0] - 1), 1) + " %" if values[0] else "—"
+            out.append("| " + " | ".join([label, *map(fmt, values), delta]) + " |")
+        out += ["", f"Pixels clairs après stabilisation, {counts['locked']} puis {again['locked']}."]
     return "\n".join(out) + "\n"
 
 

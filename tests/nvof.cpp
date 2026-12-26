@@ -3,6 +3,7 @@
 #include <DirectXPackedVector.h>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <iostream>
@@ -50,6 +51,19 @@ struct Buffer {
     CUdeviceptr ptr{};
     size_t pitch{};
 };
+
+// A near-integer displacement alone is not evidence that the scene moved
+// on a pixel grid. Require exact agreement on a 3x3 neighbourhood too.
+bool matches(const Image& a, const Image& b, int x, int y, int dx, int dy) {
+    const int w = int(a.width), h = int(a.height);
+    if (x<1 || y<1 || x>=w-1 || y>=h-1 ||
+        x+dx<1 || y+dy<1 || x+dx>=w-1 || y+dy>=h-1) return false;
+    for (int row=y-1; row<=y+1; ++row) {
+        const auto src = size_t(row)*w+x-1, dst = size_t(row+dy)*w+x+dx-1;
+        if (std::memcmp(&a.rgba[4*src],&b.rgba[4*dst],12)!=0) return false;
+    }
+    return true;
+}
 
 } // namespace
 
@@ -137,7 +151,7 @@ struct OpticalFlow::State {
         check(cuMemcpy2D(&copy),"cuMemcpy2D input");
     }
 
-    void estimate(const Image& current, const Image& previous) {
+    void estimate(const Image& current, const Image& previous, bool lockExact) {
         push(current,buffers[0]);
         push(previous,buffers[1]);
         NV_OF_EXECUTE_INPUT_PARAMS in{};
@@ -160,7 +174,15 @@ struct OpticalFlow::State {
         check(cuMemcpy2D(&copy),"cuMemcpy2D flow");
         using DirectX::PackedVector::XMConvertFloatToHalf;
         for (size_t i=0; i<raw.size(); ++i) {
-            const float dx = raw[i].flowx/32.f, dy = raw[i].flowy/32.f;
+            float dx = raw[i].flowx/32.f, dy = raw[i].flowy/32.f;
+            if (lockExact) {
+                const float ix = std::round(dx), iy = std::round(dy);
+                if (std::abs(dx-ix)<=0.25f && std::abs(dy-iy)<=0.25f &&
+                    matches(current,previous,int(i%w),int(i/w),int(ix),int(iy))) {
+                    dx = ix;
+                    dy = iy;
+                }
+            }
             const float px = float(i%w)+dx, py = float(i/w)+dy;
             const bool valid = px>=0 && px<float(w) && py>=0 && py<float(h);
             half[2*i]   = XMConvertFloatToHalf(valid ? dx : 0.f);
@@ -174,7 +196,9 @@ OpticalFlow::OpticalFlow(Gpu& gpu, unsigned w, unsigned h) : state_(std::make_un
     state_->init();
 }
 OpticalFlow::~OpticalFlow() = default;
-void OpticalFlow::estimate(const Image& current, const Image& previous) { state_->estimate(current,previous); }
+void OpticalFlow::estimate(const Image& current, const Image& previous, bool lockExact) {
+    state_->estimate(current,previous,lockExact);
+}
 ID3D12Resource* OpticalFlow::vectors() const { return state_->field.Get(); }
 
 } // namespace lens::test
