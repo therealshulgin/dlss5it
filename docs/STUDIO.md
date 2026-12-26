@@ -40,6 +40,8 @@ Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. 
 
 ## Régler le direct
 
+Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures de temps de traitement, de délai et de charge de la RTX 4090.
+
 **Passes.** Choisir **1×, 3×, 5×, 10× ou 20×** ou régler le curseur jusqu’à **100**. En fonctionnement normal, chaque nouvelle capture démarre sa propre série. À 10 passes, la capture passe dix fois dans le modèle. La sortie de chaque évaluation alimente la suivante. Seul le résultat complet est présenté. La valeur demandée est conservée lorsque la cadence baisse. Un changement de configuration interrompt le calcul périmé.
 
 **Échelle.** Le cadre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes. **Comparer dans la lentille** montre à gauche l’original à sa taille d’affichage, à droite le résultat de cette même prise.

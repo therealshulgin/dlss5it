@@ -292,6 +292,7 @@ def summarize(trials, duration):
         gpu=timing(f.gpu_ms for f in frames), nr=timing(f.nr_ms for f in inference),
         step=timing(f.nr_ms / f.passes for f in inference), flow=temporal,
         wall=timing(f.frame_ms for f in frames), process=timing(f.age_ms-f.acquire_ms for f in frames),
+        incoming=timing(f.source_ms-(f.age_ms-f.acquire_ms) for f in frames if f.source_ms >= 0),
         acquire=timing(f.acquire_ms for f in frames), age=timing(f.age_ms for f in frames),
         negative=sum(f.age_ms < 0 for f in frames), latency=timing(source), missing=n-len(source),
         ram=max(r.ram_mib for r in loads), vram=max(r.vram_mib for r in loads),
@@ -341,8 +342,8 @@ def report(series, duration, repeats):
             table("Profil|Essai|GPU total|NR total|NR par passe|Analyse|Durée trame",
                   "name trial gpu nr step flow wall", rows),
             "**Délais** en ms, médiane / p95. Les deux dernières colonnes donnent des nombres d’images.",
-            table("Profil|Essai|Source → lentille|WGC → acquisition|Acquisition → Present|Âge WGC|Âge < 0|Source absente",
-                  "name trial latency acquire process age negative missing", rows),
+            table("Profil|Essai|Source → lentille|Source → acquisition|WGC → acquisition|Acquisition → Present|Âge WGC|Âge < 0|Source absente",
+                  "name trial latency incoming acquire process age negative missing", rows),
             "**Ressources** du processus et charge globale du GPU.",
             table("Profil|Essai|CPU %|GPU %|Max GPU %|RAM Mio|VRAM Mio|NVML / relevés|Intervalle max ms|Durée moy. s",
                   "name trial cpu nvml peak ram vram observations gap interval",
@@ -371,7 +372,8 @@ def report(series, duration, repeats):
         "nombre de passes demandé. La durée de trame va du début de la tentative de capture au retour de Present. "
         "La capture seule conserve la composition et la présentation.\n"
         "- **Délais.** Le délai source → lentille relie les appels à Present du lecteur et de la lentille pour le même code. "
-        "Il exclut le balayage de l’écran. Les temps WGC sont les différences signées entre l’horloge QPC "
+        "Il exclut le balayage de l’écran. Le délai source → acquisition s’obtient pour chaque image en retranchant "
+        "l’intervalle entre l’acquisition et la présentation par la lentille. Les temps WGC sont les différences signées entre l’horloge QPC "
         "et le repère fourni par Windows, à l’acquisition puis juste avant Present. "
         "Une valeur négative indique un repère WGC dans le futur. Les codes sans horodatage associé sont exclus du délai source.\n"
         "- **Ressources.** Les pics de mémoire sont les maxima observés pour le jeu de travail en RAM et la mémoire locale DXGI. "

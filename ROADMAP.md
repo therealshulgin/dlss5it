@@ -16,7 +16,7 @@
 | [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | 1 à 100 passes, mesures sur mire |
 | [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Suivi et transition vers le labo disponibles |
 
-Le protocole long compare le suivi en 720p et 1080p avec le plein écran à quatre échelles. Les tests de compatibilité et d’endurance utilisent les mêmes exécutables avec des sources contrôlées.
+Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 720p et 1080p avec le plein écran à quatre échelles. Les tests de compatibilité et d’endurance utilisent les mêmes exécutables avec des sources contrôlées.
 
 **Règle de validation** — Cocher une tâche après exécution du test associé. À la fin d’un jalon, consigner dans ce fichier la date, la révision Git, la configuration, le résultat et l’identifiant du dossier de mesures local. Garder hors de Git les captures et bibliothèques. Un essai partiel ou interrompu reste signalé comme tel.
 
@@ -151,3 +151,4 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 | 2026-12-26 | J4 | `06fcb80` | [Géométrie et exclusion](docs/VALIDATION.md) sur RTX 4090, pilote 621.01. `dpi-verification.log`, `capture-long-130725.log`, `capture-lifecycle-130358.log`, `smoke-44084.log`, `window-test-47648.log`. Échelle initiale de 250 % restaurée. |
 | 2026-12-26 | J5 et J6 partiels | Série de développement de `06fcb80` | `sources-20261226-125425-110-48616`, 126 combinaisons dont Snes9x et vidéo D3D11. `sources-20261226-125707-044-52508`, cadre libre et boucle. `studio-suite-130709.log`, références J2 et reprise. `soak-12988-439093796`, répétition de 48 s actives après correction des ressources. |
 | 2026-12-26 | J5 mesures B | `06fcb80` et reprise instrumentée | 36 fenêtres de 60 s vérifiées en 720p puis 1080p. `bench-65712-439291656`, `bench-69396-440556546`, `bench-45784-441643375`. Interruption au 12ᵉ essai 1080p, reprise au début de la chauffe du 12ᵉ. Aucun relevé partiel retenu. |
+| 2026-12-26 | J5 mesures C | `3683569` | `bench-16600-442138453`. Moniteur 4K à quatre échelles internes, 12 essais de 60 s. Une passe native à 59,98 codes vidéo distincts/s, 10,48 ms GPU en médiane et 64,50 ms entre les appels de présentation. |
