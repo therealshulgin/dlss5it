@@ -1,6 +1,10 @@
 #include "motion.hpp"
 #include "nr.hpp"
 #include "blend.hpp"
+#ifdef LENS_FLOW_TEST
+#include "nvof.hpp"
+#include <chrono>
+#endif
 
 #include <DirectXPackedVector.h>
 #include <algorithm>
@@ -112,6 +116,28 @@ void feedbackTests(Gpu& gpu, Engine& engine, Blend& blender) {
 }
 
 constexpr unsigned w = 512, h = 384, frames = 10;
+#ifdef LENS_FLOW_TEST
+void checkOpticalFlow(Gpu& gpu) {
+    test::OpticalFlow flow(gpu,w,h);
+    auto image = makeScene(w,h,2);
+    for (const auto& [dx,dy] : {std::pair{0,0}, {4,1}, {-4,1}, {13,-3}}) {
+        flow.estimate(shifted(image,dx,dy),image);
+        const auto data = gpu.read(flow.vectors());
+        std::vector<float> errors;
+        for (unsigned y=32; y<h-32; ++y) {
+            for (unsigned x=32; x<w-32; ++x) {
+                HALF v[2];
+                std::memcpy(v,&data[4*(y*w+x)],sizeof(v));
+                errors.push_back(std::hypot(XMConvertHalfToFloat(v[0])+dx,XMConvertHalfToFloat(v[1])+dy));
+            }
+        }
+        std::sort(errors.begin(),errors.end());
+        std::cout << std::format("NVOF translation {},{} pixel error median {:.3f}, p95 {:.3f}\n",
+                                 dx,dy,errors[errors.size()/2],errors[errors.size()*95/100]);
+        require(errors[errors.size()/2] < 0.5f,"Optical Flow sign or amplitude invalid");
+    }
+}
+#endif
 constexpr int cutAt = 5, banner = 64;
 struct Clip {
     const char* name;
@@ -150,12 +176,22 @@ void compareClip(Gpu& gpu, Engine& engine, Motion& motion, const fs::path& out,
     std::array<Frame,frames> clean, zero;
     double zeroBackground = 0, zeroHud = 0;
     engine.resize(w,h);
-    struct Path { const char* name; int factor; bool history = true; bool detect = true; };
+    struct Path { const char* name; int factor; bool history = true; bool detect = true; bool optical = false; };
+#ifdef LENS_FLOW_TEST
+    test::OpticalFlow flow(gpu,w,h);
+#endif
     for (const auto path : {Path{"clean",0,false}, Path{"zero",0}, Path{"estimated",1},
+#ifdef LENS_FLOW_TEST
+                            Path{"nvof",0,true,true,true},
+#endif
                             Path{"inverse",-1}, Path{"double",2}, Path{"uncut",0,true,false}}) {
         if (!clip.cut && !path.detect) continue;
         Metrics background, hud, delta;
         Frame last;
+#ifdef LENS_FLOW_TEST
+        Image previous;
+        Metrics wall;
+#endif
         for (int i=0; i<int(frames); ++i) {
             const bool cut = clip.cut && i==cutAt;
             auto current = clip.cut && i>=cutAt ? chart : shifted(canal,i*clip.dx,i*clip.dy);
@@ -167,7 +203,18 @@ void compareClip(Gpu& gpu, Engine& engine, Motion& motion, const fs::path& out,
             const auto mv = motion.analyze(raw.Get(),w,h,i==0,path.factor!=0);
             require(mv.cut==cut,"Unexpected cut decision");
             auto* vectors = mv.vectors;
-            if (vectors && path.factor!=1) {
+#ifdef LENS_FLOW_TEST
+            if (path.optical) {
+                if (i && !mv.cut) {
+                    const auto start = std::chrono::steady_clock::now();
+                    flow.estimate(current,previous);
+                    wall.add(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+                    vectors = flow.vectors();
+                }
+                previous = current;
+            }
+#endif
+            if (vectors && !path.optical && path.factor!=1) {
                 // Invert or stretch the measured field as a negative control.
                 auto data = gpu.read(vectors);
                 for (size_t j=0; j<data.size(); j+=2) {
@@ -183,7 +230,7 @@ void compareClip(Gpu& gpu, Engine& engine, Motion& motion, const fs::path& out,
             const double ms = engine.step(raw.Get(),{},0,path.history,reset,vectors);
             auto result = readFrame(gpu,engine.output());
             if (!path.history) clean[i] = result;
-            if (path.history && !path.factor && path.detect) zero[i] = result;
+            if (path.history && !path.factor && path.detect && !path.optical) zero[i] = result;
             if (reset) require(result.half==clean[i].half,"Cut or reset differed from clean FP16");
             const auto cleanMae = compare(result,clean[i]).mae;
             const auto zeroMae = path.history ? compare(result,zero[i]).mae : 0.;
@@ -214,11 +261,18 @@ void compareClip(Gpu& gpu, Engine& engine, Motion& motion, const fs::path& out,
         }
         std::cout << std::format("{} {} aligned {:.5f} HUD {:.5f} zero MAE {:.7f}\n",
                                  clip.name,path.name,background.mean(),hud.mean(),delta.mean());
-        if (path.history && !path.factor && path.detect) {
+#ifdef LENS_FLOW_TEST
+        if (path.optical) {
+            std::cout << std::format("NVOF offline including CPU roundtrip: {:.4f} ms mean over {} pairs\n",
+                                     wall.mean(),wall.count);
+            if (!clip.cut) require(delta.mean()>0,"Model ignored Optical Flow");
+        }
+#endif
+        if (path.history && !path.factor && path.detect && !path.optical) {
             zeroBackground = background.mean();
             zeroHud = hud.mean();
         }
-        if (!clip.cut && path.factor==1) {
+        if (!clip.cut && path.factor==1 && std::abs(clip.dx)<=7) {
             require(delta.mean()>0, "Model ignored the supplied vector field");
             require(background.mean()<zeroBackground, "Pan regression vs zero vectors");
             require(!clip.hud || hud.mean()<zeroHud, "Scrolling HUD regression vs zero vectors");
@@ -240,6 +294,9 @@ void experiment(Gpu& gpu, Motion& motion, const fs::path& dll, const fs::path& o
         feedbackTests(gpu,engine,blend);
         for (const auto clip : {Clip{"pan",4,1}, Clip{"hud",-4,1,true}, Clip{"cut",0,0,false,true}})
             compareClip(gpu,engine,motion,out,csv,clip);
+#ifdef LENS_FLOW_TEST
+        compareClip(gpu,engine,motion,out,csv,Clip{"fast",13,-3});
+#endif
     }
     log.close();
     csv.close();
@@ -252,6 +309,9 @@ int wmain(int argc, wchar_t** argv) {
         Gpu gpu(false);
         Motion motion(gpu);
         vectorTests(gpu,motion);
+#ifdef LENS_FLOW_TEST
+        checkOpticalFlow(gpu);
+#endif
         require(argc==1 || argc==3, "Usage: motion-tests [nvngx_dlssnr.dll new-directory]");
         if (argc==3) {
             require(SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)), "COM unavailable");

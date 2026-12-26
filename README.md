@@ -27,6 +27,7 @@ Pour faire varier la force, régler les paramètres du modèle dans le panneau. 
 | Installer, régler et dépanner l’application | [Guide d’utilisation](docs/STUDIO.md) |
 | Examiner les dérives de la première à la 200ᵉ passe | [Dérives visuelles](docs/DERIVES.md) |
 | Comparer les vecteurs nuls et le mouvement estimé | [Mesures de stabilité temporelle](docs/MOUVEMENT.md) |
+| Examiner l’expérience NVIDIA Optical Flow après la V1 | [Comparaison hors écran](docs/OPTICAL-FLOW.md) |
 | Voir les contrôles d’alignement, les erreurs provoquées et les limites | [Rapport de validation](docs/VALIDATION.md) |
 | Vérifier les sources et les nombres de passes essayés dans chaque mode | [Matrice de compatibilité](docs/COMPATIBILITE.md) |
 | Choisir un réglage pour jouer, traiter des photos ou regarder des vidéos | [Recommandations et performances RTX 4090](docs/PERFORMANCES.md) |

@@ -124,7 +124,7 @@ Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 72
 
 ## Après la première version
 
-Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
+**V1 livrée à la révision `eb3433e`.** Le premier [banc NVIDIA Optical Flow](docs/OPTICAL-FLOW.md) utilise les défauts de défilement et de texte de J5 comme cas de comparaison. Il reste séparé de l’application. La baisse de variation atteint 56,7 % sur le mouvement rapide et 18 % sur le texte. Le panoramique lent se dégrade de 14,7 %. Stabiliser ce cas avant toute intégration en direct, puis vérifier le coût sans relecture CPU.
 
 | Piste | Condition pour l’ouvrir |
 |---|---|
@@ -159,3 +159,4 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 | 2026-12-26 | J6 compatibilité | `0e79b0b` et sources de test | `sources-20261226-143346-140-29076`, [168 combinaisons vérifiées](docs/COMPATIBILITE.md). Huit sources, trois modes, sept réglages de 1 à 100 passes. Snes9x x64 et programme de test sans sauvegarde. |
 | 2026-12-26 | J6 endurance | `0e79b0b` | `soak-15972-444500015`, 1 802,625 s actives, deux interruptions récupérées, 24 restaurations. De 1 264 à 1 264 handles au repos. |
 | 2026-12-26 | J6 et livraison | `b2b735c` et banc complémentaire | RTX 4090, pilote 621.01. `extra-sources-20261226-150641-562-47324`, 14 essais en cadre libre. 9/9 en Debug et Release, `v1-suite.log`. Démarrages de la V1 sans sondes, processus 19780 et 46920. [Compte rendu](docs/VALIDATION.md). |
+| 2026-12-26 | Après V1 · Optical Flow | Banc CUDA hors écran | `flow-20261226-151753-1` et `flow-20261226-151802-2`. 250 lignes par série, 45 PNG identiques entre les séries. 10 tests sur 10 avec CUDA. Les 33 PNG de J5 sont reproduits dans `motion-20261226-151912`. |
