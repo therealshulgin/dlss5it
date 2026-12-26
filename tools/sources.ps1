@@ -1,13 +1,14 @@
 #requires -Version 7.4
 param(
-    [ValidateSet('photo','text','win32','video','emulator','chart')]
-    [string[]] $Source = @('photo','text','win32','video','emulator'),
+    [ValidateSet('photo','text','win32','video','emulator','chart','animated','d3d')]
+    [string[]] $Source = @('photo','text','win32','video','emulator','chart','animated','d3d'),
     [string] $App,
     [string] $Argument = '--source-test',
     [string] $Emulator = $env:DLSS5IT_SNES9X,
     [ValidateSet(1280,1920)] [int] $VideoWidth = 1280,
     [ValidateRange(1,10800)] [int] $Timeout = $(switch -Wildcard ($Argument) { '--benchmark*' {1800} '--soak*' {2200} default {180} }),
     [switch] $Prepare,
+    [switch] $FixtureMouse,
     [switch] $Check
 )
 $ErrorActionPreference = 'Stop'
@@ -112,11 +113,23 @@ public static class LensTestTarget {
         if (SendMessageTimeout(w,0x8000+123,(IntPtr)code,IntPtr.Zero,2,2000,out var result)==IntPtr.Zero) throw new Exception("WM_APP timeout");
         return result.ToInt32()-1;
     }
-    // Sample only points owned by the emulator in its visible client area.
-    // Keep no pixels or screenshots.
+    // Sample only visible points of the exact source PID. No pixels are saved.
     public static int[] Animation(IntPtr w,int id) {
+        return Sample(w,id,false);
+    }
+    public static int[] CentreAnimation(IntPtr w,int id) {
+        var previous=SetThreadDpiAwarenessContext((IntPtr)(-4));
+        if (previous==IntPtr.Zero) throw new Exception("DPI context");
+        try { return Sample(w,id,true); }
+        finally { SetThreadDpiAwarenessContext(previous); }
+    }
+    static int ChannelChange(uint a,uint b,int shift) {
+        return Math.Abs((int)((a>>shift)&255u)-(int)((b>>shift)&255u));
+    }
+    static int[] Sample(IntPtr w,int id,bool centre) {
         var colours=new HashSet<uint>();
         var last=new uint[6];
+        var seen=new bool[6];
         int changes=0, samples=0;
         for(int i=0;i<20;i++) {
             if (Owned(w,id) && GetForegroundWindow()==w && GetClientRect(w,out var r)) {
@@ -124,13 +137,17 @@ public static class LensTestTarget {
                 if (dc!=IntPtr.Zero) {
                     try {
                         for (int j=0;j<last.Length;j++) {
-                            var pt=new Point{x=r.w*(j+3)/12,y=r.h/2+j*13};
+                            var pt=centre ? new Point{x=r.w/2+(j-3)*36,y=r.h/2+(j-3)*21}
+                                          : new Point{x=r.w*(j+3)/12,y=r.h/2+j*13};
                             if (!ClientToScreen(w,ref pt) || WindowFromPoint(pt)!=w) continue;
                             var colour=GetPixel(dc,pt.x,pt.y);
                             if (colour==0xffffffffu) continue;
                             colours.Add(colour);
-                            if (samples>0 && last[j]!=colour) changes++;
+                            if (seen[j] && last[j]!=colour && (!centre ||
+                                ChannelChange(last[j],colour,0)>=24 || ChannelChange(last[j],colour,8)>=24 ||
+                                ChannelChange(last[j],colour,16)>=24)) changes++;
                             last[j]=colour;
+                            seen[j]=true;
                         }
                         samples++;
                     } finally { ReleaseDC(IntPtr.Zero,dc); }
@@ -168,6 +185,7 @@ function Invoke-LensSource([string]$Kind,[string]$Folder) {
     }
     $arguments = @($Kind, ('"{0}"' -f $media), $VideoWidth)
     $variables = @{}
+    if ($FixtureMouse) { $variables.DLSS5IT_FIXTURE_MOUSE='1' }
     if ($isEmulator) {
         if ((Get-FileHash -LiteralPath $player).Hash -ne $playerHash) {throw 'Snes9x inattendu'}
         & (Join-Path $src 'chart.ps1') -Destination (Join-Path $Folder 'grid.sfc')
@@ -209,8 +227,8 @@ HideMenu = TRUE
             Start-Sleep -Milliseconds 100
             if ($target.HasExited) {throw "Arrêt imprévu de $Kind ($($target.ExitCode))"}
             $window = [LensTestTarget]::Find($target.Id,$isEmulator)
-        } until ($window -or [DateTime]::UtcNow -gt $limit)
-        if (!$window) {throw "Fenêtre $Kind absente"}
+        } until ($window -ne [IntPtr]::Zero -or [DateTime]::UtcNow -gt $limit)
+        if ($window -eq [IntPtr]::Zero) {throw "Fenêtre $Kind absente"}
         $null = [LensTestTarget]::SetForegroundWindow($window)
         Start-Sleep -Milliseconds $(if ($isEmulator) {1700} else {300})
         $target.Refresh()
@@ -218,7 +236,7 @@ HideMenu = TRUE
         if (![LensTestTarget]::Owned($window,$target.Id)) {
             # Some Direct3D programs replace the initial HWND during start-up.
             $window = [LensTestTarget]::Find($target.Id,$isEmulator)
-            if (!$window) {throw "Fenêtre fermée $($target.Id) autre=$($target.MainWindowHandle)"}
+            if ($window -eq [IntPtr]::Zero) {throw "Fenêtre fermée $($target.Id) autre=$($target.MainWindowHandle)"}
             $null = [LensTestTarget]::SetForegroundWindow($window)
         }
         $trace = Join-Path $Folder 'source.log'
@@ -240,8 +258,12 @@ HideMenu = TRUE
                 "start=$start pause=$pause held=$held seek=$seek resume=$resume end=$end" | Tee-Object -FilePath $trace -Append
                 if ($start -lt 0 -or $pause -le $start -or $held -ne $pause -or $seek -ne 240 -or $resume -ne 240 -or $end -le $resume) {throw 'Échec commandes vidéo'}
             }
-            if ($isEmulator) {
-                $count,$colours,$changes = [LensTestTarget]::Animation($window,$target.Id)
+            if ($isEmulator -or $Kind -in 'animated','d3d') {
+                if ($isEmulator) {
+                    $count,$colours,$changes = [LensTestTarget]::Animation($window,$target.Id)
+                } else {
+                    $count,$colours,$changes = [LensTestTarget]::CentreAnimation($window,$target.Id)
+                }
                 "samples=$count colors=$colours changes=$changes" | Tee-Object -FilePath $trace -Append
                 if ($colours -lt 3 -or $changes -lt 4) {throw 'Animation non confirmée'}
             }

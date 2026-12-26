@@ -1,6 +1,6 @@
 # DLSS5IT · Rapport de validation locale
 
-[Accueil](../README.md) · [Guide](STUDIO.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
+[Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
 ## Banc du 26 décembre 2026
 

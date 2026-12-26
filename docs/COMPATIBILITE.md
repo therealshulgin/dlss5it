@@ -1,0 +1,87 @@
+# DLSS5IT · Compatibilité des trois modes
+
+[Guide](STUDIO.md) · [Validation](VALIDATION.md) · [Performances](PERFORMANCES.md) · [Sources](SOURCES.md)
+
+**168 essais réussis sur les huit sources de référence.** Le 26 décembre 2026, sur la RTX 4090, chacune a été contrôlée en cadre libre (A), suivi de fenêtre (B) et plein écran (C), avec **1, 3, 5, 10, 20, 50 et 100 passes**. L’émulateur est une application réelle. La cartouche d’essai, la mire animée, la scène 3D et le contenu du clip sont synthétiques. Le résultat ne préjuge pas de la compatibilité avec un jeu commercial.
+
+## Résultat par source
+
+Les dimensions du premier tableau correspondent à la présentation physique. Les numéros entre parenthèses identifient le processus source puis le processus DLSS5IT. Un succès exige le nombre de passes demandé, un temps d’inférence positif, des pixels bruts non uniformes et un changement RGB mesurable dans la sortie. À la fin de chaque série, le banc vérifie aussi le séparateur, la restitution exacte de l’original après désactivation, le passage au laboratoire à la taille de la capture, la reprise et l’arrêt. Les images du bureau ne sont pas enregistrées.
+
+| Source et processus de test | A · Cadre libre | B · Suivi | C · Moniteur |
+|---|---|---|---|
+| Mire fixe (67816 → 8404) | 7/7 · 512 × 512 | 7/7 · 512 × 512 | 7/7 · 3840 × 2160 |
+| Mire GDI animée (40024 → 45028) | 7/7 · 512 × 512 | 7/7 · 512 × 512 | 7/7 · 3840 × 2160 |
+| Curiosity (48948 → 64020) | 7/7 · 512 × 930 | 7/7 · 1024 × 930 | 7/7 · 3840 × 2160 |
+| Interface de Wesnoth (55320 → 9064) | 7/7 · 1024 × 768 | 7/7 · 1024 × 768 | 7/7 · 3840 × 2160 |
+| Éditeur Win32 (62816 → 25336) | 7/7 · 1280 × 720 | 7/7 · 1280 × 720 | 7/7 · 3840 × 2160 |
+| Lecteur Y4M (52056 → 33600) | 7/7 · 1280 × 720 | 7/7 · 1280 × 720 | 7/7 · 3840 × 2160 |
+| Scène D3D11 (60664 → 45636) | 7/7 · 1280 × 720 | 7/7 · 1280 × 720 | 7/7 · 3840 × 2160 |
+| Snes9x (28396 → 39780) | 7/7 · 936 × 696 | 7/7 · 936 × 696 | 7/7 · 3840 × 2160 |
+
+### Réactivité et coût d’une image
+
+Chaque ligne provient de sept commandes isolées, observées une fois par charge et par mode. Les colonnes ×1 à ×100 donnent la somme des temps NR en ms pour l’image contrôlée. La dernière colonne donne la médiane et le maximum des sept délais, en ms, entre le changement de commande et la lecture du résultat par le test. Ce délai inclut la reconfiguration éventuelle et la lecture GPU des témoins.
+
+| Source | Calcul ×1 à ×10 | Calcul ×20 à ×100 | ×1 | ×3 | ×5 | ×10 | ×20 | ×50 | ×100 | Réaction méd. / max |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A · Mire fixe | 512x512 | 256x256 | 2,27 | 6,76 | 11,21 | 23,96 | 45,64 | 106,29 | 207,51 | 62 / 265 |
+| A · Mire GDI animée | 512x512 | 256x256 | 2,61 | 7,10 | 11,23 | 23,68 | 41,80 | 102,36 | 209,10 | 78 / 266 |
+| A · Curiosity | 512x930 | 256x465 | 2,39 | 7,41 | 12,44 | 24,47 | 41,84 | 104,30 | 214,37 | 47 / 250 |
+| A · Interface de Wesnoth | 1024x768 | 512x384 | 2,61 | 8,65 | 13,48 | 26,75 | 42,31 | 109,97 | 214,52 | 78 / 250 |
+| A · Éditeur Win32 | 1280x720 | 640x360 | 2,73 | 8,97 | 14,03 | 27,97 | 42,93 | 107,60 | 227,60 | 78 / 281 |
+| A · Lecteur Y4M | 1280x720 | 640x360 | 2,72 | 8,84 | 14,62 | 28,31 | 43,27 | 110,38 | 218,41 | 79 / 281 |
+| A · Scène D3D11 | 1280x720 | 640x360 | 2,72 | 9,25 | 14,50 | 28,74 | 43,50 | 109,45 | 219,87 | 47 / 266 |
+| A · Snes9x | 936x696 | 468x348 | 2,53 | 8,58 | 13,00 | 25,94 | 42,20 | 106,75 | 212,51 | 47 / 266 |
+| B · Mire fixe | 512x512 | 256x256 | 2,13 | 6,36 | 10,81 | 22,05 | 41,38 | 109,96 | 209,03 | 62 / 281 |
+| B · Mire GDI animée | 512x512 | 256x256 | 2,13 | 6,34 | 10,61 | 21,96 | 42,47 | 105,26 | 210,50 | 32 / 265 |
+| B · Curiosity | 1024x930 | 512x465 | 3,09 | 8,30 | 14,05 | 27,72 | 43,88 | 109,40 | 216,72 | 47 / 281 |
+| B · Interface de Wesnoth | 1024x768 | 512x384 | 2,49 | 7,41 | 12,70 | 25,43 | 42,44 | 104,77 | 207,17 | 47 / 266 |
+| B · Éditeur Win32 | 1280x720 | 640x360 | 2,57 | 7,76 | 13,53 | 26,32 | 43,03 | 107,05 | 213,68 | 47 / 266 |
+| B · Lecteur Y4M | 1280x720 | 640x360 | 3,16 | 8,05 | 14,58 | 27,69 | 47,24 | 116,15 | 223,73 | 94 / 297 |
+| B · Scène D3D11 | 1280x720 | 640x360 | 2,58 | 8,54 | 13,60 | 27,15 | 43,85 | 108,01 | 228,42 | 63 / 281 |
+| B · Snes9x | 936x696 | 468x348 | 2,94 | 7,17 | 12,64 | 25,23 | 42,63 | 105,96 | 210,14 | 47 / 266 |
+| C · Mire fixe | 1280x720 | 480x270 | 3,40 | 7,72 | 13,25 | 27,02 | 41,76 | 103,55 | 207,69 | 47 / 266 |
+| C · Mire GDI animée | 1280x720 | 480x270 | 2,94 | 8,06 | 14,42 | 28,35 | 43,73 | 106,57 | 210,42 | 62 / 265 |
+| C · Curiosity | 1280x720 | 480x270 | 3,20 | 7,72 | 14,16 | 27,97 | 41,44 | 104,05 | 207,95 | 47 / 266 |
+| C · Interface de Wesnoth | 1280x720 | 480x270 | 2,59 | 8,02 | 14,21 | 27,88 | 41,80 | 105,94 | 208,13 | 47 / 266 |
+| C · Éditeur Win32 | 1280x720 | 480x270 | 3,10 | 8,60 | 13,94 | 27,34 | 43,56 | 108,64 | 207,18 | 47 / 266 |
+| C · Lecteur Y4M | 1280x720 | 480x270 | 2,94 | 7,72 | 13,47 | 26,97 | 42,31 | 104,73 | 215,40 | 62 / 281 |
+| C · Scène D3D11 | 1280x720 | 480x270 | 3,54 | 7,74 | 13,74 | 27,62 | 42,27 | 105,39 | 210,30 | 47 / 266 |
+| C · Snes9x | 1280x720 | 480x270 | 2,93 | 8,73 | 14,44 | 28,53 | 42,48 | 106,43 | 211,76 | 63 / 266 |
+
+## Ce qui a été vérifié
+
+| Contenu ou application | Résultat et portée |
+|---|---|
+| Mire fixe | Les réglages sont recalculés sans déplacer la source. Une exception de capture simulée a fait disparaître la lentille, puis le moteur a reconstruit sa session sur la même cible en 344, 360 et 359 ms en A, B et C. |
+| Mire animée en GDI | Sur les 40 960 pixels centraux, jusqu’à 39 744 différents entre deux observations en A et en B, 39 120 en C. Le test relève une variation effective dans la capture brute. |
+| Photographie | Le cadre A couvre exactement la moitié gauche de la photo de Curiosity, soit 512 × 930. La zone échantillonnée est identique en RGB au fichier source dans les trois modes. La [validation de déplacement](VALIDATION.md) déplace successivement la photo et la lentille, puis une seconde application sous le même cadre. |
+| Texte | Image de Wesnoth à sa taille native. RGB exact sur le témoin de la capture brute. Les caractères et les jauges se déforment à forte réinjection. Les exemples sont détaillés dans [Dérives](DERIVES.md). |
+| Application classique | Vrai contrôle Windows EDIT. La molette fait passer la première ligne visible de 0 à 3, de 20 à 23 puis de 40 à 43. Touche Page suivante adressée au contrôle. En B, trois maximisations jusqu’à 3840 × 1984 suivies de restauration, réduction et reprise. |
+| Lecteur D3D11 et fichier local | Pause aux indices 272, 377 et 377. Accès à l’indice 240 en pause et recalcul à trois passes. Reprise confirmée aux indices 260, 260 et 259. |
+| Application 3D | Scène orbitale calculée par Direct3D 11 indépendamment de la vidéo. Jusqu’à 39 921, 39 909 et 39 836 pixels ont changé dans la zone contrôlée. Un [second programme sans bordure](VALIDATION.md) vérifie redimensionnement, déplacement et fermeture brutale. |
+| Snes9x x64 1.63 | Exécutable local copié en environnement isolé. Programme original Diamond Grid sans mémoire de sauvegarde. Fenêtre de 936 × 696. Vérification du routage et envoi de messages de clic à la cible dans les trois modes. Les jeux et sauvegardes personnels restent intacts. |
+
+Les contrôles de couleur portent sur un rectangle de 256 × 160 pixels dans l’intersection avec la fenêtre, à l’intérieur des bords standard. Pour les sources fixes de référence, chaque pixel est comparé au PNG ou au motif généré. Pour les sources dynamiques, les deux extraits correspondent à la même présentation. Le séparateur est placé au milieu de l’extrait, y compris si la cible est décentrée dans le moniteur. Sa moitié gauche reste identique à l’original. Le reste de la surface est vérifié par la géométrie de sortie, le cycle de présentation et les [contrôles d’alignement](VALIDATION.md).
+
+Le passage à 20, 50 et 100 dans cette matrice applique une échelle réduite **explicitement sélectionnée par le scénario**. La valeur de l’échelle ne suit jamais automatiquement le nombre de passes en utilisation normale. Les temps de réaction du tableau incluent le coût de ce changement. Le [rapport de performances](PERFORMANCES.md) mesure séparément la résolution native du moniteur, le débit distinct, les charges et les délais.
+
+## Limites d’usage
+
+- **Jeux.** Utiliser le mode fenêtré ou plein écran sans bordure. Les menus, le HUD et les textes peuvent être altérés. Certains moteurs recréent la fenêtre en changeant de mode. La sélectionner à nouveau si l’ancienne disparaît. DLSS5IT n’injecte aucun code dans le processus du jeu.
+- **Contenus protégés.** Un écran noir ou une surface absente peut provenir d’une interdiction de capture. Aucun contournement. L’essai vidéo concerne un fichier local non protégé.
+- **Bureau.** En A et C, les fenêtres visibles font partie de la scène. Les overlays tiers, le plein écran exclusif, les bureaux sécurisés, le HDR, les configurations multi-écrans ou multi-GPU et les écrans distants sont hors de la validation de ce poste.
+- **Qualité.** Une sortie RGB modifiée prouve le traitement de l’image dans ce scénario. La netteté, la fidélité et l’agrément des déformations dépendent du contenu. Éviter la réinjection sur du texte dont la lecture exacte est nécessaire.
+
+## Reproduction
+
+Le dossier local de référence est `runs/sources-20261226-143346-140-29076`. Ses huit sous-dossiers contiennent chacun le journal d’ouverture de la source et le résultat de l’interface. Le code de test figure dans [source_test.hpp](../tests/source_test.hpp).
+
+```powershell
+$app = (Resolve-Path .\build\Release-ON\Release\DLSS5IT.exe).Path
+.\tools\sources.ps1 -App $app -Source chart,animated,photo,text,win32,video,d3d,emulator -VideoWidth 1280 -Argument '--source-test'
+python -B tools/report-matrix.py runs/sources-20261226-143346-140-29076 -o runs/table-v1.md
+```
+
+La commande Python régénère les tableaux de cette exécution depuis les journaux archivés. Pour un nouvel essai, remplacer le nom du dossier par celui affiché par le pilote. Voir aussi la [préparation des sources et les contrôles du premier plan](SOURCES.md).

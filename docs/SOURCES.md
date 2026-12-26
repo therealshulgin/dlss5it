@@ -6,40 +6,60 @@ Le [pilote PowerShell](../tools/sources.ps1) ouvre une application indépendante
 
 ## Reproduire les essais
 
-Depuis la racine du dépôt avec PowerShell 7.4 ou plus récent, utiliser les Build Tools C++ de Visual Studio 2022 et FFmpeg dans le PATH. Les deux PNG de référence sont décrits dans le [corpus J2](CORPUS.md). Pour le premier lancement avec émulateur, renseigner `$env:DLSS5IT_SNES9X` avec le chemin du fichier Snes9x x64 1.63 local. Le paramètre `-Emulator` accepte aussi ce chemin. Quand la copie locale est déjà présente, le chemin d’origine est inutile.
+Depuis la racine du dépôt avec PowerShell 7.4 ou plus récent, utiliser les Build Tools C++ de Visual Studio 2022. Sans sélection explicite, le pilote parcourt les huit sources. Seule la création initiale du clip vidéo demande FFmpeg dans le PATH. Les deux PNG de référence sont décrits dans le [corpus J2](CORPUS.md). Pour le premier lancement avec émulateur, renseigner `$env:DLSS5IT_SNES9X` avec le chemin du fichier Snes9x x64 1.63 local. Le paramètre `-Emulator` accepte aussi ce chemin. Quand la copie locale est déjà présente, le chemin d’origine est inutile.
 
 ```powershell
-# Compiler, produire le clip une seule fois et préparer la copie locale de Snes9x.
+# Compiler et contrôler les deux animations autonomes sans fichier multimédia.
+.\tools\sources.ps1 -Prepare -Source animated,d3d -Check
+
+# Préparer toutes les sources, y compris le clip et la copie locale de Snes9x.
 .\tools\sources.ps1 -Prepare
 
 # Ouvrir puis contrôler les sources sans faire intervenir DLSS5IT.
-.\tools\sources.ps1 -Source video,photo,text,win32,chart,emulator -Check
+.\tools\sources.ps1 -Source chart,animated,photo,text,win32,video,d3d,emulator -Check
 .\tools\sources.ps1 -Source video -VideoWidth 1920 -Check
 
 # Exclure l’émulateur sur une autre machine qui en serait dépourvue.
-.\tools\sources.ps1 -Prepare -Source chart,photo,text,win32,video -Check
+.\tools\sources.ps1 -Prepare -Source chart,animated,photo,text,win32,video,d3d -Check
 ```
 
 Pour piloter la lentille, employer un build de DLSS5IT avec les tests activés. Exécuter un seul pilote à la fois. Les essais graphiques ont besoin du premier plan, des raccourcis libres et de l’accès au journal commun `local/ui-test.log`. Le pilote copie ce dernier dans le dossier du scénario. Il exige un code de retour nul et un nouveau journal dont la dernière ligne se termine par `OK`.
 
+Si la barre des tâches garde le premier plan sur un bureau de test laissé libre, l’option explicite `-FixtureMouse` autorise un clic Windows au centre de la fenêtre créée par `source-fixture.exe`. Le programme vérifie que la barre des tâches est active et que le centre visible appartient bien à sa fenêtre. Il remet le pointeur à sa position initiale si personne ne l’a déplacé entre-temps. Ce contrôle est désactivé par défaut et ne s’applique ni à l’émulateur ni à une fenêtre tierce. Le journal `pointer.log` indique si le clic a été émis.
+
 ```powershell
 $app = (Resolve-Path .\build\Release-ON\Release\DLSS5IT.exe).Path
-.\tools\sources.ps1 -App $app -Source chart,photo,text,win32,video,emulator -Argument '--source-test'
+.\tools\sources.ps1 -App $app -Source chart,animated,photo,text,win32,video,d3d,emulator -Argument '--source-test'
 .\tools\sources.ps1 -App $app -Source video -VideoWidth 1280 -Argument '--benchmark-quick'
 ```
 
 Les paramètres `-VideoWidth 1280` et `-VideoWidth 1920` règlent la zone cliente initiale du lecteur et de la fenêtre de texte. On peut allonger le délai maximal avec `-Timeout` en secondes. Les valeurs par défaut sont de 180 secondes pour les tests courts, 1 800 pour les mesures et 2 200 pour l’endurance.
+
+Après une interruption de premier plan du protocole long, compter uniquement les essais entièrement validés avant l’interruption dans le journal. Par exemple, après onze essais terminés, la reprise utilise `-Argument '--benchmark=11'` et la même largeur. En plein écran, utiliser `--benchmark-full=11`. Le nombre après le signe égal est le nombre total d’essais déjà acquis dans la série. La reprise crée un dossier neuf et recommence la chauffe. Dans [report-bench.py](../tools/report-bench.py), fournir le premier dossier parmi les dossiers habituels et ajouter `--resume dossier-initial dossier-suite`. En cas de reprises multiples, répéter cette option avec le même dossier initial et les suites dans l’ordre chronologique. Les journaux, les configurations et la continuité des indices d’essais sont contrôlés avant agrégation.
 
 ## Ce qui produit l’image
 
 | Option | Application et contenu | Limite de l’essai |
 |---|---|---|
 | `chart` | [Visionneuse Win32](../tests/sources/source.cpp), mire interne de 512 × 512 pixels | Couleurs et coordonnées déterministes, image immobile |
+| `animated` | Mire Win32 GDI de 512 × 512 pixels, chevrons colorés en translation | Animation procédurale avec références fixes, sans fichier ni décodage vidéo |
 | `photo` | Même visionneuse, photo de Curiosity décodée par WIC en 1 024 × 930 | Photographie réelle affichée à sa taille native au démarrage |
 | `text` | Même visionneuse, capture de Wesnoth en 1 024 × 768 | Image d’interface d’un jeu ancien. Le jeu reste fermé. |
 | `win32` | Application Win32 de test, véritable contrôle Windows `EDIT` multiligne en lecture seule et barre de défilement | 200 lignes générées, caractères accentués et glyphes proches |
 | `video` | Lecteur D3D11 indépendant, vidéo locale non protégée, lecture, pause et accès direct à une image | Vidéo de mires animées, sans audio. Le lecteur est spécifique à ce format. |
+| `d3d` | Scène 3D originale Direct3D 11 en 1 280 × 720, planète en rotation avec anneaux et satellites | Rendu matériel en temps réel, scène synthétique indépendante du lecteur |
 | `emulator` | Snes9x x64 1.63 exécutant [Diamond Grid](../tests/sources/chart.ps1) | Émulateur réel, programme de test original. Aucun jeu commercial testé par ce script. |
+
+### Mire animée et scène 3D
+
+Chaque source procédurale utilise la fenêtre principale `DLSS5IT.Source` du processus lancé par le pilote. Un minuteur de fenêtre demande un rendu toutes les 16 ms. La position des objets dépend du temps écoulé, même si Windows regroupe des messages. Les deux sources sont autonomes. Elles n’ouvrent aucun média et n’utilisent ni le compteur ni l’horloge du lecteur vidéo. Leurs dimensions initiales sont indépendantes de `-VideoWidth`.
+
+- **Mire GDI.** Une image BGRA est recalculée en mémoire puis affichée par `StretchDIBits`. Les quatre bandes centrales de chevrons se déplacent alternativement à gauche et à droite à 144 px/s. Les aplats, la rampe de gris et les paires de lignes de 1, 2, 4 et 8 px restent fixes. Ils facilitent la distinction entre déformation des contours en mouvement et perte de détail sur les zones immobiles.
+- **Scène Direct3D 11.** Un périphérique matériel de niveau 11_0 présente deux tampons RGBA8 en mode fenêtre. Le [shader HLSL](../tests/sources/orbit.hpp) calcule les intersections des rayons avec trois sphères et deux anneaux inclinés. Des bandes turquoise, ocre et blanches tournent avec la planète au centre de l’image. Les satellites passent devant et derrière les anneaux. La planète projette son ombre sur les anneaux et les satellites.
+
+Pour ces deux sources, `-Check` examine six points dans les **256 × 160 pixels physiques centraux**, dont le centre exact. Le pilote effectue vingt relevés espacés d’environ 51 ms. Il vérifie le PID, le premier plan et la fenêtre sous chaque point avant lecture. Il exige au moins trois couleurs et quatre changements d’au moins 24 niveaux sur un canal RGB. Seuls les comptes sont inscrits dans `source.log`.
+
+Le [test des trois modes](../tests/source_test.hpp) vérifie séparément le traitement dans la région centrale de 256 × 160 px commune à la source et à la lentille. Il compare le témoin et le résultat d’une même capture. Les contrôles autonomes de mouvement ne valident pas à eux seuls cette étape.
 
 ### Vidéo et horloge
 
@@ -61,7 +81,7 @@ Le [générateur](../tests/sources/chart.ps1) crée une [cartouche LoROM](https:
 
 ## Contrôle des sources le 26 décembre 2026
 
-Sur la machine Windows 11 à 250 %, le contrôle autonome des six sources a réussi dans `runs/sources-20261226-122542-323-61684`. Le second contrôle vidéo 1080p se trouve dans `runs/sources-20261226-122552-332-61684`. Ces contrôles établissent le fonctionnement des applications sources avant les essais de traitement.
+Sur la machine Windows 11 à 250 %, le contrôle autonome des six sources initiales a réussi dans `runs/sources-20261226-122542-323-61684`. Le second contrôle vidéo 1080p se trouve dans `runs/sources-20261226-122552-332-61684`. Ces relevés précèdent l’ajout de `animated` et `d3d`. Les résultats de ces deux sources doivent être consignés séparément.
 
 | Vérification | Résultat |
 |---|---|
