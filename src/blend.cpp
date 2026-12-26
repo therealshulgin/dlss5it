@@ -12,9 +12,10 @@ using Microsoft::WRL::ComPtr;
 struct Arguments {
     UINT width, height;
     float weight;
-    UINT originalColumns, opaque, halfTarget;
+    UINT originalColumns, opaque, halfTarget, badge;
 };
-static_assert(sizeof(Arguments) == 6 * sizeof(UINT));
+constexpr UINT argumentCount = sizeof(Arguments) / sizeof(UINT);
+static_assert(sizeof(Arguments) == 7 * sizeof(UINT));
 
 constexpr char shader[] = R"HLSL(
 Texture2D<float4> sourceA : register(t0);
@@ -26,6 +27,7 @@ cbuffer Arguments : register(b0) {
     uint originalColumns;
     uint opaque;
     uint halfTarget;
+    uint badge;
 };
 
 float4 decodeSRGB(float4 v) {
@@ -55,6 +57,37 @@ float4 fetchPixel(Texture2D<float4> tex, uint2 pixel) {
     return encodeSRGB(lerp(lerp(tl, tr, f.x), lerp(bl, br, f.x), f.y));
 }
 
+// Four columns per digit. Each hexadecimal nibble is a row, top to bottom.
+static const uint digitMasks[10] = {
+    0x6999996u, 0x2622227u, 0x691248fu, 0xe11611eu, 0x1359f11u,
+    0xf88e11eu, 0x688e996u, 0xf112444u, 0x6996996u, 0x6997116u
+};
+
+float3 drawBadge(float3 base, uint2 pixel) {
+    uint digits = badge >= 100 ? 3 : badge >= 10 ? 2 : 1;
+    uint2 size = uint2(32 + 10 * digits, 28);
+    uint2 pos = pixel - uint2(12, 12);
+    if (any(pos >= size)) return base;
+
+    // Two screen pixels per font pixel. The multiplication sign occupies
+    // five columns, followed by two empty columns and the decimal digits.
+    uint2 cell = (pos - uint2(10, 7)) / 2u;
+    bool lit = false;
+    if (cell.x < 5 && cell.y >= 1 && cell.y <= 5) {
+        lit = cell.x + 1 == cell.y || cell.x + cell.y == 5;
+    } else if (cell.x >= 7 && cell.x < 7 + digits * 5 && cell.y < 7) {
+        uint place = digits - 1 - (cell.x - 7) / 5;
+        uint divisor = place == 2 ? 100 : place == 1 ? 10 : 1;
+        uint mask = digitMasks[(badge / divisor) % 10];
+        uint col = (cell.x - 7) % 5;
+        lit = ((mask >> (24 - 4 * cell.y)) & (8u >> col)) != 0;
+    }
+    if (lit) return float3(255, 145, 99) / 255.0;
+    float2 edge = float2(min(pos, size - 1 - pos));
+    float coverage = saturate(5.5 - length(max(4.5 - edge, 0.0)));
+    return lerp(base, float3(17, 19, 23) / 255.0, 0.94 * coverage);
+}
+
 [numthreads(8, 8, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID) {
     uint2 pixel = dispatchId.xy;
@@ -71,6 +104,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
     if (opaque != 0) value.a = 1.0;
     if (opaque == 2 && (any(pixel < 2) || any(pixel + 2 >= dimensions)))
         value = float4(1,0.57,0.36,1);
+    [branch] if (badge != 0 && pixel.x < 74 && pixel.y < 40)
+        value.rgb = drawBadge(value.rgb, pixel);
     // FP16 UAV writes may truncate. Match XMConvertFloatToHalf used for PNG
     // inputs by rounding the 23-bit mantissa to 10 bits, ties to even.
     if (halfTarget != 0) {
@@ -131,7 +166,7 @@ struct Blend::Impl {
         parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         parameters[0].DescriptorTable = {2, ranges};
         parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        parameters[1].Constants = {0, 0, 6};
+        parameters[1].Constants = {0, 0, argumentCount};
         D3D12_ROOT_SIGNATURE_DESC signature{};
         signature.NumParameters = 2;
         signature.pParameters = parameters;
@@ -151,7 +186,7 @@ struct Blend::Impl {
     }
 
     void dispatch(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst,
-                  float weight, float split, UINT opaque) {
+                  float weight, float split, UINT opaque, UINT badge) {
         if (dst == a || dst == b) throw std::invalid_argument("Blend requires a separate output");
         if (!std::isfinite(weight) || !std::isfinite(split) || split < 0 || split > 1)
             throw std::invalid_argument("Invalid blend controls");
@@ -162,7 +197,7 @@ struct Blend::Impl {
         const auto width = static_cast<UINT>(size.Width);
         const auto cut = static_cast<UINT>(std::lround(split * static_cast<float>(width)));
         const Arguments args{width, size.Height, weight, cut, opaque,
-                             UINT(size.Format == DXGI_FORMAT_R16G16B16A16_FLOAT)};
+                             UINT(size.Format == DXGI_FORMAT_R16G16B16A16_FLOAT), badge};
 
         auto* device = gpu.device();
         const UINT stride = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -184,7 +219,7 @@ struct Blend::Impl {
         cmd->SetDescriptorHeaps(1, heaps);
         cmd->SetComputeRootSignature(root.Get());
         cmd->SetComputeRootDescriptorTable(0, views->GetGPUDescriptorHandleForHeapStart());
-        cmd->SetComputeRoot32BitConstants(1, 6, &args, 0);
+        cmd->SetComputeRoot32BitConstants(1, argumentCount, &args, 0);
         cmd->SetPipelineState(pipeline.Get());
         cmd->Dispatch((width + 7) / 8, (size.Height + 7) / 8, 1);
         transition(cmd, dst, write, idle);
@@ -200,12 +235,13 @@ Blend::~Blend() = default;
 
 void Blend::mix(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst, float weight) {
     if (weight < 0.f || weight > 1.f) throw std::invalid_argument("Feedback must be in [0,1]");
-    impl_->dispatch(a, b, dst, weight, 0.f, false);
+    impl_->dispatch(a, b, dst, weight, 0.f, 0u, 0u);
 }
 
 void Blend::show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resource* dst,
-                 float gain, float split, bool guide) {
-    impl_->dispatch(original, result, dst, gain, split, guide ? 2u : 1u);
+                 float gain, float split, bool guide, unsigned badge) {
+    if (badge > 100) throw std::invalid_argument("Pass badge must be in [0,100]");
+    impl_->dispatch(original, result, dst, gain, split, guide ? 2u : 1u, badge);
 }
 
 } // namespace lens

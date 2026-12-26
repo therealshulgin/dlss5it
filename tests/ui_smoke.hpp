@@ -4,15 +4,17 @@ struct Smoke {
     static constexpr int side=400;
     HWND board=nullptr;
     Image source=makeScene(side,side,2);
-    Picture live;
+    Picture live, liveTen;
     fs::path png;
     std::ofstream log;
     ULONGLONG start=GetTickCount64(), next=0;
-    int phase=0, cycles=0;
+    int phase=0, lastPhase=-1, cycles=0;
     bool full=false;
     int labFrames=0;
     unsigned hits=0;
-    ULONGLONG motionStart=0;
+    static constexpr std::array motionPasses{1,3,10,20};
+    size_t motionIndex=0;
+    ULONGLONG motionStart=0, measureStart=0, stopStart=0;
     uint64_t baseline=0;
     int sweep=0;
     std::vector<double> timings;
@@ -21,6 +23,11 @@ struct Smoke {
 
     explicit Smoke(Panel& p,bool exercise) : log(p.root/"local/ui-test.log"),full(exercise) {
         log<<std::unitbuf<<"Test "<<GetCurrentProcessId()<<" dpi="<<GetDpiForWindow(p.window)<<'\n';
+        wchar_t title[128]{};
+        expect(GetWindowTextW(p.window,title,int(std::size(title)))>0 &&
+               std::wstring_view(title)==L"DLSS5IT","Unexpected main window title");
+        log<<"Main title DLSS5IT OK\n";
+        expect(p.settings.livePasses==1,"Default live pass count");
         p.settings.hz=60;
         p.request(Task::Run);
     }
@@ -130,9 +137,15 @@ struct Smoke {
 
     void poll(Panel& p) {
         const auto now=GetTickCount64();
+        if (phase!=lastPhase) {
+            log<<"Phase "<<phase<<" at "<<now-start<<" ms\n";
+            lastPhase=phase;
+        }
         if (!p.state.error.empty()) throw std::runtime_error(p.state.error);
         if (!p.warning.empty()) throw std::runtime_error(p.warning);
-        if (now-start>45000) throw std::runtime_error(std::format("Timeout at phase {}",phase));
+        if (now-start>90000) throw std::runtime_error(std::format(
+            "Timeout at phase {}, passes requested {}, presented {}, in progress {}",
+            phase,p.settings.livePasses,p.state.livePasses,p.state.passesDone));
         if (now<next) return;
         auto shortcut=[&](int id){ SendMessageW(p.window,WM_HOTKEY,id,0); };
         const auto& s=p.state;
@@ -160,6 +173,7 @@ struct Smoke {
             break;
         case 2:
             if (s.ms<=0 || !s.image || error(*s.image,source,3)==0) return;
+            expect(s.livePasses==1,"Expected one live pass");
             live=s.image;
             log<<"NR "<<s.ms<<" ms\n";
             ++phase;
@@ -185,20 +199,86 @@ struct Smoke {
             break;
         case 5:
             log<<"10 lock cycles OK\n";
-            shortcut(713);
+            p.settings.livePasses=10;
+            phase=11;
+            break;
+        case 11:
+            if (s.livePasses!=10 || s.passesDone || !s.image) return;
+            expect(error(*s.image,*live,3)>0,"Pass 10 identical to pass 1");
+            liveTen=s.image;
+            log<<"Live 10 passes "<<s.ms<<" ms\n";
+            shortcut(714);
+            expect(p.settings.livePasses==11,"PageUp did not increment live passes");
             ++phase;
             break;
+        case 12:
+            if (s.livePasses!=11 || s.passesDone || !s.image) return;
+            expect(error(*s.image,*liveTen,3)>0,"Pass 11 identical to pass 10");
+            shortcut(715);
+            expect(p.settings.livePasses==10,"PageDown did not decrement live passes");
+            ++phase;
+            break;
+        case 13:
+            if (s.livePasses!=10 || s.passesDone || !s.image) return;
+            expect(error(*s.image,*liveTen,3)==0,"Returning to pass 10 changed RGB");
+            log<<"Live 1 -> 10 -> 11 -> 10 OK\n";
+            shortcut(711);
+            shortcut(714);
+            phase=17;
+            break;
+        case 17:
+            if (s.livePasses!=11 || s.passesDone) return;
+            expect(p.lens.locked() && p.settings.livePasses==11,"Locked shortcut failed");
+            shortcut(715);
+            phase=18;
+            break;
+        case 18:
+            if (s.livePasses!=10 || s.passesDone) return;
+            expect(p.lens.locked() && p.settings.livePasses==10,"Locked decrement failed");
+            log<<"Locked pass keys OK\n";
+            shortcut(711);
+            p.settings.livePasses=maxLivePasses;
+            phase=19;
+            break;
+        case 19:
+            if (s.livePasses!=maxLivePasses || s.passesDone || !s.image) return;
+            expect(error(*s.image,*liveTen,3)>0,"Pass 100 identical to pass 10");
+            log<<"Full 100-pass frame at 400x400, NR "<<s.ms<<" ms\n";
+            p.settings.livePasses=10;
+            shortcut(713);
+            phase=6;
+            break;
         case 6:
-            if (s.live || !s.original || s.step!=1 || s.running) return;
+            if (s.live || !s.original || !s.image || s.step!=1 || s.running) return;
             log<<"Frozen RGB max error "<<error(*s.original,source)
                <<" | NR live vs lab "<<error(*s.image,*live,3)<<'\n';
             expect(error(*s.original,source)==0,"Freeze mismatch");
             expect(error(*s.image,*live,3)==0,"Live NR mismatch");
+            // T2 continues from the single pass just computed by Freeze.
+            p.settings.count=10;
+            p.settings.temporal=false;
+            p.settings.feedback=1.f;
+            p.request(Task::Run);
+            phase=14;
+            break;
+        case 14: {
+            if (s.running || s.step!=10 || !s.image) return;
+            const auto diff=error(*s.image,*liveTen,3);
+            log<<"Pass 10 live vs lab T2 RGB max error "<<diff<<'\n';
+            expect(diff==0,"Live NR mismatch at T2 pass 10");
             p.startLens();
-            ++phase;
+            phase=15;
+            break;
+        }
+        case 15:
+            if (!s.firstFrame || s.livePasses!=10 || s.passesDone) return;
+            p.settings.livePasses=1;
+            phase=7;
             break;
         case 7:
-            if (!s.firstFrame) return;
+            if (!s.firstFrame || s.livePasses!=1 || s.passesDone || !s.image) return;
+            expect(error(*s.image,*live,3)==0,"Returning to pass 1 changed RGB");
+            log<<"Live 10 -> 1 OK\n";
             p.settings.scale=.5f;
             ++phase;
             break;
@@ -226,29 +306,68 @@ struct Smoke {
             }
             break;
         case 9:
+            if (stopStart && s.live) expect(s.frames==baseline,"Frame presented despite emergency stop");
             if (s.live) return;
             expect(!p.lens.active() && !IsWindowVisible(p.lens.handle()),"Stop failed");
+            expect(s.passesDone==0,"Stale pass progress after stop");
+            if (stopStart) log<<"Stop acknowledged in "<<now-stopStart<<" ms\n";
             log<<"Emergency stop OK\nPASS\n";
             p.close=true;
             break;
-        case 10:
+        case 10: {
             sweep=(sweep+7)%1200+1;
             InvalidateRect(board,nullptr,FALSE);
             UpdateWindow(board);
-            if (s.width!=1280 || s.height!=720 || s.ms<=0) return;
-            if (!motionStart) motionStart=now;
-            if (now-motionStart<1000) { baseline=s.frames; return; }
+            const int passes=motionPasses[motionIndex];
+            if (s.width!=1280 || s.height!=720 || s.livePasses!=passes || s.ms<=0 || s.passesDone) return;
+            if (!motionStart) {
+                log<<"Warm-up 1280x720 x "<<passes<<'\n';
+                motionStart=now;
+            }
+            if (now-motionStart<600) return;
+            if (!measureStart) {
+                measureStart=now;
+                baseline=sampled=s.frames;
+                return;
+            }
             if (sampled!=s.frames) {
                 timings.push_back(s.ms);
                 sampled=s.frames;
             }
-            if (now-motionStart<6000) return;
-            std::sort(timings.begin(),timings.end());
-            log<<"Motion 1280x720 | "<<s.frames-baseline<<" presents over "<<now-motionStart-1000
-               <<" ms | NR median "<<timings[timings.size()/2]<<" ms over "<<timings.size()
-               <<" UI samples | VRAM "<<s.vram<<" MiB\n";
+            if (now-measureStart<3000) return;
             expect(s.frames-baseline>5 && timings.size()>5,"Animated source stalled");
+            std::sort(timings.begin(),timings.end());
+            const auto n=timings.size();
+            const double median=(timings[(n-1)/2]+timings[n/2])*.5;
+            log<<"Motion 1280x720 x "<<passes<<" | "<<s.frames-baseline<<" presents over "<<now-measureStart
+               <<" ms | "<<1000.*double(s.frames-baseline)/double(now-measureStart)<<" fps"
+               <<" | NR GPU median "<<median<<" ms over "<<n
+               <<" UI samples | VRAM "<<s.vram<<" MiB\n";
+            if (++motionIndex<motionPasses.size()) {
+                p.settings.livePasses=motionPasses[motionIndex];
+                motionStart=measureStart=0;
+                timings.clear();
+                break;
+            }
+            p.settings.livePasses=100;
+            phase=16;
+            break;
+        }
+        case 16:
+            // A final 20-pass frame may still be in flight. Wait for progress
+            // that can only belong to the requested 100-pass frame.
+            if (s.passesDone<=motionPasses.back()) {
+                sweep=(sweep+7)%1200+1;
+                InvalidateRect(board,nullptr,FALSE);
+                UpdateWindow(board);
+                return;
+            }
+            expect(s.passesDone<100,"Unexpected partial frame progress");
+            log<<"Emergency stop during pass sequence at "<<s.passesDone<<"/100\n";
+            baseline=s.frames;
+            stopStart=now;
             shortcut(710);
+            expect(!p.lens.active() && !IsWindowVisible(p.lens.handle()),"Stop did not hide lens immediately");
             p.studio.send(Task::Reset);
             phase=9;
             break;
@@ -273,6 +392,7 @@ struct Smoke {
             if (s.step!=5) return;
             p.renderer.screenshot(p.root/"local"/std::format("zoom-{}.png",GetCurrentProcessId()));
             p.direct=true;
+            p.settings.livePasses=10;
             ++phase;
             break;
         case 23:

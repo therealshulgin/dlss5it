@@ -99,6 +99,42 @@ void captureCodes(Gpu& gpu, Blend& blend) {
     require(actual==expected, "Live and frozen FP16 conversion differ");
 }
 
+void passBadge(Gpu& gpu, Blend& blend) {
+    constexpr unsigned w = 97, h = 53;
+    auto src = gpu.make(w, h, rgba);
+    auto dst = gpu.make(w, h, rgba, true);
+    const std::vector<uint8_t> plain(w * h * 4, 255);
+    gpu.upload(src.Get(), plain);
+    for (unsigned count : {1u, 10u, 100u}) {
+        blend.show(src.Get(), src.Get(), dst.Get(), 1.f, 0.f, false, count);
+        const auto frame = gpu.read(dst.Get());
+        const unsigned digits = count == 100 ? 3 : count == 10 ? 2 : 1;
+        const unsigned right = 12 + 32 + 10 * digits;
+        for (unsigned y = 0; y < h; ++y) {
+            for (unsigned x = 0; x < w; ++x) {
+                const auto p = (y * w + x) * 4;
+                require(frame[p + 3] == 255, "Badge changed display alpha");
+                if (x >= 12 && x < right && y >= 12 && y < 40) continue;
+                for (unsigned c = 0; c < 3; ++c)
+                    require(frame[p + c] == plain[p + c], "Badge escaped its bounds");
+            }
+        }
+        const auto accent = [&](unsigned x, unsigned y) {
+            const auto p = (y * w + x) * 4;
+            return frame[p] == 255 && frame[p + 1] == 145 && frame[p + 2] == 99;
+        };
+        require(frame[(25 * w + 16) * 4] < 64, "Badge background missing");
+        require(accent(22, 21) && accent(26, 25), "Multiplication sign missing");
+        require(accent(40, 19) && !accent(38, 19), "Leading one missing");
+        for (unsigned i = 1; i < digits; ++i)
+            require(accent(38 + i * 10, 19) && !accent(38 + i * 10, 25), "Trailing zero missing");
+
+        blend.show(src.Get(), src.Get(), dst.Get(), 1.f, 0.f);
+        require(gpu.read(dst.Get()) == plain, "Badge persisted into the next frame");
+    }
+    reject([&] { blend.show(src.Get(), src.Get(), dst.Get(), 1.f, 0.f, false, 101); });
+}
+
 void resizeAndSplit(Gpu& gpu, Blend& blend) {
     auto bgra = gpu.make(2, 2, DXGI_FORMAT_B8G8R8A8_UNORM);
     auto exact = gpu.make(2, 2, rgba, true);
@@ -135,7 +171,8 @@ int main() {
         linearLight(gpu, blend);
         captureCodes(gpu, blend);
         resizeAndSplit(gpu, blend);
-        std::cout << "Blend: exact endpoints, feedback 0/0.5/0.9/1, gain 0/1/2, BGRA, resize, split OK\n";
+        passBadge(gpu, blend);
+        std::cout << "Blend: exact endpoints, feedback 0/0.5/0.9/1, gain 0/1/2, BGRA, resize, split, badge OK\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

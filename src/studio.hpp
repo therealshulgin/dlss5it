@@ -11,6 +11,7 @@
 namespace lens {
 namespace fs = std::filesystem;
 using Picture = std::shared_ptr<const Image>;
+inline constexpr int maxLivePasses = 100;
 
 struct Settings {
     Experiment model;
@@ -19,6 +20,7 @@ struct Settings {
     float split = 0.5f;
     float scale = 1.f;
     int count = 10;
+    int livePasses = 1;
     int hz = 5;
     bool temporal = false;
     bool compareLive = false;
@@ -45,6 +47,8 @@ struct Status {
     std::string source, message, error;
     bool live = false, running = false, loop = false, busy = false, firstFrame = false;
     int step = 0, oldest = 0, latest = 0, goal = 0;
+    int livePasses = 0; // Completed passes of the last presented frame, 0 for bypass.
+    int passesDone = 0, passesTarget = 0; // Progress within a slow frame.
     unsigned width = 0, height = 0;
     double ms = 0, fps = 0, age = 0;
     unsigned vram = 0;

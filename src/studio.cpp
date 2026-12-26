@@ -72,7 +72,7 @@ struct Studio::Worker {
     size_t maxHistory = 1;
     bool resetLive = true, redraw = false;
     int64_t lastTime = 0;
-    Clock::time_point next{}, stats{}, mini{};
+    Clock::time_point next{}, stats{}, mini{}, badgeUntil{};
     unsigned sampled = 0;
     float labGain = 1.f;
     float prevScale = 1.f;
@@ -209,6 +209,7 @@ struct Studio::Worker {
         still.Reset();
         resetLive = true;
         lastTime = 0;
+        badgeUntil = {};
         if (s.live) rewind();
     }
 
@@ -226,6 +227,46 @@ struct Studio::Worker {
         next = {};
     }
 
+    bool interrupted() {
+        std::scoped_lock lock(host.mutex_);
+        const auto& pending = host.settings_;
+        const auto& view = host.viewport_;
+        return host.quit_ || view.dragging || view.window != port.window || view.display != port.display
+            || !EqualRect(&view.rect,&port.rect) || pending.livePasses != config.livePasses
+            || pending.scale != config.scale || pending.effect != config.effect || different(pending,config)
+            || std::any_of(host.requests_.begin(),host.requests_.end(),[](const Request& r) {
+                return r.task == Task::CloseLive || r.task == Task::Freeze || r.task == Task::Live;
+            });
+    }
+
+    // Keep the crop immutable for the whole chain. Only the completed frame
+    // is displayed. The next poll will discard queued, older WGC surfaces.
+    bool evaluateFrame(ID3D12Resource* raw, int passes) {
+        double total = 0;
+        auto report = Clock::now() + 50ms;
+        for (int i=0; i<passes; ++i) {
+            if (interrupted()) {
+                resetLive = true;
+                s.passesDone = s.passesTarget = 0;
+                publish();
+                return false;
+            }
+            // A multipass frame starts like T2/T4, never with the tail of
+            // the previous frame. Single-pass temporal mode stays continuous.
+            const bool restart = i == 0 && (resetLive || passes > 1);
+            total += nr->step(raw,config.model,i == 0 ? 0.f : 1.f,config.temporal,restart);
+            if (i+1 < passes && Clock::now() >= report) {
+                s.passesDone = i+1;
+                s.passesTarget = passes;
+                publish();
+                report = Clock::now() + 50ms;
+            }
+        }
+        s.passesDone = s.passesTarget = 0;
+        s.ms = total;
+        return true;
+    }
+
     void capture() {
         if (!port.window || !port.display || port.dragging) { resetLive = true; return; }
         if (display != port.display) {
@@ -239,8 +280,14 @@ struct Studio::Worker {
         const auto w = unsigned(box.right - box.left), h = unsigned(box.bottom - box.top);
         if (!w || !h) return;
         const bool changed = !EqualRect(&box, &last);
-        if (changed || config.scale != prevScale || different(config,used) || config.effect != used.effect)
+        const int passes = config.effect ? std::clamp(config.livePasses,1,maxLivePasses) : 0;
+        const bool countChanged = passes != s.livePasses;
+        if (changed || countChanged || config.scale != prevScale || different(config,used) || config.effect != used.effect)
             resetLive = true;
+        if (badgeUntil != Clock::time_point{} && (Clock::now() >= badgeUntil || port.guide || !passes)) {
+            badgeUntil = {};
+            redraw = true;
+        }
         const bool fresh = grab->poll(box);
         if (!fresh && (!lastTime || changed || !(redraw || resetLive))) return;
         auto* raw = grab->texture();
@@ -260,19 +307,31 @@ struct Studio::Worker {
             };
             s.width = axis(w);
             s.height = axis(h);
-            ensure(s.width,s.height);
-            s.ms = nr->step(raw,config.model,0.f,config.temporal,resetLive);
+            // A display-only update on an idle desktop can reuse the final FP16 texture.
+            if (fresh || resetLive) {
+                ensure(s.width,s.height);
+                if (!evaluateFrame(raw,passes)) return;
+            }
             result = nr->output();
         } else s.ms = 0;
+        if (countChanged) {
+            log << "live passes=" << passes << " scale=" << config.scale << " temporal=" << config.temporal << '\n';
+            stats = Clock::now();
+            sampled = 0;
+            s.fps = 0;
+            if (passes && s.firstFrame && !port.guide) badgeUntil = Clock::now() + 1400ms;
+        }
         if (!output) output = std::make_unique<Presenter>(gpu, port.window);
         auto* target = output->target(w,h);
         mixer.show(raw,result,target,config.effect ? config.gain : 0.f,
-                   config.compareLive ? config.split : 0.f,port.guide);
+                   config.compareLive ? config.split : 0.f,port.guide,
+                   badgeUntil > Clock::now() ? unsigned(passes) : 0u);
         s.age = ageMs(stamp);
         const bool updatePreview = resetLive || redraw;
         output->present();
         resetLive = redraw = false;
         s.firstFrame = true;
+        s.livePasses = passes;
         s.message = config.effect ? "Direct · DLSS 5" : "Direct · Témoin";
         ++s.frames;
         if (fresh) ++sampled;

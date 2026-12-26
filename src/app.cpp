@@ -158,7 +158,7 @@ struct Panel {
     int display=1;
     float zoomFactor=1;
     ImVec2 offset{};
-    ImFont *bold = nullptr, *logo = nullptr;
+    ImFont *bold = nullptr, *title = nullptr;
     std::string warning;
     ULONGLONG launched = 0;
     explicit Panel(HWND panel) : window(panel), root(projectRoot()), renderer(panel),
@@ -177,7 +177,7 @@ struct Panel {
         };
         font("C:\\Windows\\Fonts\\segoeui.ttf",17);
         bold=font("C:\\Windows\\Fonts\\seguisb.ttf",17);
-        logo=font("C:\\Windows\\Fonts\\seguisb.ttf",22);
+        title=font("C:\\Windows\\Fonts\\seguisb.ttf",22);
         auto& st=ui::GetStyle();
         st.WindowPadding={20,16};
         st.ItemSpacing={8,7};
@@ -235,6 +235,14 @@ struct Panel {
         case 1: lens.lock(!lens.locked()); break;
         case 2: lens.fullscreen(); break;
         case 3: if (state.firstFrame) stopLens(true); break;
+        case 4:
+        case 5:
+            if (settings.effect && lens.passKeys()) {
+                const int delta = Overlay::action(key)==4 ? 1 : -1;
+                settings.livePasses=std::clamp(settings.livePasses+delta,1,maxLivePasses);
+                studio.update(settings,lens.view());
+            }
+            break;
         }
     }
     void tick() {
@@ -243,6 +251,7 @@ struct Panel {
         if (lens.active()) {
             if (lens.locked() && !IsIconic(window)) lens.lock(false);
             if (state.live) waiting=false;
+            if (state.passesDone) launched=GetTickCount64();
             if (state.firstFrame && state.live && !IsWindowVisible(lens.handle())) {
                 lens.show();
                 request(Task::Refresh);
@@ -294,19 +303,6 @@ struct Panel {
     }
 
     void header() {
-        auto pos=ui::GetCursorScreenPos();
-        auto* draw=ui::GetWindowDrawList();
-        const ImVec2 center{pos.x+u(16),pos.y+u(18)};
-        draw->AddCircleFilled(center,u(15),ui::GetColorU32(accent),40);
-        draw->AddCircleFilled({center.x-u(4),center.y},u(9),ui::GetColorU32(dark),40);
-        draw->AddLine({center.x,center.y-u(13)},{center.x,center.y+u(13)},ui::GetColorU32(ink),u(2));
-        ui::Dummy({u(34),u(36)});
-        ui::SameLine();
-        ui::PushFont(logo);
-        ui::AlignTextToFramePadding();
-        ui::TextUnformatted("DLSS5IT");
-        ui::PopFont();
-        ui::SameLine(u(186));
         if (button("Laboratoire",125,direct?0:2,36)) {
             stopLens();
             direct=false;
@@ -457,20 +453,22 @@ struct Panel {
     void live() {
         const bool active=lens.active();
         const bool ready=active && state.firstFrame;
-        ui::PushFont(logo);
+        ui::PushFont(title);
         ui::TextUnformatted(active ? "Retour de la lentille" : "Placer la lentille sur le jeu");
         ui::PopFont();
         space();
-        if (ready) canvas(ui::GetContentRegionAvail().y-u(192));
+        if (ready) canvas(ui::GetContentRegionAvail().y-u(218));
         else {
-            ui::BeginChild("##how",{0,ui::GetContentRegionAvail().y-u(192)},ImGuiChildFlags_AlwaysUseWindowPadding);
+            ui::BeginChild("##how",{0,ui::GetContentRegionAvail().y-u(218)},ImGuiChildFlags_AlwaysUseWindowPadding);
             heading(active ? "Connexion en cours…" : "Jeu fenêtré ou plein écran sans bordure");
             space();
             ui::TextWrapped("1. Ouvrir la lentille. Déplacer le cadre orange sur le jeu et tirer ses bords pour choisir la zone.");
             space();
             ui::TextWrapped("2. Verrouiller le cadre pour rendre la souris au jeu. Le panneau se réduit. Appuyer à nouveau sur Ctrl + Alt + L pour le retrouver.");
             space();
-            ui::TextWrapped("3. Figer une image pour l’explorer dans le labo. Le direct utilise une passe par image, avec mouvement nul.");
+            ui::TextWrapped("3. Choisir de 1 à 100 passes par image. Chaque passe reprend le résultat précédent. La capture suivante repart de zéro.");
+            space();
+            ui::TextWrapped("Pour tester 10 passes, commencer sur un petit cadre. Réduire l’échelle si le jeu ralentit.");
             space();
             ui::TextWrapped("Ouvrir la lentille efface les passes du labo et lance la capture. Aucun enregistrement automatique.");
             ui::EndChild();
@@ -496,6 +494,9 @@ struct Panel {
         };
         key("L","Verrouiller ou déplacer");
         key("F","Plein écran ou retour au cadre");
+        if (active && !lens.passKeys())
+            ui::TextColored(accent,"Touches de passes déjà prises. Utiliser le curseur.");
+        else key("Pg↑ / Pg↓","Ajouter ou retirer une passe");
         key("C","Figer la source dans le labo");
         key("X","Couper la capture et masquer la lentille");
     }
@@ -528,7 +529,8 @@ struct Panel {
         ui::Combo("##style",&m.style,"Style 0\0Style 1\0Style 2\0");
         bool mask=m.mask!=0;
         if (ui::Checkbox("Masque automatique",&mask)) m.mask=mask;
-        ui::Checkbox("Garder l’historique temporel",&settings.temporal);
+        ui::Checkbox(direct && settings.livePasses>1 ? "Historique entre les passes" :
+                     "Garder l’historique temporel",&settings.temporal);
         if (ui::Checkbox("Étendre les forces à 10",&extreme) && !extreme) {
             m.intensity=std::min(m.intensity,1.f);
             m.tone=std::min(m.tone,1.f);
@@ -537,9 +539,18 @@ struct Panel {
         if (extreme) ui::TextColored(accent,"Expérimental   ·   Saturation possible");
         ui::EndDisabled();
         if (direct) {
-            group("Direct   /   Une passe par image");
+            group("Direct   /   Passes par image");
             ui::Checkbox("Activer le modèle",&settings.effect);
             ui::BeginDisabled(!settings.effect);
+            number("Passes",settings.livePasses,maxLivePasses,"%d");
+            const float size=(avail()-32.f)/5.f;
+            for (const int n : {1,3,5,10,20}) {
+                if (n!=1) ui::SameLine();
+                if (button(std::format("{}×",n).c_str(),n==20 ? -1.f : size,settings.livePasses==n ? 2 : 0,29))
+                    settings.livePasses=n;
+            }
+            if (settings.effect && settings.livePasses>=10)
+                ui::TextColored(accent,"Le débit peut fortement baisser.");
             slider("Échelle",settings.scale,.5f,1.f,"%.2f ×");
             ui::Checkbox("Comparer dans la lentille",&settings.compareLive);
             if (settings.compareLive) slider("Séparation",settings.split,0,1);
@@ -593,7 +604,11 @@ struct Panel {
             ui::TextColored(accent,"%s",err.c_str());
             if (ui::IsItemHovered()) ui::SetTooltip("%s",err.c_str());
         } else {
-            ui::TextColored(green,"%s",direct&&!state.live ? "En attente" : state.message.c_str());
+            if (state.live && state.passesDone)
+                ui::TextColored(accent,"Calcul  %d / %d",state.passesDone,state.passesTarget);
+            else if (state.live && state.livePasses)
+                ui::TextColored(green,"Direct  ·  %d passe%s",state.livePasses,state.livePasses>1 ? "s" : "");
+            else ui::TextColored(green,"%s",direct&&!state.live ? "En attente" : state.message.c_str());
             ui::SameLine(0,u(22));
             if (direct && !state.live) {
                 caption("SDR    ·    Capture à l’ouverture");
@@ -606,7 +621,9 @@ struct Panel {
                 ui::PopClipRect();
             }
             ui::SameLine(ui::GetWindowWidth()-u(435));
-            if (!direct || state.live)
+            if (state.live)
+                ui::TextColored(muted,"NR total %.2f ms    ·    VRAM %u Mio",state.ms,state.vram);
+            else if (!direct)
                 ui::TextColored(muted,"D3D12    ·    NR %.2f ms    ·    VRAM %u Mio",state.ms,state.vram);
         }
         ui::End();
@@ -660,7 +677,7 @@ HWND createPanel(HINSTANCE instance) {
     const int width=work.right-work.left, height=work.bottom-work.top;
     scale=std::max(1.f,std::min({GetDpiForSystem()/96.f,width/1450.f,height/895.f,2.5f}));
     const int w=std::min(int(u(1170)),width), h=std::min(int(u(860)),height);
-    const auto hwnd=CreateWindowExW(WS_EX_LAYERED,c.lpszClassName,L"DLSS5IT   ·   Laboratoire et lentille",
+    const auto hwnd=CreateWindowExW(WS_EX_LAYERED,c.lpszClassName,L"DLSS5IT",
         WS_OVERLAPPEDWINDOW,work.right-w-std::min(40,width-w),work.top+(height-h)/2,
         w,h,nullptr,nullptr,instance,nullptr);
     if (!hwnd) throw std::runtime_error("Fenêtre indisponible");
@@ -686,6 +703,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         ShowWindow(hwnd,SW_SHOWNORMAL);
         ShowWindow(hwnd,SW_SHOW);
         if (mode==L"--demo") p.request(Task::Run);
+        if (mode==L"--direct") p.direct=true;
 #ifdef LENS_UI_TEST
         std::unique_ptr<Smoke> test;
         if (mode==L"--smoke" || mode==L"--preview-test") test=std::make_unique<Smoke>(p,mode==L"--smoke");

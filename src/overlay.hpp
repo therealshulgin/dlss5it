@@ -11,7 +11,9 @@ class Overlay {
     RECT restored{};
     bool dragging = false;
     bool active_ = false, locked_ = false, full_ = false;
+    bool passKeys_ = false;
     static constexpr int stopKey = 710, lockKey = 711, fullKey = 712, freezeKey = 713;
+    static constexpr int moreKey = 714, fewerKey = 715;
 
     static RECT monitorRect(HMONITOR screen) {
         MONITORINFO m{};
@@ -104,6 +106,7 @@ public:
     bool active() const { return active_; }
     bool locked() const { return locked_; }
     bool full() const { return full_; }
+    bool passKeys() const { return passKeys_; }
     HWND handle() const { return hwnd; }
 
     void open() {
@@ -118,6 +121,11 @@ public:
         reserve(lockKey,'L',"L");
         reserve(fullKey,'F',"F");
         reserve(freezeKey,'C',"C");
+        // These shortcuts are optional. A conflict must not block opening
+        // the lens or prevent use of the panel slider.
+        passKeys_ = RegisterHotKey(panel,moreKey,mods,VK_PRIOR)
+                 && RegisterHotKey(panel,fewerKey,mods,VK_NEXT);
+        if (!passKeys_) UnregisterHotKey(panel,moreKey);
         if (!exclude(panel) || !exclude(hwnd)) {
             hide();
             throw std::runtime_error("Windows n’a pas confirmé l’exclusion de capture.");
@@ -137,7 +145,8 @@ public:
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,GetWindowLongPtrW(hwnd,GWL_EXSTYLE) & ~WS_EX_TRANSPARENT);
         SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         SetWindowDisplayAffinity(panel,WDA_NONE);
-        for (int id = stopKey; id <= freezeKey; ++id) UnregisterHotKey(panel,id);
+        for (int id = stopKey; id <= fewerKey; ++id) UnregisterHotKey(panel,id);
+        passKeys_ = false;
     }
     void lock(bool enabled) {
         if (!active_) return;
@@ -170,7 +179,7 @@ public:
         return {hwnd,screen,rect,dragging,!locked_};
     }
     static int action(WPARAM key) {
-        return key >= stopKey && key <= freezeKey ? int(key)-stopKey : -1;
+        return key >= stopKey && key <= fewerKey ? int(key)-stopKey : -1;
     }
 };
 } // namespace lens
