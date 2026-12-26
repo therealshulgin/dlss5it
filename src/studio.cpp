@@ -58,7 +58,9 @@ double ageMs(int64_t captured) {
     LARGE_INTEGER tick{}, freq{};
     QueryPerformanceCounter(&tick);
     QueryPerformanceFrequency(&freq);
-    return std::max(0., 1000.*double(tick.QuadPart)/double(freq.QuadPart) - double(captured)/10000.);
+    // Keep the sign. On some WGC sources the presentation stamp can
+    // already be later than our QPC reading at acquisition.
+    return 1000.*double(tick.QuadPart)/double(freq.QuadPart) - double(captured)/10000.;
 }
 } // namespace
 
@@ -468,11 +470,22 @@ struct Studio::Worker {
         mixer.recordShow(batch,raw,result,target,config.effect ? config.gain : 0.f,
                          config.compareLive ? config.split : 0.f,port.preview && !port.target,
                          badgeUntil > Clock::now() ? unsigned(passes) : 0u);
-        const bool marker=host.measureClip_.load() && port.target;
-        if (marker) clip.record(gpu,batch,raw);
+        const auto video=host.measureClip_.load();
+        if (video) {
+            POINT offset{};
+            if (!port.target) {
+                if (!ClientToScreen(video,&offset)) throw std::runtime_error("Video marker lost");
+                offset.x-=box.left;
+                offset.y-=box.top;
+            }
+            if (offset.x<0 || offset.y<0) throw std::runtime_error("Video marker outside lens");
+            clip.record(gpu,batch,raw,UINT(offset.x),UINT(offset.y));
+        }
         output->copy(batch);
         s.age = ageMs(stamp);
         const auto tick=GetTickCount64();
+        LARGE_INTEGER qpc{};
+        QueryPerformanceCounter(&qpc);
         output->flip();
         s.gpuMs=gpu.elapsedMs()-gpuStart;
         s.frameMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
@@ -503,11 +516,12 @@ struct Studio::Worker {
             std::sort(sorted.begin(),sorted.end());
             s.p95=sorted[(sorted.size()*95-1)/100];
         }
+        const int timecode=video ? clip.read() : -1;
         {
             std::scoped_lock lock(host.mutex_);
             if (host.measurements_.size()>=1024) host.measurements_.pop_front();
-            host.measurements_.push_back({s.frames,s.dropped,tick,stamp,s.ms,s.motionMs,s.gpuMs,s.age,
-                s.frameMs,acquired,marker ? clip.read() : -1,s.vram,s.ram,s.width,s.height,passes,cut});
+            host.measurements_.push_back({s.frames,s.dropped,tick,qpc.QuadPart,stamp,s.ms,s.motionMs,s.gpuMs,s.age,
+                s.frameMs,acquired,timecode,s.vram,s.ram,s.width,s.height,passes,cut});
         }
         previewPending=port.preview;
         if (previewPending && (now >= mini || updatePreview)) readPreview(w,h);
@@ -619,6 +633,13 @@ struct Studio::Worker {
                     || (s.live && port.paused && !host.viewport_.paused)
                     || (!s.live && s.step && config.gain != host.settings_.gain); };
                 if (s.live && port.paused) host.changed_.wait(lock,ready);
+                else if (s.live && grab && !port.dragging && !config.liveLoop) {
+                    if (!ready()) {
+                        lock.unlock();
+                        grab->waitForFrame(8);
+                        lock.lock();
+                    }
+                }
                 else if (s.live) host.changed_.wait_for(lock,1ms,ready);
                 else if (s.running) host.changed_.wait_until(lock,next,ready);
                 else host.changed_.wait(lock,ready);

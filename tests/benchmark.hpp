@@ -1,0 +1,159 @@
+// One process per source size. The UI drains every completed worker record,
+// including frames delivered between two message-pump iterations.
+struct Utilization {
+    using Device=void*;
+    struct Rates { unsigned gpu,memory; };
+    HMODULE library=LoadLibraryExW(L"nvml.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+    Device device=nullptr;
+    using Stop=int(*)();
+    using ByIndex=int(*)(unsigned,Device*);
+    using Read=int(*)(Device,Rates*);
+    Stop stop=nullptr;
+    Read read=nullptr;
+    template<class T> T symbol(const char* name) {
+        auto fn=GetProcAddress(library,name);
+        T result;
+        std::memcpy(&result,&fn,sizeof(result));
+        return result;
+    }
+    Utilization() {
+        if (!library) return;
+        auto init=symbol<Stop>("nvmlInit_v2");
+        auto close=symbol<Stop>("nvmlShutdown");
+        auto byIndex=symbol<ByIndex>("nvmlDeviceGetHandleByIndex_v2");
+        auto sample=symbol<Read>("nvmlDeviceGetUtilizationRates");
+        if (!init || !close || !byIndex || !sample || init()!=0) return;
+        stop=close;
+        if (byIndex(0,&device)==0) read=sample;
+    }
+    ~Utilization() { if (stop) stop(); if (library) FreeLibrary(library); }
+    int gpu() const {
+        Rates info{};
+        return read && !read(device,&info) ? int(info.gpu) : -1;
+    }
+    static double cpuSeconds() {
+        FILETIME a{},b{},k{},u{};
+        if (!GetProcessTimes(GetCurrentProcess(),&a,&b,&k,&u)) return -1;
+        const auto secs=[](FILETIME t) { return double((uint64_t(t.dwHighDateTime)<<32)|t.dwLowDateTime)*1.e-7; };
+        return secs(k)+secs(u);
+    }
+};
+struct Benchmark {
+    TestSource source;
+    Utilization load;
+    std::ofstream log,frames,system;
+    struct Run { int n; bool history=false,motion=false; int height=0; };
+    std::vector<Run> runs;
+    bool quick,full;
+    int trial=1;
+    size_t index=0;
+    uint64_t deadline=0,start=0,lastSystem=0,prevFrame=0,count=0,unique=0;
+    int prevClip=-1;
+    bool started=false,closing=false;
+    ViewMode mode;
+    explicit Benchmark(Panel& p,std::wstring_view arg) :
+        log(p.root/"local/ui-test.log"),quick(arg.ends_with(L"-quick")),full(arg.starts_with(L"--benchmark-full")),
+        mode(full ? ViewMode::Monitor : ViewMode::Track) {
+        if (source.kind!=L"video") throw std::runtime_error("Benchmark requires test clip");
+        const auto folder=p.root/"runs"/std::format("bench-{}-{}",GetCurrentProcessId(),GetTickCount64());
+        if (!fs::create_directories(folder)) throw std::runtime_error("Benchmark folder already exists");
+        frames.exceptions(std::ios::failbit|std::ios::badbit);
+        system.exceptions(std::ios::failbit|std::ios::badbit);
+        frames.open(folder/"frames.csv");
+        system.open(folder/"resources.csv");
+        frames<<"config,trial,t_ms,id,stamp100ns,clip,dropped,width,height,passes,nr_ms,motion_ms,gpu_ms,acquire_ms,age_ms,frame_ms,cut,source_ms\n";
+        system<<"config,trial,t_ms,cpu_seconds,all_cores,gpu_pct,ram_mib,vram_mib,source\n";
+        const auto r=source.client();
+        log<<std::unitbuf<<folder.filename().string()<<" window="<<r.right-r.left<<"x"<<r.bottom-r.top
+           <<" monitor="<<full<<" quick="<<quick<<" cores="<<GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)<<'\n';
+        if (full) {
+            for (int h : {720,1080,1440,GetSystemMetrics(SM_CYSCREEN)})
+                if (h<=GetSystemMetrics(SM_CYSCREEN) && (runs.empty() || runs.back().height!=h))
+                    runs.push_back({1,false,false,h});
+        } else runs={{0},{1},{2},{3},{1,true,false},{1,true,true}};
+        p.studio.measureClip(source.win);
+        p.direct=true;
+        deadline=GetTickCount64()+35000;
+    }
+    void configure(Panel& p) {
+        auto& cfg=p.settings;
+        const auto r=runs.at(index);
+        cfg.effect=r.n!=0;
+        cfg.livePasses=std::max(1,r.n);
+        cfg.temporal=r.history;
+        cfg.motion=r.motion;
+        cfg.scale=full ? float(r.height)/GetSystemMetrics(SM_CYSCREEN) : 1.f;
+        if (!p.lens.active()) source.launch(p,mode);
+        p.studio.update(cfg,p.lens.view());
+        started=true;
+        start=lastSystem=prevFrame=count=unique=0;
+        prevClip=-1;
+        p.studio.takeMeasurements();
+        deadline=GetTickCount64()+35000;
+        log<<"warm config="<<index<<" trial="<<trial<<" passes="<<r.n<<" temporal="<<r.history
+           <<" motion="<<r.motion<<" scale="<<cfg.scale<<'\n';
+    }
+    void poll(Panel& p) {
+        const auto now=GetTickCount64();
+        const auto& s=p.state;
+        if (closing) {
+            if (s.live || p.finishing) return;
+            if (IsWindowVisible(p.lens.handle())) throw std::runtime_error("Orphan overlay");
+            log<<"OK\n";
+            p.close=true;
+            return;
+        }
+        if (!started) {
+            if (!s.original) return;
+            configure(p);
+            return;
+        }
+        const auto run=runs.at(index);
+        if (!source.ready(p,mode) || s.livePasses!=run.n || (full && int(s.height)!=run.height)) {
+            if (now>deadline || start) throw std::runtime_error("Invalid geometry or interruption in benchmark");
+            return;
+        }
+        if (!start) {
+            start=now+(quick ? 1200 : 10000);
+            p.studio.takeMeasurements();
+        }
+        auto samples=p.studio.takeMeasurements();
+        if (now<start) return;
+        const auto duration=quick ? 3500u : 60000u;
+        if (!lastSystem || now-lastSystem>=500 || now>=start+duration) {
+            lastSystem=now;
+            system<<index<<','<<trial<<','<<now-start<<','<<std::format("{:.6f}",load.cpuSeconds())<<','
+                  <<GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)<<','<<load.gpu()<<','<<s.ram<<','<<s.vram<<','
+                  <<source.video(4)<<'\n';
+        }
+        for (const auto& f:samples) {
+            if (f.tick<start || f.tick>=start+duration) continue;
+            if (prevFrame && f.frame!=prevFrame+1) throw std::runtime_error("Benchmark queue overflow");
+            if (f.passes!=run.n || (full && int(f.height)!=run.height))
+                throw std::runtime_error("Unexpected frame configuration");
+            if (prevClip!=f.clip) ++unique;
+            ++count;
+            prevFrame=f.frame;
+            prevClip=f.clip;
+            DWORD_PTR sourceTime=0;
+            LARGE_INTEGER freq{};
+            QueryPerformanceFrequency(&freq);
+            if (!SendMessageTimeoutW(source.win,WM_APP+123,5,f.clip,SMTO_ABORTIFHUNG,500,&sourceTime))
+                throw std::runtime_error("Source timing unavailable");
+            const auto delay=sourceTime ? double(f.presentQpc-int64_t(sourceTime))*1000./double(freq.QuadPart) : -1.;
+            frames<<index<<','<<trial<<','<<f.tick-start<<','<<f.frame<<','<<f.stamp<<','<<f.clip<<','<<f.dropped
+                  <<','<<f.width<<','<<f.height<<','<<f.passes<<','<<f.ms<<','<<f.motionMs<<','<<f.gpuMs<<','
+                  <<f.acquireMs<<','<<f.age<<','<<f.frameMs<<','<<f.cut<<','<<delay<<'\n';
+        }
+        if (now<start+duration) return;
+        frames.flush(); system.flush();
+        log<<s.width<<'x'<<s.height<<" ms="<<duration<<" samples="<<count<<" clip_changes="<<unique
+           <<" VRAM="<<s.vram<<" RAM="<<s.ram<<'\n';
+        if (count<3 || unique<3) throw std::runtime_error("Benchmark source not advancing");
+        if (quick || ++trial>3) { ++index; trial=1; }
+        if (index==runs.size()) {
+            p.shortcut(710);
+            closing=true;
+        } else configure(p);
+    }
+};

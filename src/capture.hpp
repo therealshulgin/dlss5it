@@ -23,6 +23,7 @@ public:
     ID3D12Resource* texture() const;
     int64_t time100ns() const;
     uint64_t dropped() const;
+    void waitForFrame(DWORD ms) const;
 
 private:
     struct Impl;

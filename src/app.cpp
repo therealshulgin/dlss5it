@@ -159,6 +159,7 @@ struct Panel {
     ViewMode mode=ViewMode::Free;
     bool persistence=false, autoSave=false, showStats=true;
     bool canResume=false, resumeLocked=false;
+    POINT mapGrab{};
     std::string lastSaved, preferenceNotice;
     ULONGLONG noticeUntil=0, nextAffinityCheck=0;
     WindowSource selectedWindow;
@@ -667,6 +668,68 @@ struct Panel {
         }
     }
 
+    // No monitor pixels are read. Only a physical rectangle is moved on
+    // the hidden HWND, with the same bounds as the live manual frame.
+    void placementMap() {
+        const auto room=ui::GetContentRegionAvail();
+        if (room.y<u(168) || room.x<u(464)) return;
+        auto box=lens.manualRect();
+        MONITORINFO info{};
+        info.cbSize=sizeof(info);
+        if (!GetMonitorInfoW(MonitorFromRect(&box,MONITOR_DEFAULTTONEAREST),&info)) return;
+        const auto& screen=info.rcMonitor;
+        const LONG width=screen.right-screen.left, height=screen.bottom-screen.top;
+        const LONG w=box.right-box.left, h=box.bottom-box.top;
+        if (w<=0 || h<=0 || w>width || h>height) return;
+        const float k=std::min((room.x-u(232))/width,(room.y-u(12))/height);
+        space(2);
+        auto* draw=ui::GetWindowDrawList();
+        const auto origin=ui::GetCursorScreenPos();
+        const ImVec2 size{width*k,height*k};
+        const ImVec2 end{origin.x+size.x,origin.y+size.y};
+        ui::BeginDisabled(finishing);
+        ui::InvisibleButton("##placement",size);
+        if (ui::IsItemHovered() || ui::IsItemActive()) ui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+        if (ui::IsItemActive() && ui::IsMousePosValid()) {
+            const auto mouse=ui::GetIO().MousePos;
+            POINT at{screen.left+std::lround((mouse.x-origin.x)/k),
+                     screen.top+std::lround((mouse.y-origin.y)/k)};
+            if (ui::IsItemActivated())
+                mapGrab=PtInRect(&box,at) ? POINT{at.x-box.left,at.y-box.top} : POINT{w/2,h/2};
+            const auto x=std::clamp(at.x-mapGrab.x,screen.left,screen.right-w);
+            const auto y=std::clamp(at.y-mapGrab.y,screen.top,screen.bottom-h);
+            if (x!=box.left || y!=box.top) {
+                box={x,y,x+w,y+h};
+                lens.restoreManual(box);
+            }
+        }
+        ui::EndDisabled();
+        draw->AddRectFilled(origin,end,ui::GetColorU32(dark),u(5));
+        draw->AddRect(origin,end,ui::GetColorU32(hot),u(5));
+        for (int i=1;i<8;i++) {
+            const float x=origin.x+i*size.x/8;
+            const float y=origin.y+i*size.y/8;
+            draw->AddLine({x,origin.y},{x,end.y},ui::GetColorU32(grey));
+            draw->AddLine({origin.x,y},{end.x,y},ui::GetColorU32(grey));
+        }
+        const ImVec2 a{origin.x+(box.left-screen.left)*k,origin.y+(box.top-screen.top)*k};
+        const ImVec2 b{a.x+w*k,a.y+h*k};
+        draw->AddRectFilled(a,b,ui::GetColorU32({accent.x,accent.y,accent.z,.24f}),u(3));
+        draw->AddRect(a,b,ui::GetColorU32(accent),u(3),0,u(2));
+        ui::SameLine(0,u(20));
+        ui::BeginGroup();
+        heading("Position du cadre");
+        ui::TextWrapped("Cliquer ou glisser sur le plan de l’écran pour placer le cadre.");
+        space(2);
+        ui::Text("X   %ld     Y   %ld",box.left,box.top);
+        ui::TextColored(muted,"Écran   %ld × %ld",width,height);
+        const auto axis=[&](LONG n) {
+            return settings.effect ? std::clamp(std::lround(n*settings.scale),64L,8192L) : n;
+        };
+        ui::TextColored(muted,"Calcul   %ld × %ld",axis(w),axis(h));
+        ui::EndGroup();
+    }
+
     void instructions() {
         if (mode==ViewMode::Track) {
             heading("Suivre une application");
@@ -687,17 +750,18 @@ struct Panel {
         space();
         caption("À l’ouverture");
         ui::TextWrapped("L’historique du labo sera effacé. La capture reste en mémoire.");
+        if (mode==ViewMode::Free) placementMap();
     }
 
     void statistics() {
-        ui::Text("%.1f i/s   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   Âge %.0f ms",
+        ui::Text("%.1f i/s   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   WGC %+.0f ms",
                  state.fps,state.gpuMs,state.p95,state.age);
         ui::TextColored(muted,"%llu distinctes   ·   %llu écartées   ·   %u Mio VRAM   ·   %u Mio RAM",
                         state.distinct,state.dropped,state.vram,state.ram);
         if (ui::IsItemHovered())
             ui::SetTooltip("%llu présentations   ·   %llu itérations   ·   %llu coupes\n"
                            "Mouvement %.2f ms   ·   Image %.2f ms\n"
-                           "L’âge est mesuré avant présentation. Les abandons comptent les trames écartées à la lecture.",
+                           "Écart à l’horodatage WGC avant présentation, parfois négatif. Abandons observés à la lecture.",
                            state.frames,state.iterations,state.cuts,state.motionMs,state.frameMs);
     }
 
@@ -1035,6 +1099,8 @@ HWND createPanel(HINSTANCE instance) {
 #include "window_smoke.hpp"
 #include "peer_smoke.hpp"
 #include "peer_fixture.hpp"
+#include "controlled_source.hpp"
+#include "benchmark.hpp"
 #endif
 
 int run(HINSTANCE instance, std::wstring_view mode) {
@@ -1058,6 +1124,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         std::unique_ptr<Smoke> test;
         std::unique_ptr<WindowSmoke> windowTest;
         std::unique_ptr<PeerSmoke> peerTest;
+        std::unique_ptr<Benchmark> bench;
+        if (mode.starts_with(L"--benchmark")) bench=std::make_unique<Benchmark>(p,mode);
         if (mode==L"--peer-test") peerTest=std::make_unique<PeerSmoke>(p);
         if (mode==L"--window-test") windowTest=std::make_unique<WindowSmoke>(p);
         if (mode==L"--smoke" || mode==L"--preview-test") test=std::make_unique<Smoke>(p,mode==L"--smoke");
@@ -1087,6 +1155,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 if (test) test->poll(p);
                 if (windowTest) windowTest->poll(p);
                 if (peerTest) peerTest->poll(p);
+                if (bench) bench->poll(p);
 #endif
                 if (visible) {
                     const auto hr=p.renderer.swap->Present(1,0);

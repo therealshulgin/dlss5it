@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.24)
+project(DLSS5ITTestSource LANGUAGES CXX)
+add_executable(source-fixture WIN32 source.cpp ../../src/image.cpp)
+target_include_directories(source-fixture PRIVATE ../../src)
+target_compile_features(source-fixture PRIVATE cxx_std_20)
+target_compile_definitions(source-fixture PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+target_compile_options(source-fixture PRIVATE /W4 /EHsc /permissive- /utf-8)
+target_link_libraries(source-fixture PRIVATE d3d11 d3dcompiler ole32 windowscodecs shlwapi shell32)

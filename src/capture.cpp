@@ -104,6 +104,9 @@ struct Capture::Impl {
     wgc::GraphicsCaptureSession session{nullptr};
     std::shared_ptr<std::atomic_bool> closed = std::make_shared<std::atomic_bool>(false);
     winrt::event_token closedToken{};
+    std::shared_ptr<winrt::handle> wake = std::make_shared<winrt::handle>(
+        CreateEventW(nullptr,FALSE,FALSE,nullptr));
+    winrt::event_token readyToken{};
 
     winrt::handle share(ID3D12DeviceChild* object) const {
         winrt::handle handle;
@@ -160,15 +163,22 @@ struct Capture::Impl {
         pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(captureDevice, pixelFormat, poolSize, extent);
         session = pool.CreateCaptureSession(item);
         session.IsCursorCaptureEnabled(false);
+        if (auto pacing=session.try_as<wgc::IGraphicsCaptureSession5>()) {
+            try { pacing.MinUpdateInterval(winrt::Windows::Foundation::TimeSpan{0}); }
+            catch (const winrt::hresult_error&) {} // Older runtimes use their own cadence.
+        }
         // Do not request new permissions. Windows may retain the capture indicator.
         if (auto border = session.try_as<wgc::IGraphicsCaptureSession3>()) {
             try { border.IsBorderRequired(false); } catch (const winrt::hresult_error&) {}
         }
         closedToken = item.Closed([flag = closed](auto&&, auto&&) { flag->store(true); });
+        if (!*wake) throw std::runtime_error("WGC event allocation failed");
+        readyToken=pool.FrameArrived([event=wake](auto&&,auto&&) { SetEvent(event->get()); });
         session.StartCapture();
     }
 
     ~Impl() {
+        try { pool.FrameArrived(readyToken); } catch (const winrt::hresult_error&) {}
         try { item.Closed(closedToken); } catch (const winrt::hresult_error&) {}
         try { session.Close(); } catch (const winrt::hresult_error&) {}
         try { pool.Close(); } catch (const winrt::hresult_error&) {}
@@ -379,5 +389,6 @@ bool Capture::poll(RECT screenRect) try {
 ID3D12Resource* Capture::texture() const { return impl_->available ? impl_->crop12.Get() : nullptr; }
 int64_t Capture::time100ns() const { return impl_->available ? impl_->timestamp : 0; }
 uint64_t Capture::dropped() const { return impl_->discarded; }
+void Capture::waitForFrame(DWORD ms) const { WaitForSingleObject(impl_->wake->get(),ms); }
 
 } // namespace lens

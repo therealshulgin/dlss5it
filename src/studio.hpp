@@ -49,6 +49,7 @@ struct Viewport {
 };
 struct FrameSample {
     uint64_t frame, dropped, tick;
+    int64_t presentQpc;
     int64_t stamp;
     double ms, motionMs, gpuMs, age, frameMs, acquireMs;
     int clip;
@@ -86,7 +87,7 @@ public:
     void update(const Settings&, const Viewport&);
     Status state();
     std::deque<FrameSample> takeMeasurements();
-    void measureClip(bool on) { measureClip_=on; }
+    void measureClip(HWND video) { measureClip_=video; }
 private:
     struct Worker;
     void execute();
@@ -100,7 +101,7 @@ private:
     std::deque<FrameSample> measurements_;
     bool quit_ = false;
     std::atomic<bool> done_ = false;
-    std::atomic<bool> measureClip_ = false;
+    std::atomic<HWND> measureClip_ = nullptr;
     std::thread thread_;
 };
 

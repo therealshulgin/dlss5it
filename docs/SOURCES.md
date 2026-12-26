@@ -1,0 +1,79 @@
+# Sources contrôlées pour les essais Windows
+
+[Accueil](../README.md) · [Guide](STUDIO.md) · [Corpus photographique et jeu](CORPUS.md) · [Jalons](../ROADMAP.md#j4)
+
+Le [pilote PowerShell](../tools/sources.ps1) ouvre une application indépendante à la fois. Il transmet à DLSS5IT le type de source, le PID et le HWND de la fenêtre qu’il vient de créer. Chaque essai dispose de son propre dossier sous `runs/sources-…/`. Le pilote attend la fermeture du test, archive son journal, puis ferme sa propre source. Aucune fenêtre préexistante ne sert de cible.
+
+## Reproduire les essais
+
+Depuis la racine du dépôt avec PowerShell 7.4 ou plus récent, utiliser les Build Tools C++ de Visual Studio 2022 et FFmpeg dans le PATH. Les deux PNG de référence sont décrits dans le [corpus J2](CORPUS.md). Pour le premier lancement avec émulateur, renseigner `$env:DLSS5IT_SNES9X` avec le chemin du fichier Snes9x x64 1.63 local. Le paramètre `-Emulator` accepte aussi ce chemin. Quand la copie locale est déjà présente, le chemin d’origine est inutile.
+
+```powershell
+# Compiler, produire le clip une seule fois et préparer la copie locale de Snes9x.
+.\tools\sources.ps1 -Prepare
+
+# Ouvrir puis contrôler les sources sans faire intervenir DLSS5IT.
+.\tools\sources.ps1 -Source video,photo,text,win32,chart,emulator -Check
+.\tools\sources.ps1 -Source video -VideoWidth 1920 -Check
+
+# Exclure l’émulateur sur une autre machine qui en serait dépourvue.
+.\tools\sources.ps1 -Prepare -Source chart,photo,text,win32,video -Check
+```
+
+Pour piloter la lentille, employer un build de DLSS5IT avec les tests activés. Exécuter un seul pilote à la fois. Les essais graphiques ont besoin du premier plan, des raccourcis libres et de l’accès au journal commun `local/ui-test.log`. Le pilote copie ce dernier dans le dossier du scénario. Il exige un code de retour nul et un nouveau journal dont la dernière ligne se termine par `OK`.
+
+```powershell
+$app = (Resolve-Path .\build\Release-ON\Release\DLSS5IT.exe).Path
+.\tools\sources.ps1 -App $app -Source chart,photo,text,win32,video,emulator -Argument '--source-test'
+.\tools\sources.ps1 -App $app -Source video -VideoWidth 1280 -Argument '--benchmark-quick'
+```
+
+Les paramètres `-VideoWidth 1280` et `-VideoWidth 1920` règlent la zone cliente initiale du lecteur et de la fenêtre de texte. On peut allonger le délai maximal avec `-Timeout` en secondes. Les valeurs par défaut sont de 180 secondes pour les tests courts, 1 800 pour les mesures et 2 200 pour l’endurance.
+
+## Ce qui produit l’image
+
+| Option | Application et contenu | Limite de l’essai |
+|---|---|---|
+| `chart` | [Visionneuse Win32](../tests/sources/source.cpp), mire interne de 512 × 512 pixels | Couleurs et coordonnées déterministes, image immobile |
+| `photo` | Même visionneuse, photo de Curiosity décodée par WIC en 1 024 × 930 | Photographie réelle affichée à sa taille native au démarrage |
+| `text` | Même visionneuse, capture de Wesnoth en 1 024 × 768 | Image d’interface d’un jeu ancien. Le jeu reste fermé. |
+| `win32` | Application Win32 de test, véritable contrôle Windows `EDIT` multiligne en lecture seule et barre de défilement | 200 lignes générées, caractères accentués et glyphes proches |
+| `video` | Lecteur D3D11 indépendant, vidéo locale non protégée, lecture, pause et accès direct à une image | Vidéo de mires animées, sans audio. Le lecteur est spécifique à ce format. |
+| `emulator` | Snes9x x64 1.63 exécutant [Diamond Grid](../tests/sources/chart.ps1) | Émulateur réel, programme de test original. Aucun jeu commercial testé par ce script. |
+
+### Vidéo et horloge
+
+FFmpeg 8.0 a produit `local/sources/charts.y4m`, un fichier YUV4MPEG2 de 1 492 994 960 octets. Les 480 images YUV 4:2:0 à 1 920 × 1 080 défilent à une cadence cible de 60 images par seconde. La vidéo enchaîne quatre secondes de mire animée puis quatre secondes de barres SMPTE avec un défilement horizontal, créées avec les [filtres de FFmpeg](https://ffmpeg.org/ffmpeg-filters.html). La coupe intervient à la trame 240 puis à chaque retour au début. Le lecteur lit les trois plans du fichier et les convertit en RGB dans le shader de présentation.
+
+Chaque trame contient un numéro de lecture sur 16 bits, inscrit au moment du rendu. Le bit de poids faible commence en (16, 16). Les bits suivants sont espacés de 8 pixels vers la droite. Une valeur verte supérieure à 127 indique un bit à 1. Le numéro continue à chaque tour et repasse à zéro après 65 535. L’accès direct à quatre secondes replace le compteur à 240. Les commandes `WM_APP + 123`, valeurs 1 à 4 de `wParam`, demandent respectivement la pause, le positionnement à quatre secondes en pause, la reprise et la lecture du compteur. Un retour nul indique une erreur. Les autres réponses contiennent le numéro de lecture augmenté de 1.
+
+Le lecteur enregistre un horodatage `QueryPerformanceCounter` immédiatement avant chaque appel à `Present`, dans un tableau circulaire de 256 entrées. Pour le récupérer, envoyer `WM_APP + 123`, `wParam = 5` et dans `lParam` le numéro sur 16 bits lu sur l’image brute. La réponse est la valeur 64 bits du compteur ou zéro si l’entrée est absente. Le repositionnement à quatre secondes vide le tableau. La différence avec le compteur relevé avant la présentation de la lentille mesure le délai entre les deux appels. Elle exclut le temps ultérieur de composition et de balayage de l’écran.
+
+Le fichier `video.log` donne le nombre d’appels réussis à `Present`, les sauts de l’horloge du lecteur et le dernier numéro de trame. Ces données incluent la mise en route et l’arrêt. Une trame peut encore être écartée par le compositeur, puis par la capture. Pour le débit utile du traitement, compter les changements de numéro réellement lus dans les images capturées durant la fenêtre de mesure.
+
+### Émulation
+
+Le pilote copie uniquement l’exécutable vérifié dans `local/sources/`, puis dans le répertoire neuf de chaque essai. Il crée une configuration locale verrouillée, en fenêtre Direct3D, sans son ni demande d’association de fichiers. Les variables de profil, de données et de fichiers temporaires du processus enfant pointent vers le répertoire d’essai. Les jeux, configurations et sauvegardes personnels restent à leur emplacement d’origine.
+
+Le [générateur](../tests/sources/chart.ps1) crée une [cartouche LoROM](https://snes.nesdev.org/wiki/ROM_header) de 128 Kio, sans SRAM. Le programme 65C816 affiche une grille de losanges en mode graphique 0 et décale horizontalement le fond à chaque rafraîchissement vertical grâce aux [registres du circuit vidéo](https://snes.nesdev.org/wiki/PPU_registers). Le pilote vérifie que la cartouche est bien ouverte avant de remettre la fenêtre à DLSS5IT. Avec `-Check`, il compte les couleurs et les changements à six positions de la fenêtre contrôlée au premier plan sur vingt relevés. Seuls les comptes sont conservés.
+
+## Contrôle des sources le 26 décembre 2026
+
+Sur la machine Windows 11 à 250 %, le contrôle autonome des six sources a réussi dans `runs/sources-20261226-122542-323-61684`. Le second contrôle vidéo 1080p se trouve dans `runs/sources-20261226-122552-332-61684`. Ces contrôles établissent le fonctionnement des applications sources avant les essais de traitement.
+
+| Vérification | Résultat |
+|---|---|
+| Mire, photo, image de jeu, application de texte | Les quatre fenêtres ont obtenu le premier plan aux dimensions attendues, dont 1 280 × 720 pour le contrôle de texte. |
+| Vidéo 720p | Le compteur est passé de 12 à 71 puis est resté à 71 en pause. Le saut à 240 a réussi, puis le compteur a atteint 270 après la reprise. Un saut de l’horloge source sur l’ensemble de la session courte. |
+| Vidéo 1080p | Même séquence avec 12, 72, 72, 240 et 270. Aucun saut d’horloge relevé. |
+| Snes9x, zone cliente 936 × 696 | Cartouche reconnue, somme de contrôle correcte, CRC32 `b5186d2a`, SRAM de 0 Kbit. 14 couleurs et 15 changements détectés. |
+
+Lors de la mise au point, l’exécutable lancé avec un chemin relatif ouvrait sa propre fenêtre sans charger la cartouche. La commande emploie maintenant un chemin absolu et contrôle le titre de la fenêtre appartenant au PID créé. Une première version de la grille de 32 Kio fonctionnait avec une somme de contrôle valide, mais le diagnostic de taille indiquait une erreur. Après passage à 128 Kio, Snes9x identifie une cartouche de 1 Mbit. Les contrôles ci-dessus utilisent cette dernière version.
+
+| Fichier local | SHA-256 |
+|---|---|
+| Clip YUV4MPEG2 | `9253EF17142E62C94ADED310EED13D150ED778C70CA52EAB028EE443A6D42A6E` |
+| Cartouche Diamond Grid | `30072010F1C1AE2328D1743AB023EEC3106DC83BCB4EF39FEEF0B9B4161AE1E1` |
+| Snes9x x64 1.63 | `C843D906C1FA1FEFA672E99CFD218041D229EF7598BCE720465FE7A0905F3A4B` |
+| Application de test Release lors du contrôle autonome | `68BC70C9C72FEB6C414BF51669BF9ABA647EDBF3BBEB16C55A353B42D4AACFDA` |
+| Application de test Release avec horodatage avant présentation | `573663BE72AF42BDDCA4F05FD90A9212B497C0D95E7080FEA7B0ADCD6DB8F299` |

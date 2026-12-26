@@ -9,9 +9,9 @@ class ClipCounter {
     Texture buffer;
     static constexpr UINT pitch = 512;
 public:
-    void record(Gpu& gpu, ID3D12GraphicsCommandList* cmd, ID3D12Resource* raw) {
+    void record(Gpu& gpu, ID3D12GraphicsCommandList* cmd, ID3D12Resource* raw, UINT x, UINT y) {
         const auto d=raw->GetDesc();
-        if (d.Width<144 || d.Height<17 || d.Format!=DXGI_FORMAT_B8G8R8A8_UNORM)
+        if (d.Width<x+144 || d.Height<y+17 || d.Format!=DXGI_FORMAT_B8G8R8A8_UNORM)
             throw std::runtime_error("Invalid clip frame for time code");
         if (!buffer) {
             D3D12_HEAP_PROPERTIES heap{};
@@ -33,7 +33,7 @@ public:
         dst.pResource=buffer.Get();
         dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         dst.PlacedFootprint.Footprint={d.Format,128,1,1,pitch};
-        const D3D12_BOX box{16,16,0,144,17,1};
+        const D3D12_BOX box{x+16,y+16,0,x+144,y+17,1};
         transition(cmd,raw,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_COPY_SOURCE);
         cmd->CopyTextureRegion(&dst,0,0,0,&src,&box);
         transition(cmd,raw,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_COMMON);
