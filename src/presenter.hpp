@@ -42,10 +42,9 @@ public:
         return surface.Get();
     }
 
-    void present() {
+    void copy(ID3D12GraphicsCommandList* list) {
         Texture back;
         verify(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)), "Back buffer");
-        auto* list = gpu.begin();
         constexpr auto ready = D3D12_RESOURCE_STATE_COMMON;
         transition(list, surface.Get(), ready, D3D12_RESOURCE_STATE_COPY_SOURCE);
         transition(list, back.Get(), ready, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -53,7 +52,11 @@ public:
         transition(list, surface.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, ready);
         transition(list, back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, ready);
         gpu.finish();
-        verify(swap->Present(1,0), "Présentation");
     }
+
+    void flip() {
+        verify(swap->Present(0,0), "Présentation");
+    }
+    void present() { copy(gpu.begin()); flip(); }
 };
 } // namespace lens

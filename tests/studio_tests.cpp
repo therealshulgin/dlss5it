@@ -106,6 +106,11 @@ void exportGains(Studio& studio, Settings config, const fs::path& root, const fs
         studio.send({Task::Export, 0, path});
         review(9); // FIFO barrier: WIC must have committed and closed the PNG.
         const auto png = loadPng(path);
+        std::ifstream sidecar(folder/(name+".json"));
+        const std::string json(std::istreambuf_iterator<char>{sidecar},{});
+        require(json.find(std::format("\"gain\": {},",gain))!=std::string::npos &&
+                json.find("\"pass\": 10,")!=std::string::npos &&
+                json.find("\"feedback\": 1,")!=std::string::npos,"Invalid export settings");
         checkRgb(png, *displayed.image, name);
         if (gain == 0) checkRgb(png, *t2.original, "gain 0 vs source");
         if (gain == 1) checkRgb(png, baseline, "gain 1 vs unamplified T2");

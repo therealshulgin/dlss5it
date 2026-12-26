@@ -25,10 +25,12 @@ struct Settings {
     bool temporal = false;
     bool compareLive = false;
     bool effect = true;
+    bool motion = false, liveLoop = false;
+    float liveBeta = .5f;
 };
 
 enum class Task { Load, Demo, Restart, Step, Run, Loop, Stop, Reset, Review, Export,
-                  Live, Freeze, CloseLive, Refresh };
+                  Live, Freeze, CloseLive, Refresh, PauseLive, StepLive, ResetLive };
 struct Request {
     Task task;
     int number = 0;
@@ -45,6 +47,15 @@ struct Viewport {
     uint64_t generation = 0;
     bool paused = false;
 };
+struct FrameSample {
+    uint64_t frame, dropped, tick;
+    int64_t stamp;
+    double ms, motionMs, gpuMs, age, frameMs, acquireMs;
+    int clip;
+    unsigned vram, ram, width, height;
+    int passes;
+    bool cut;
+};
 struct Status {
     Picture original, image;
     std::string source, message, error;
@@ -56,6 +67,11 @@ struct Status {
     double ms = 0, fps = 0, age = 0;
     unsigned vram = 0;
     uint64_t frames = 0;
+    uint64_t dropped = 0, distinct = 0, iterations = 0, cuts = 0;
+    double motionMs = 0, frameMs = 0, gpuMs = 0, p95 = 0;
+    unsigned ram = 0;
+    unsigned presentedWidth = 0, presentedHeight = 0;
+    bool loopPaused = false;
     uint64_t generation = 0;
     bool paused = false;
 };
@@ -69,6 +85,8 @@ public:
     void send(Request);
     void update(const Settings&, const Viewport&);
     Status state();
+    std::deque<FrameSample> takeMeasurements();
+    void measureClip(bool on) { measureClip_=on; }
 private:
     struct Worker;
     void execute();
@@ -79,8 +97,10 @@ private:
     Viewport viewport_;
     Status state_;
     std::deque<Request> requests_;
+    std::deque<FrameSample> measurements_;
     bool quit_ = false;
     std::atomic<bool> done_ = false;
+    std::atomic<bool> measureClip_ = false;
     std::thread thread_;
 };
 

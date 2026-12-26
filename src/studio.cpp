@@ -1,5 +1,8 @@
 #include "studio.hpp"
 #include "capture.hpp"
+#include "motion.hpp"
+#include "clip_counter.hpp"
+#include <psapi.h>
 #include "presenter.hpp"
 #include "blend.hpp"
 #include <roapi.h>
@@ -34,6 +37,18 @@ bool different(const Settings& a, const Settings& b) {
         || a.temporal != b.temporal || a.feedback != b.feedback;
 }
 
+bool liveChanged(const Settings& a, const Settings& b) {
+    return different(a,b) || a.scale != b.scale || a.effect != b.effect || a.livePasses != b.livePasses
+        || a.motion != b.motion || a.liveLoop != b.liveLoop || a.liveBeta != b.liveBeta;
+}
+
+unsigned memoryMiB() {
+    PROCESS_MEMORY_COUNTERS_EX c{};
+    if (!GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&c),sizeof(c)))
+        return 0;
+    return unsigned(c.WorkingSetSize>>20);
+}
+
 void resizeTexture(Gpu& gpu, Texture& t, unsigned w, unsigned h, DXGI_FORMAT fmt) {
     if (!t || t->GetDesc().Width != w || t->GetDesc().Height != h)
         t = gpu.make(w,h,fmt,true);
@@ -56,6 +71,13 @@ struct Studio::Worker {
     Viewport port;
     Gpu gpu{false};
     Blend mixer{gpu};
+    Motion motion{gpu};
+    ClipCounter clip;
+    Clock::time_point retryAfter{}, nextLoop{};
+    unsigned failures = 0;
+    uint64_t discarded = 0;
+    std::deque<double> costs;
+    bool single = false;
     std::ofstream log;
     fs::path cache;
     std::unique_ptr<ModelFile> file;
@@ -77,7 +99,7 @@ struct Studio::Worker {
     Clock::time_point next{}, stats{}, mini{}, badgeUntil{};
     unsigned sampled = 0;
     float labGain = 1.f;
-    float prevScale = 1.f;
+
 
     explicit Worker(Studio& owner) : host(owner) {
         cache = host.root_ / "local" / "cache";
@@ -140,6 +162,7 @@ struct Studio::Worker {
         if (!index) {
             s.image = src;
             s.ms = 0;
+            labGain = config.gain;
             return;
         }
         const auto& r = history.at(size_t(index - s.oldest));
@@ -205,6 +228,11 @@ struct Studio::Worker {
     void endLive() {
         if (s.live) log << "live end frames=" << s.frames << '\n';
         grab.reset();
+        motion.clear();
+        costs.clear();
+        failures = 0;
+        retryAfter = nextLoop = {};
+        single = false;
         output.reset();
         display = nullptr;
         targetWindow = nullptr;
@@ -238,16 +266,15 @@ struct Studio::Worker {
         const auto& view = host.viewport_;
         return host.quit_ || view.dragging || view.window != port.window || view.display != port.display
             || view.target != port.target || view.paused || view.generation != port.generation
-            || (!port.target && !EqualRect(&view.rect,&port.rect)) || pending.livePasses != config.livePasses
-            || pending.scale != config.scale || pending.effect != config.effect || different(pending,config)
+            || (!port.target && !EqualRect(&view.rect,&port.rect)) || liveChanged(pending,config)
             || std::any_of(host.requests_.begin(),host.requests_.end(),[](const Request& r) {
-                return r.task == Task::CloseLive || r.task == Task::Freeze || r.task == Task::Live;
+                return r.task == Task::ResetLive || r.task == Task::CloseLive || r.task == Task::Freeze || r.task == Task::Live;
             });
     }
 
     // Keep the crop immutable for the whole chain. Only the completed frame
     // is displayed. The next poll will discard queued, older WGC surfaces.
-    bool evaluateFrame(ID3D12Resource* raw, int passes) {
+    bool evaluateFrame(ID3D12Resource* raw, int passes, ID3D12Resource* vectors) {
         double total = 0;
         auto report = Clock::now() + 50ms;
         for (int i=0; i<passes; ++i) {
@@ -259,8 +286,9 @@ struct Studio::Worker {
             }
             // A multipass frame starts like T2/T4, never with the tail of
             // the previous frame. Single-pass temporal mode stays continuous.
-            const bool restart = i == 0 && (resetLive || passes > 1);
-            total += nr->step(raw,config.model,i == 0 ? 0.f : 1.f,config.temporal,restart);
+            const bool restart = i == 0 && (resetLive || (passes > 1 && !config.liveLoop));
+            const float beta = i ? 1.f : (config.liveLoop ? config.liveBeta : 0.f);
+            total += nr->step(raw,config.model,beta,config.temporal,restart,i ? nullptr : vectors);
             if (i+1 < passes && Clock::now() >= report) {
                 s.passesDone = i+1;
                 s.passesTarget = passes;
@@ -283,6 +311,20 @@ struct Studio::Worker {
         previewPending=false;
     }
 
+    bool recover(const std::exception& e) {
+        if (FAILED(gpu.device()->GetDeviceRemovedReason()) || ++failures>3) return false;
+        log << "capture retry " << failures << " " << e.what() << '\n';
+        grab.reset();
+        resetLive=true;
+        lastTime=0;
+        s.firstFrame=false;
+        s.image.reset();
+        s.message="Reconnexion à la source…";
+        retryAfter=Clock::now()+250ms*failures;
+        publish();
+        return true;
+    }
+
     void capture() {
         if (!port.window || port.dragging) { resetLive = true; return; }
         if (port.paused) {
@@ -301,11 +343,16 @@ struct Studio::Worker {
             }
             return;
         }
-        if (!port.target && !port.display) return;
+        if ((!port.target && !port.display) || Clock::now()<retryAfter) return;
         if (!grab || display != port.display || targetWindow != port.target || generation != port.generation) {
             grab.reset();
-            if (port.target) grab = std::make_unique<Capture>(gpu,port.target);
-            else grab = std::make_unique<Capture>(gpu,port.display);
+            try {
+                if (port.target) grab = std::make_unique<Capture>(gpu,port.target);
+                else grab = std::make_unique<Capture>(gpu,port.display);
+            } catch (const std::exception& e) {
+                if (!recover(e)) throw;
+                return;
+            }
             display = port.display;
             targetWindow = port.target;
             generation = port.generation;
@@ -315,12 +362,13 @@ struct Studio::Worker {
             s.fps = 0;
             stats = Clock::now();
             sampled = 0;
+            discarded = 0;
             last = {};
             previewPending=false;
             resetLive = true;
             lastTime = 0;
-            if (targetWindow) log << "window capture " << port.rect.right-port.rect.left
-                                  << 'x' << port.rect.bottom-port.rect.top << " generation=" << generation << '\n';
+            log << (targetWindow ? "window" : "monitor") << " capture " << port.rect.right-port.rect.left
+                << 'x' << port.rect.bottom-port.rect.top << " generation=" << generation << '\n';
         }
         const RECT box = port.rect;
         const auto w = unsigned(box.right - box.left), h = unsigned(box.bottom - box.top);
@@ -328,48 +376,84 @@ struct Studio::Worker {
         const bool changed = !EqualRect(&box, &last);
         const int passes = config.effect ? std::clamp(config.livePasses,1,maxLivePasses) : 0;
         const bool countChanged = passes != s.livePasses;
-        if ((changed && !port.target) || countChanged || config.scale != prevScale ||
-            different(config,used) || config.effect != used.effect)
-            resetLive = true;
+        if ((changed && !port.target) || countChanged || liveChanged(config,used)) resetLive = true;
         if (badgeUntil != Clock::time_point{} && (Clock::now() >= badgeUntil || port.preview || !passes)) {
             badgeUntil = {};
             redraw = true;
         }
-        const bool fresh = grab->poll(box);
-        if (!fresh && (!lastTime || changed || !(redraw || resetLive))) {
-            // A static game may only deliver one frame after a change. Flush
-            // the last pending preview even if no more WGC frames arrive.
+        const bool loop = config.liveLoop && passes;
+        if (!loop) s.loopPaused=single=false;
+        const auto start=Clock::now();
+        const bool advance=loop && (single || (!s.loopPaused && start>=nextLoop));
+        // During pause, keep BOTH textures intact for comparison and freeze.
+        // Consume the newest WGC frame only at the next experimental tick.
+        const bool pollNow=!loop || advance || resetLive || changed;
+        bool fresh=false;
+        if (pollNow) {
+            try { fresh = grab->poll(box); }
+            catch (const std::exception& e) {
+                if (!recover(e)) throw;
+                return;
+            }
+            s.dropped+=grab->dropped()-discarded;
+            discarded=grab->dropped();
+        }
+        if (!fresh && (!lastTime || changed || !(redraw || resetLive || advance))) {
             if (previewPending && port.preview && !changed && !resetLive &&
                 Clock::now()>=mini && output && s.firstFrame) {
                 readPreview(w,h);
+                publish();
+            }
+            if (start-stats>=1s && (s.fps || sampled)) {
+                s.fps=sampled/std::chrono::duration<double>(start-stats).count();
+                sampled=0;
+                stats=start;
                 publish();
             }
             return;
         }
         auto* raw = grab->texture();
         if (!raw || raw->GetDesc().Width != w || raw->GetDesc().Height != h) return;
+        failures=0;
         const int64_t stamp = grab->time100ns();
-        if (stamp - lastTime > 5000000) resetLive = true;
-        lastTime = stamp;
+        const bool distinct = stamp!=lastTime;
+        const double acquired = ageMs(stamp);
+        if (lastTime && distinct && (stamp<lastTime || (!loop && stamp-lastTime>5000000))) resetLive=true;
+        const auto gpuStart=gpu.elapsedMs();
         last = box;
-        prevScale = config.scale;
         used = config;
         ID3D12Resource* result = raw;
         s.width = w;
         s.height = h;
+        bool cut=false;
+        s.motionMs=0;
         if (config.effect) {
             auto axis = [&](unsigned pixels) {
                 return std::clamp(unsigned(std::lround(float(pixels)*config.scale)),64u,8192u);
             };
             s.width = axis(w);
             s.height = axis(h);
-            // A display-only update on an idle desktop can reuse the final FP16 texture.
-            if (fresh || resetLive) {
+            if (distinct || resetLive || advance) {
                 ensure(s.width,s.height);
-                if (!evaluateFrame(raw,passes)) return;
+                MotionResult analysis;
+                if ((loop || (passes==1 && config.temporal)) && (distinct || resetLive)) {
+                    analysis=motion.analyze(raw,s.width,s.height,resetLive,config.motion && config.temporal);
+                    if (analysis.cut) {
+                        cut=resetLive=true;
+                        ++s.cuts;
+                    }
+                    s.motionMs=analysis.ms;
+                }
+                if (!evaluateFrame(raw,passes,analysis.vectors)) return;
+                if (loop) {
+                    if (resetLive) s.iterations=0;
+                    ++s.iterations;
+                    single=false;
+                    nextLoop=start+std::chrono::microseconds(1000000/std::clamp(config.hz,1,60));
+                } else s.iterations=0;
             }
             result = nr->output();
-        } else s.ms = 0;
+        } else { s.ms = 0; s.iterations=0; }
         if (countChanged) {
             log << "live passes=" << passes << " scale=" << config.scale << " temporal=" << config.temporal << '\n';
             stats = Clock::now();
@@ -377,38 +461,98 @@ struct Studio::Worker {
             s.fps = 0;
             if (passes && s.firstFrame && !port.preview) badgeUntil = Clock::now() + 1400ms;
         }
-        if (port.target && interrupted()) { resetLive=true; return; }
+        if (interrupted()) { resetLive=true; return; }
         if (!output) output = std::make_unique<Presenter>(gpu, port.window);
         auto* target = output->target(w,h);
-        mixer.show(raw,result,target,config.effect ? config.gain : 0.f,
-                   config.compareLive ? config.split : 0.f,port.preview && !port.target,
-                   badgeUntil > Clock::now() ? unsigned(passes) : 0u);
+        auto* batch = gpu.begin();
+        mixer.recordShow(batch,raw,result,target,config.effect ? config.gain : 0.f,
+                         config.compareLive ? config.split : 0.f,port.preview && !port.target,
+                         badgeUntil > Clock::now() ? unsigned(passes) : 0u);
+        const bool marker=host.measureClip_.load() && port.target;
+        if (marker) clip.record(gpu,batch,raw);
+        output->copy(batch);
         s.age = ageMs(stamp);
+        const auto tick=GetTickCount64();
+        output->flip();
+        s.gpuMs=gpu.elapsedMs()-gpuStart;
+        s.frameMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
         const bool updatePreview = resetLive || redraw;
-        output->present();
+        if (resetLive) costs.clear();
         resetLive = redraw = false;
+        lastTime=stamp;
         s.firstFrame = true;
+        s.presentedWidth=w;
+        s.presentedHeight=h;
         s.generation = generation;
         s.livePasses = passes;
         s.message = config.effect ? "Direct · DLSS 5" : "Direct · Témoin";
         ++s.frames;
-        if (fresh) ++sampled;
+        if (distinct) { ++sampled; ++s.distinct; }
+        if (costs.size()>=240) costs.pop_front();
+        costs.push_back(s.gpuMs);
         const auto now = Clock::now();
-        if (now - stats >= 500ms) {
-            s.fps = sampled / std::chrono::duration<double>(now - stats).count();
-            stats = now;
-            sampled = 0;
+        if (now - stats >= 500ms || !s.ram || updatePreview) {
+            if (now - stats >= 500ms) {
+                s.fps = sampled / std::chrono::duration<double>(now - stats).count();
+                stats = now;
+                sampled = 0;
+            }
             s.vram = unsigned(gpu.memoryUsed() >> 20);
+            s.ram = memoryMiB();
+            auto sorted=costs;
+            std::sort(sorted.begin(),sorted.end());
+            s.p95=sorted[(sorted.size()*95-1)/100];
+        }
+        {
+            std::scoped_lock lock(host.mutex_);
+            if (host.measurements_.size()>=1024) host.measurements_.pop_front();
+            host.measurements_.push_back({s.frames,s.dropped,tick,stamp,s.ms,s.motionMs,s.gpuMs,s.age,
+                s.frameMs,acquired,marker ? clip.read() : -1,s.vram,s.ram,s.width,s.height,passes,cut});
         }
         previewPending=port.preview;
         if (previewPending && (now >= mini || updatePreview)) readPreview(w,h);
     }
 
+    void exportStep(const fs::path& path) {
+        const auto& cfg=s.step ? used : config;
+        const auto& model=cfg.model;
+        const auto text=std::format(
+            "{{\n  \"format\": \"DLSS5IT-1\", \"width\": {}, \"height\": {}, \"pass\": {},\n"
+            "  \"gain\": {}, \"feedback\": {}, \"temporal\": {}, \"hz\": {},\n"
+            "  \"intensity\": {}, \"tone\": {}, \"structure\": {}, \"style\": {}, \"mask\": {},\n"
+            "  \"depth\": 0.5, \"motion\": \"zero\", \"gpu_ms\": {}\n}}\n",
+            s.width,s.height,s.step,labGain,cfg.feedback,cfg.temporal,cfg.hz,
+            model.intensity,model.tone,model.structure,model.style,model.mask,s.ms);
+        auto json=path;
+        json+=L".json";
+        if (fs::exists(json)) throw std::runtime_error("Fichier de réglages déjà présent.");
+        savePng(*s.image,path);
+        auto f=CreateFileW(json.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if (f==INVALID_HANDLE_VALUE) throw std::runtime_error("PNG enregistré, création du JSON impossible.");
+        DWORD written=0;
+        bool ok=WriteFile(f,text.data(),DWORD(text.size()),&written,nullptr) && written==text.size();
+        if (!CloseHandle(f) || !ok) throw std::runtime_error("PNG enregistré, JSON incomplet.");
+    }
+
     void command(const Request& r) {
         s.error.clear();
+        if (r.task==Task::PauseLive || r.task==Task::StepLive || r.task==Task::ResetLive) {
+            if (s.live && config.liveLoop) {
+                if (r.task==Task::ResetLive) {
+                    resetLive=true;
+                    s.iterations=0;
+                } else {
+                    single=r.task==Task::StepLive;
+                    s.loopPaused=single || !s.loopPaused;
+                    nextLoop={};
+                }
+            }
+            return;
+        }
         if (s.live && r.task != Task::CloseLive && r.task != Task::Freeze &&
             r.task != Task::Refresh && r.task != Task::Live) return;
         switch (r.task) {
+        case Task::PauseLive: case Task::StepLive: case Task::ResetLive: break;
         case Task::Load:
             load(loadPng(r.file),utf8(r.file.filename()));
             break;
@@ -442,8 +586,8 @@ struct Studio::Worker {
             break;
         case Task::Export:
             if (!s.image) throw std::runtime_error("Pas d’image à exporter.");
-            savePng(*s.image,r.file);
-            s.message = "PNG enregistré";
+            exportStep(r.file);
+            s.message = "PNG et réglages enregistrés";
             log << "export step=" << s.step << " gain=" << labGain << '\n';
             break;
         case Task::Live:
@@ -501,6 +645,7 @@ struct Studio::Worker {
                 else if (s.step && labGain != config.gain) inspect(s.step);
             } catch (const std::exception& e) {
                 log << "error " << e.what() << '\n';
+                gpu.discard();
                 endLive();
                 s.busy = s.loop = s.running = false;
                 s.error = e.what();
@@ -558,6 +703,12 @@ void Studio::update(const Settings& settings, const Viewport& port) {
 Status Studio::state() {
     std::scoped_lock lock(mutex_);
     return state_;
+}
+std::deque<FrameSample> Studio::takeMeasurements() {
+    std::deque<FrameSample> result;
+    std::scoped_lock lock(mutex_);
+    result.swap(measurements_);
+    return result;
 }
 void Studio::execute() {
     const HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);

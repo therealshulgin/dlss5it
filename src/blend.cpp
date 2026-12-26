@@ -186,7 +186,8 @@ struct Blend::Impl {
     }
 
     void dispatch(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst,
-                  float weight, float split, UINT opaque, UINT badge) {
+                  float weight, float split, UINT opaque, UINT badge,
+                  ID3D12GraphicsCommandList* batch = nullptr) {
         if (dst == a || dst == b) throw std::invalid_argument("Blend requires a separate output");
         if (!std::isfinite(weight) || !std::isfinite(split) || split < 0 || split > 1)
             throw std::invalid_argument("Invalid blend controls");
@@ -208,7 +209,7 @@ struct Blend::Impl {
         }
         device->CreateUnorderedAccessView(dst, nullptr, nullptr, slot);
 
-        auto* cmd = gpu.begin();
+        auto* cmd = batch ? batch : gpu.begin();
         constexpr auto idle = D3D12_RESOURCE_STATE_COMMON;
         constexpr auto read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         constexpr auto write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -226,7 +227,7 @@ struct Blend::Impl {
         if (a != b) transition(cmd, b, read, idle);
         transition(cmd, a, read, idle);
         // finish waits for the dispatch, so the three slots can be rewritten next call.
-        gpu.finish();
+        if (!batch) gpu.finish();
     }
 };
 
@@ -242,6 +243,12 @@ void Blend::show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resourc
                  float gain, float split, bool guide, unsigned badge) {
     if (badge > 100) throw std::invalid_argument("Pass badge must be in [0,100]");
     impl_->dispatch(original, result, dst, gain, split, guide ? 2u : 1u, badge);
+}
+
+void Blend::recordShow(ID3D12GraphicsCommandList* batch, ID3D12Resource* original, ID3D12Resource* result,
+                       ID3D12Resource* dst, float gain, float split, bool guide, unsigned badge) {
+    if (!batch || badge>100) throw std::invalid_argument("Invalid presentation batch");
+    impl_->dispatch(original,result,dst,gain,split,guide ? 2u : 1u,badge,batch);
 }
 
 } // namespace lens

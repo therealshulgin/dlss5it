@@ -93,6 +93,7 @@ struct Capture::Impl {
     ComPtr<ID3D11Fence> sync11;
     ComPtr<ID3D12Fence> sync12;
     uint64_t serial = 0;
+    uint64_t discarded = 0;
     int64_t timestamp = 0;
     RECT last{}, lastBox{};
     bool available = false;
@@ -168,7 +169,7 @@ struct Capture::Impl {
     }
 
     ~Impl() {
-        item.Closed(closedToken);
+        try { item.Closed(closedToken); } catch (const winrt::hresult_error&) {}
         try { session.Close(); } catch (const winrt::hresult_error&) {}
         try { pool.Close(); } catch (const winrt::hresult_error&) {}
     }
@@ -230,7 +231,7 @@ struct Capture::Impl {
         for (int i = 0; i < poolSize; ++i) {
             auto next = pool.TryGetNextFrame();
             if (!next) break;
-            if (latest) latest.Close();
+            if (latest) { latest.Close(); ++discarded; }
             latest = std::move(next);
         }
         return latest;
@@ -334,9 +335,23 @@ struct Capture::Impl {
             throw std::invalid_argument("Capture rectangle must be inside one monitor");
         auto latest = nextFrame();
         if (!latest && (!cached || EqualRect(&rect, &last))) return false;
-        if (latest) cache(latest);
         OffsetRect(&clipped, -desktop.left, -desktop.top);
-        publish(cached.Get(), clipped);
+        // A full-monitor crop is already a persistent snapshot. Avoid the
+        // separate 4K copy while preserving re-cropping on a static desktop.
+        if (latest && EqualRect(&rect,&desktop)) {
+            auto src = source(latest);
+            D3D11_TEXTURE2D_DESC desc{};
+            src->GetDesc(&desc);
+            if (!fits(desktop,latest.ContentSize()) || UINT(extent.Width)>desc.Width ||
+                UINT(extent.Height)>desc.Height || desc.Format!=format)
+                throw std::runtime_error("Capture surface changed");
+            publish(src.Get(),clipped);
+            timestamp=latest.SystemRelativeTime().count();
+            cached.Reset();
+        } else {
+            if (latest) cache(latest);
+            publish(cached.Get(), clipped);
+        }
         if (latest) latest.Close();
         last = rect;
         return true;
@@ -363,5 +378,6 @@ bool Capture::poll(RECT screenRect) try {
 
 ID3D12Resource* Capture::texture() const { return impl_->available ? impl_->crop12.Get() : nullptr; }
 int64_t Capture::time100ns() const { return impl_->available ? impl_->timestamp : 0; }
+uint64_t Capture::dropped() const { return impl_->discarded; }
 
 } // namespace lens

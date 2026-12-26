@@ -22,6 +22,7 @@ public:
     bool poll(RECT screenRect);
     ID3D12Resource* texture() const;
     int64_t time100ns() const;
+    uint64_t dropped() const;
 
 private:
     struct Impl;

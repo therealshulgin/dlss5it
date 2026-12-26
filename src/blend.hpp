@@ -24,6 +24,12 @@ public:
     void show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resource* dst,
               float gain, float split, bool guide = false, unsigned badge = 0);
 
+    // Record presentation and copy in one submission. Caller must finish
+    // the list before reusing this Blend's descriptors.
+    void recordShow(ID3D12GraphicsCommandList*, ID3D12Resource* original,
+                    ID3D12Resource* result, ID3D12Resource* dst,
+                    float gain, float split, bool guide, unsigned badge);
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

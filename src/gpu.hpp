@@ -28,6 +28,8 @@ public:
     ID3D12CommandQueue* queue() const { return queue_.Get(); }
     ID3D12GraphicsCommandList* begin();
     double finish(); // Submit, wait and return GPU milliseconds.
+    double elapsedMs() const { return elapsedMs_; }
+    void discard() noexcept;
 
     // Textures have one mip and start in COMMON. Transfers use tightly packed
     // rows, run outside begin()/finish(), and leave the texture in COMMON.
@@ -52,6 +54,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D12Resource> ticks_;
     uint64_t frequency_ = 0;
     uint64_t serial_ = 0;
+    double elapsedMs_ = 0;
     bool recording_ = false;
     bool debug_ = false;
 };

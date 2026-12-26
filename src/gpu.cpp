@@ -155,7 +155,15 @@ double Gpu::finish() {
     check(ticks_->Map(0, &readRange, &mapped), "Map(timestamps)");
     std::memcpy(ticks, mapped, sizeof(ticks));
     ticks_->Unmap(0, &noWrites);
-    return static_cast<double>(ticks[1] - ticks[0]) * 1000.0 / static_cast<double>(frequency_);
+    const double ms = static_cast<double>(ticks[1] - ticks[0]) * 1000.0 / static_cast<double>(frequency_);
+    elapsedMs_ += ms;
+    return ms;
+}
+
+void Gpu::discard() noexcept {
+    if (!recording_) return;
+    list_->Close();
+    recording_ = false;
 }
 
 Texture Gpu::make(uint32_t w, uint32_t h, DXGI_FORMAT fmt, bool uav) {
