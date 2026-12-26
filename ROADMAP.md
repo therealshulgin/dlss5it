@@ -2,7 +2,7 @@
 
 [Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État du 26 décembre 2026
 
-**J2 et J3 validés sur RTX 4090.** [Ouvrir le laboratoire et la lentille](docs/STUDIO.md) · [Dérive sur les images de référence](docs/CORPUS.md). Le direct expérimental fonctionne sur une mire animée. Les vérifications sur jeux et les mesures de confort restent ouvertes.
+**J1 à J3 validés sur RTX 4090.** [Utiliser la lentille](docs/STUDIO.md) · [Plan de validation](docs/PLAN-V1.md) · [Dérives jusqu’à 200 passes](docs/DERIVES.md) · [Mouvement](docs/MOUVEMENT.md). La validation sur les [applications externes](docs/SOURCES.md) est en cours.
 
 ## Vue d’ensemble
 
@@ -16,7 +16,7 @@
 | [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | 1 à 100 passes, mesures sur mire |
 | [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Suivi et transition vers le labo disponibles |
 
-La suite prioritaire consiste à tester J4 sur les autres échelles Windows puis à mesurer J5 sur un jeu fenêtré. Les essais J4 et J5 sur mire peuvent avancer en parallèle.
+Le protocole long compare le suivi en 720p et 1080p avec le plein écran à quatre échelles. Les tests de compatibilité et d’endurance utilisent les mêmes exécutables avec des sources contrôlées.
 
 **Règle de validation** — Cocher une tâche après exécution du test associé. À la fin d’un jalon, consigner dans ce fichier la date, la révision Git, la configuration, le résultat et l’identifiant du dossier de mesures local. Garder hors de Git les captures et bibliothèques. Un essai partiel ou interrompu reste signalé comme tel.
 
@@ -98,13 +98,13 @@ La suite prioritaire consiste à tester J4 sur les autres échelles Windows puis
 - [x] Traiter d’abord une passe à mouvement nul. Ajouter l’estimation du mouvement sur les captures brutes et comparer les deux chemins sur translation, coupe et défilement d’un HUD. [Mesures, mouvement et contrôle visuel](docs/MOUVEMENT.md).
 - [ ] Réinitialiser les historiques lors des discontinuités. Vérifier le retour à l’image propre après déplacement et changement de source.
 - [ ] Mesurer la capture seule, une passe puis deux et trois si le budget le permet. Pour chaque configuration, réaliser trois essais de 60 s après 10 s de chauffe, en 720p puis 1080p.
-- [ ] Afficher temps GPU, débit utile, images abandonnées, âge de la capture et consommation mémoire. Permettre de réduire la résolution interne sans modifier la taille de la lentille.
+- [x] Afficher temps GPU, débit utile, images abandonnées, âge de la capture et consommation mémoire. Permettre de réduire la résolution interne sans modifier la taille de la lentille.
 
 **Pour valider la fonction**, le direct doit rester réactif, sans accumulation d’images en retard. Le rapport donne pour chaque scénario les médianes et p95 des temps, les débits, les pertes et les pics de mémoire. Vérifier visuellement textes, bords mobiles et rémanence après une coupe.
 
 **Cible de confort proposée** — Tenir 30 images distinctes par seconde en moyenne sur chacun des trois essais à 720p, une passe, sur une source stable à 60 i/s. Si elle est manquée, publier le meilleur profil mesuré et ouvrir une tâche d’optimisation. Garder la distinction entre un effet fonctionnel et un profil recommandé pour jouer.
 
-**Premier essai direct** sur mire 400 × 400 à échelle native. Le recadrage brut figé est identique à la source. Le résultat en direct et la première passe du labo coïncident en RGB dans la zone utile. Les [deux essais animés de cinq secondes](docs/STUDIO.md) à 720p dépassent 39 présentations par seconde. Le protocole de confort reste à exécuter.
+**Premier essai direct** sur mire 400 × 400 à échelle native. Le recadrage brut figé est identique à la source. Le résultat en direct et la première passe du labo coïncident en RGB dans la zone utile. Les [deux essais animés de cinq secondes](docs/STUDIO.md) à 720p dépassent 39 présentations par seconde. Le protocole long a démarré sur le lecteur Direct3D. Les trois essais de 60 s à une passe en 720p, après 10 s de chauffe chacun, ont présenté 3 600, 3 599 et 3 600 codes vidéo distincts. La cible de 30 i/s est atteinte sur ce clip.
 
 <a id="j6"></a>
 
@@ -144,3 +144,7 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 | 2026-12-26 | J4 et J5 partiels | `2988e7d` | [Tests de capture et d’interface](docs/STUDIO.md), journaux `local/cache/studio-62172-*.log`. 250 %, 720p animé, gain 1 et mouvement nul. |
 | 2026-12-26 | J5 partiel | `1750b7b` | [Direct multipasse](docs/STUDIO.md#multipasse) sur RTX 4090, pilote 621.01. Journal `local/cache/studio-52708-*.log`, essai animé à 1, 3, 10 et 20 passes, image fixe à 100 passes et arrêt en cours de calcul. |
 | 2026-12-26 | J6 partiel | `cd47a60` | [Suivi de fenêtre](docs/STUDIO.md#suivi) sur RTX 4090, pilote 621.01, Windows à 250 %. Journaux `local/cache/studio-53920-*.log` et `local/cache/studio-57328-*.log`. Fenêtre Win32 avec bordures et fenêtre D3D11 sans bordure dans un second processus. |
+| 2026-12-26 | J5 partiel | `e7507f3` | Défilement, HUD et coupe avec le vrai modèle. [Protocole](docs/MOUVEMENT.md) et 33 PNG répétés à l’identique, `motion-20261226-122158`. |
+| 2026-12-26 | J3 prolongé | Moteur de test | [Dérive jusqu’à 200 passes](docs/DERIVES.md) sur deux sources, 1 200 évaluations hors écran, `derive-20261226-122412` et `loop-20261226-122451`. |
+| 2026-12-26 | J4 à J6 partiels | `406c46a`, `f6777e0` | Panneau, profils, compteurs, exports JSON et essais de non-régression. Journaux `studio-61180-*`, `studio-54240-*`, `studio-62416-*` et `studio-gain-19448-436450750`. |
+| 2026-12-26 | J5 partiel | `fefb02c` | L’essai initial `bench-54804-436919937` a été interrompu pendant le deuxième relevé. Après séparation du chronométrage du lecteur, la nouvelle série `bench-48852-437173781` atteint la cible en 720p. |
