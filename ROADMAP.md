@@ -2,7 +2,7 @@
 
 [Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État du 26 décembre 2026
 
-**J1 à J3 validés sur RTX 4090.** [Utiliser la lentille](docs/STUDIO.md) · [Plan de validation](docs/PLAN-V1.md) · [Dérives jusqu’à 200 passes](docs/DERIVES.md) · [Mouvement](docs/MOUVEMENT.md). La validation sur les [applications externes](docs/SOURCES.md) est en cours.
+**J1 à J4 validés sur RTX 4090.** [Utiliser la lentille](docs/STUDIO.md) · [Plan de validation](docs/PLAN-V1.md) · [Dérives jusqu’à 200 passes](docs/DERIVES.md) · [Mouvement](docs/MOUVEMENT.md). La validation sur les [applications externes](docs/SOURCES.md) est en cours.
 
 ## Vue d’ensemble
 
@@ -12,7 +12,7 @@
 | [J1](#j1) | Une image traitée par le modèle, avec preuve d’exécution | J0 | Validé |
 | [J2](#j2) | Dix passes comparables, réglages isolés et exports | J1 | Validé |
 | [J3](#j3) | Laboratoire interactif, feedback et séries longues | J2 | Validé |
-| [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | En validation |
+| [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | Validé en SDR sur un écran |
 | [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | 1 à 100 passes, mesures sur mire |
 | [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Suivi et transition vers le labo disponibles |
 
@@ -81,11 +81,11 @@ Le protocole long compare le suivi en 720p et 1080p avec le plein écran à quat
 - [x] Capturer un moniteur, découper la zone cliente et transférer l’image entre D3D11 et D3D12 sur le même GPU. Vérifier la copie avec deux grilles de périodes différentes et un motif coloré de coordonnées connues.
 - [x] Afficher en mode réglage puis en mode verrouillé traversant. Tester un raccourci de sortie global et le cas où ce raccourci est déjà utilisé.
 - [x] Exclure lentille et panneau de la capture. Afficher un motif témoin uniquement sur la surcouche et chercher ce motif dans l’image brute.
-- [ ] Tester déplacement, redimensionnement, changement d’échelle, bord d’écran, interruption de capture et reprise. Ajouter l’affichage plein écran sans bordure.
+- [x] Tester déplacement, redimensionnement, changement d’échelle, bord d’écran, interruption de capture et reprise. Ajouter l’affichage plein écran sans bordure.
 
 **Pour valider**, mesurer au plus un pixel physique d’erreur sur une mire statique à 100 % et 150 % de mise à l’échelle. Le témoin doit rester absent pendant 60 s de capture animée. Une exclusion refusée masque la surcouche. Dix cycles verrouillage, clic sur une cible sous-jacente et déverrouillage doivent préserver la commande de sortie.
 
-**Vérifié à 250 %** sur l’écran local. L’animation de 60 s ne contient aucun pixel témoin. Les dix cycles ont utilisé la cible renvoyée par Windows et des messages de clic synthétiques. Le retour depuis la géométrie plein écran et la demi-résolution interne ont été testés. Restent les échelles Windows de 100 % et 150 %, les bords, les interruptions et un essai à la souris en jeu. [Détails et commandes](docs/STUDIO.md).
+**Vérifié aux trois échelles.** Mire et recadrage avec décalage d’un pixel à 100 %, 150 % et 250 %. À 250 %, 3 071 trames sur 60 s sans témoin visible. Quatre coins et plein écran traités, dix cycles de verrouillage avec routage synthétique des clics. Interruption et reprise sur la même cible. [Preuves et limites](docs/VALIDATION.md).
 
 <a id="j5"></a>
 
@@ -113,9 +113,9 @@ Le protocole long compare le suivi en 720p et 1080p avec le plein écran à quat
 **Livrable** — Une application Windows x64 réunissant les deux usages, avec guide de lancement local et limitations connues.
 
 - [x] Ajouter le [suivi d’une fenêtre](docs/STUDIO.md#suivi), gérer changement de premier plan, réduction et fermeture. Rétablir la dernière taille de lentille valide.
-- [ ] Passer du direct au laboratoire sur une image figée puis reprendre avec un historique propre. Permettre la boucle réglable sur capture vivante.
+- [x] Passer du direct au laboratoire sur une image figée puis reprendre avec un historique propre. Permettre la boucle réglable sur capture vivante.
 - [ ] Enregistrer localement les profils Direct, Laboratoire et Expérimental, avec retour rapide à l’original. Confirmer visuellement tout réglage hors plage.
-- [ ] Tester une photo, une vidéo locale non protégée, un jeu ancien ou émulateur en mode fenêtré et une application avec texte. Documenter les incompatibilités.
+- [x] Tester une photo, une vidéo locale non protégée, un jeu ancien ou émulateur en mode fenêtré et une application avec texte. Documenter les incompatibilités.
 - [ ] Repartir d’une compilation propre. Vérifier le démarrage sans DLL, la détection de la mauvaise variante, la gestion d’une perte de source et les instructions de récupération.
 
 **Pour valider**, effectuer une session de 30 min avec au moins dix changements de source ou de mode. Vérifier le raccourci d’arrêt, l’absence de fenêtre orpheline et l’absence de croissance continue de la mémoire après retour au même état. Joindre un bilan local des réglages testés et de leurs limites. Aucun binaire tiers ne rejoint l’historique Git.
@@ -147,4 +147,6 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 | 2026-12-26 | J5 partiel | `e7507f3` | Défilement, HUD et coupe avec le vrai modèle. [Protocole](docs/MOUVEMENT.md) et 33 PNG répétés à l’identique, `motion-20261226-122158`. |
 | 2026-12-26 | J3 prolongé | Moteur de test | [Dérive jusqu’à 200 passes](docs/DERIVES.md) sur deux sources, 1 200 évaluations hors écran, `derive-20261226-122412` et `loop-20261226-122451`. |
 | 2026-12-26 | J4 à J6 partiels | `406c46a`, `f6777e0` | Panneau, profils, compteurs, exports JSON et essais de non-régression. Journaux `studio-61180-*`, `studio-54240-*`, `studio-62416-*` et `studio-gain-19448-436450750`. |
-| 2026-12-26 | J5 partiel | `fefb02c` | L’essai initial `bench-54804-436919937` a été interrompu pendant le deuxième relevé. Après séparation du chronométrage du lecteur, la nouvelle série `bench-48852-437173781` atteint la cible en 720p. |
+| 2026-12-26 | J5 partiel | `fefb02c` | L’essai initial `bench-54804-436919937` a été interrompu pendant le deuxième relevé. Après séparation du chronométrage du lecteur, la série `bench-48852-437173781` atteint la cible à une passe en 720p. Elle a ensuite été interrompue au quatorzième relevé achevé, sur perte du premier plan. Elle est exclue du bilan final. |
+| 2026-12-26 | J4 | `06fcb80` | [Géométrie et exclusion](docs/VALIDATION.md) sur RTX 4090, pilote 621.01. `dpi-verification.log`, `capture-long-130725.log`, `capture-lifecycle-130358.log`, `smoke-44084.log`, `window-test-47648.log`. Échelle initiale de 250 % restaurée. |
+| 2026-12-26 | J5 et J6 partiels | Série de développement de `06fcb80` | `sources-20261226-125425-110-48616`, 126 combinaisons dont Snes9x et vidéo D3D11. `sources-20261226-125707-044-52508`, cadre libre et boucle. `studio-suite-130709.log`, références J2 et reprise. `soak-12988-439093796`, répétition de 48 s actives après correction des ressources. |

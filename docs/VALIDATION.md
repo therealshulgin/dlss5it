@@ -1,0 +1,44 @@
+# DLSS5IT · Rapport de validation locale
+
+[Accueil](../README.md) · [Guide](STUDIO.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
+
+## Banc du 26 décembre 2026
+
+Windows 11 x64, écran SDR 3840 × 2160 à 250 %, GeForce RTX 4090, pilote 621.01, 32 processeurs logiques. Le modèle d’inférence est la DLL locale 310.8.0.0 identifiée dans [l’inventaire](TECHNIQUE.md#inventaire). Son empreinte est vérifiée avant le chargement. Elle ne fait partie ni des sources ni du livrable Git.
+
+La validation distingue les pixels reçus par Windows Graphics Capture, les pixels composés par le moteur et la présentation. Le banc contrôle le rectangle de la fenêtre, son état visible, le routage, la taille et la réussite des appels DXGI. Après présentation, il lit deux extraits GPU aux mêmes coordonnées, l’un dans la source et l’autre dans la texture envoyée à l’écran. Les pixels restent en mémoire. Seuls des résultats numériques vont dans les journaux. Le test du panneau peut en outre enregistrer une vue locale de l’interface sur les scènes de démonstration générées. Le banc ne photographie pas l’écran physique.
+
+Les raccourcis sont réservés auprès de Windows. Le banc les actionne via les messages du panneau ou la même fonction de commande. Pour les clics, il interroge `WindowFromPoint`, vérifie le processus de destination avant d’envoyer des messages à la seule fenêtre de test. Un changement de premier plan reproduit la suspension attendue lors d’Alt+Tab. Les limites de cette vérification concernent notamment la souris physique, les entrées brutes de jeux et les raccourcis interceptés par un autre logiciel.
+
+## Géométrie, exclusion et raccourcis
+
+| Épreuve | Observation | Preuve locale |
+|---|---|---|
+| 100 % et 150 % réels | Session PMv2 à 96 puis 144 DPI. Les deux lancements de `capture-tests --seconds 2` sont revenus avec le code 0. Recadrages de 208 × 128, décalage d’un pixel sur les deux axes, 183 × 107 puis retour. Aucune erreur de position détectée. | `local/cache/dpi-verification.log` et `local/dpi-validation/guard.log` |
+| 250 %, exclusion sur 60 s | 1 536 pixels témoins avant exclusion, zéro après. 3 071 trames d’horodatage distinct, 1 317 changements d’animation. Erreur maximale par canal 0. | `local/cache/capture-long-130725.log` |
+| Cadre libre | Le témoin reste exact sur la photo après déplacement de la visionneuse puis de la lentille. Deux processus différents sous le même cadre. Quatre coins vérifiés à (0, 0), (3440, 0), (0, 1760), (3440, 1760). Retour au cadre 400 × 400 verrouillé après plein écran. | `runs/sources-20261226-125707-044-52508/1-photo/ui-test.log` |
+| Verrouillage et arrêt | Conflit de raccourci détecté. Dix cycles complets. L’interruption à 33/100 a été confirmée en 15 ms. Une série complète de 100 passes sur 400 × 400 avait pris 220,694 ms de calcul NR. | `local/cache/smoke-44084.log` |
+| Suivi d’une fenêtre décorée | Intérieur exact à 432 × 304, 509 × 357 et 495 × 321. Déplacement, changement de titre, réduction, passage au second plan, retour, cinq contrôles de clic et fermeture. | `local/cache/window-test-47648.log` |
+| Retour au suivi | B → C à trois passes, réglages visibles puis masqués, capture C → labo → C, puis C → B. La cible, la géométrie et l’état initial du panneau sont rétablis. | Même journal, phases 14 à 21 |
+| Application D3D11 indépendante | Centre exact à 560 × 320 avant et après déplacement puis à 513 × 333. Dix passes. Fermeture normale puis arrêt du processus source sans destruction explicite de la fenêtre. Les deux essais terminent sans lentille active. | `local/cache/peer-normal-59164.log`, `local/cache/peer-abrupt-61404.log` |
+
+La mire DPI contient un motif dépendant des coordonnées et une bande animée. Le test tolère un écart de trois niveaux par canal hors bande, exige un recadrage aux dimensions exactes et contrôle la présence puis l’absence du témoin. Les deux essais courts n’ont conservé que leurs statuts de sortie et les échelles observées. Les détails par canal sont disponibles pour le test de 60 s à 250 %. Le changement d’échelle a été temporaire sur l’unique moniteur local. Le lanceur a vérifié l’état initial et utilisé un processus de secours. Les deux ont confirmé la restauration. Une lecture séparée a ensuite retrouvé 3840 × 2160 et 240 × 240 DPI. Le [guide Microsoft sur les DPI](https://learn.microsoft.com/en-us/windows/win32/hidpi/high-dpi-desktop-application-development-on-windows) décrit le contexte PMv2. Le banc local a utilisé les indices d’échelle non documentés de DisplayConfig, tels qu’illustrés dans [cet exemple communautaire](https://github.com/lihas/windows-DPI-scaling-sample). Ce réglage de Windows est absent du produit.
+
+## Laboratoire, réinjection et récupération
+
+- **Témoins historiques.** Les 40 sorties des quatre séries T1 à T4 concordent avec `runs/j2-canal`. Le test compare aussi les exports de gain 0, 1 et 2, avec le PNG et ses paramètres. Séries additionnelles à 20, 50 et 100 passes avec feedback 0,5, 0,9 et 1. Voir `local/cache/studio-suite-130709.log` et `runs/studio-gain-43500-439209875`.
+- **Panneau.** Chargement d’un PNG, 143 mises à jour de l’interface pendant 100 passes, revue et zoom. Voir `local/cache/preview-test-20312.log`. Le titre de la fenêtre est DLSS5IT. L’en-tête du panneau donne accès aux deux usages sans logo.
+- **Direct.** Le témoin 400 × 400 coïncide en RGB avec l’original figé. Les passes 1 et 10 concordent avec le labo. Le retour de 10 à 1 et la réduction d’échelle sont opérationnels. Dans l’essai sur la photo et la mire, dix pas de boucle vivante à β = 1 reproduisent dix passes à la suite. Pause après 110 itérations, remise à zéro à β = 0 identique à la première passe. Intensité 10, tonalité 4, structure 5, style 2, masque coupé, gain 2 et cinq passes ont modifié la sortie.
+- **Mouvement et dérive.** La [comparaison avec les vecteurs nuls](MOUVEMENT.md) utilise les mêmes entrées et les mêmes contrôles pour les deux chemins. L’[étude de dérive](DERIVES.md) suit les altérations du texte, de la couleur et de la structure jusqu’à 200 passes. Les images du corpus sont distinctes des essais sur l’émulateur.
+- **Modèle absent ou incorrect.** Démarrage du panneau, refus à la première demande d’inférence, original conservé et chargement d’une autre mire possible. La variante Streamline de même nom a été refusée sur son empreinte avant chargement. Voir `local/cache/missing-test-48392.log` et `local/cache/variant-test-70024.log`. Le dossier de modèle actif est resté intact.
+- **Erreurs provoquées.** Une exception de capture injectée a forcé la reconstruction de la session sur la même cible dans chacun des trois modes. La révocation effective de l’exclusion de la lentille a provoqué l’arrêt. La perte du périphérique a été simulée dans le moteur. Le panneau a masqué la lentille et relancé le calcul. Le test hors écran compare l’original et la première sortie avant et après recréation. Une panne matérielle ou une réinitialisation réelle du pilote reste hors du champ de ce test. Un export vers un dossier inexistant a signalé l’erreur, puis le calcul a repris.
+
+## Incidents rencontrés
+
+| Observation | Correction et contrôle |
+|---|---|
+| Le retour du plein écran pouvait perdre sa cible après un passage par le labo. | Mémorisation de la cible précédente et du verrouillage. Le trajet complet figure dans le journal 47648. |
+| La mire de comparaison de la boucle, au coin inférieur droit, a été recouverte après retour du plein écran. | Séparation du contrôle des quatre coins et de la comparaison des passes, effectuée à distance de la barre des tâches. Le premier essai interrompu est conservé dans `sources-20261226-125541-540-58644`. |
+| Hausse du nombre de handles après les arrêts. Le premier test court en compte 1 132 puis 1 169 au repos. | Un test isolé sans modèle a reproduit la hausse de 451 à 575 sur 32 ouvertures. Le périphérique d’échange, les fabriques WinRT et le descripteur du moniteur sont désormais conservés sur le fil de travail. La session, les surfaces et les recadrages sont fermés à chaque arrêt. |
+| La réutilisation d’un même pool pour une autre session a renvoyé `0x8000FFFF`. Une piste conservant les fabriques au-delà de l’appartement WinRT a échoué à la fermeture. | Ces deux variantes ont été écartées. Le nouveau test crée 32 sessions distinctes en alternant moniteur et fenêtre. 608 handles après huit ouvertures et 608 à la fin. Voir `local/cache/capture-lifecycle-130358.log`. La répétition courte après correction, `runs/soak-12988-439093796`, donne 1 270 puis 1 264 au repos. |
+| Premier chronométrage perturbé par les requêtes synchrones au lecteur. Une autre série s’est arrêtée après 14 relevés suite à la perte de premier plan. | Passage à un tableau d’horodatages partagé et exclusion des séries incomplètes. Les mesures de chaque série officielle repartent d’une chauffe complète. |

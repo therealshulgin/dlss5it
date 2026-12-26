@@ -1,45 +1,56 @@
 # DLSS5IT · Guide d’utilisation
 
-[Accueil](../README.md) · [Résultats J2](CORPUS.md) · [Technique](TECHNIQUE.md#capture) · [Jalons](../ROADMAP.md#j3)
+[Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#j4)
 
-## Premier essai en jeu
+## Premier essai en une minute
 
-1. Lancer `build/Release-ON/Release/DLSS5IT.exe` depuis l’Explorateur. La fenêtre porte le titre **DLSS5IT**. Le labo démarre sur la scène Canal, sans capture du bureau. Ajouter `--demo` pour voir dix passes sur cette scène ou `--direct` pour accéder directement aux réglages de la lentille.
-2. Ouvrir le jeu en mode fenêtré ou plein écran sans bordure sur un écran SDR. Dans **Lentille en jeu → Source**, choisir le jeu par son exécutable et son titre. Rouvrir la liste pour l’actualiser. Le survol affiche le titre complet et l’identifiant du processus.
-3. Cliquer sur **Suivre la fenêtre**. La capture commence et remplace les passes du laboratoire en mémoire. Exporter d’abord les images à conserver.
-4. Choisir les **Passes par image** et éventuellement **Comparer dans la lentille** pour garder l’original à gauche. Cliquer sur **Jouer** pour réduire le panneau. Le jeu reçoit les clics même avec le panneau ouvert.
-5. Si le jeu ralentit, réduire l’échelle de calcul. À 0,5 sur une zone de 3840 × 2160, le modèle travaille en 1920 × 1080. L’image affichée conserve les dimensions du jeu.
+Ouvrir `build/Release-ON/Release/DLSS5IT.exe` depuis l’Explorateur. Au premier lancement, **Direct** est sélectionné. Les lancements suivants restaurent les derniers réglages sans démarrer la capture. L’option `--direct` force l’onglet Direct et `--demo` calcule dix passes sur Canal dans le labo.
+
+1. Ouvrir une photo bien détaillée. Dans **Direct → Cadre libre**, cliquer sur le plan du moniteur pour placer le cadre. Choisir **1×** et une échelle de **100 %**.
+2. Cliquer sur **Ouvrir la lentille**, placer le cadre sur la moitié de la photo puis **Verrouiller**. Le cadre devient traversant. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
+3. Appuyer sur **Ctrl + Alt + E** pour alterner entre la source et le résultat. Essayer ensuite **Ctrl + Alt + Page haut**. La nouvelle valeur s’affiche brièvement après le calcul.
+4. Appuyer sur **Ctrl + Alt + C** pour envoyer l’original au labo. Choisir dix passes, puis **Lancer**. Déplacer le séparateur et utiliser la molette pour examiner les détails. **Retour au direct** redémarre la capture avec un historique propre.
+
+**Ctrl + Alt + X arrête immédiatement la capture et rappelle le panneau.** Les commandes de traitement s’interrompent entre deux évaluations GPU. L’arrêt de la surcouche est indépendant du temps de calcul.
 
 <a id="suivi"></a>
 
-## Suivi automatique ou cadre libre
+## Choisir une source
 
-En **suivi de fenêtre**, la lentille capture uniquement la fenêtre sélectionnée. Elle se cale sur sa zone cliente, sans les bordures et la barre de titre standard de Windows. Le titre peut changer pendant la partie. Déplacer ou redimensionner le jeu comme d’habitude. Pendant un changement de taille, l’image d’origine réapparaît brièvement. Après 100 ms de stabilité, le traitement reprend dès la première image aux bonnes dimensions.
+| Mode dans Direct | Mise en route | Pendant le traitement |
+|---|---|---|
+| **Cadre libre** | Cliquer ou glisser sur le plan d’écran si la place le permet. Choisir **Ouvrir la lentille**. Déplacer le cadre orange par son centre et tirer ses bords. | **Verrouiller** laisse les clics atteindre l’application. Faire passer une autre fenêtre sous le cadre change la source sans resélection. Une fenêtre qui en couvre une autre fait partie du résultat. |
+| **Fenêtre suivie** | Choisir le jeu par son exécutable et son titre dans **Source**. Sélectionner **Suivre la fenêtre** puis **Jouer**. | La lentille suit la zone cliente en pixels physiques. Elle est traversante dès le départ. Réduire la cible ou passer à une autre application suspend la capture. Revenir au jeu la réactive. |
+| **Plein écran** | Choisir l’échelle de calcul, puis **Activer le plein écran**. Le panneau se réduit. | Le moniteur entier est traité, avec ses fenêtres visibles. **Ctrl + Alt + L** ouvre les réglages au-dessus du rendu. **Masquer** les réduit. **Ctrl + Alt + F** revient à l’affichage précédent. |
 
-Si le jeu est réduit ou masqué, ou si une autre application passe au premier plan, la lentille disparaît et la capture est suspendue. Revenir au jeu la réactive. Le panneau DLSS5IT peut rester au premier plan pour régler l’effet. Fermer le jeu arrête le suivi. Si le jeu recrée sa fenêtre, la sélectionner de nouveau. Pour changer de source, arrêter la lentille puis rouvrir **Source**.
+En suivi, rouvrir **Source** pour actualiser la liste. Le survol indique le titre complet et le PID. Le panneau peut rester au premier plan pour régler l’effet. Pendant un changement de taille, la scène originale réapparaît brièvement. Après 100 ms de stabilité, la première nouvelle capture compatible autorise le retour de la lentille. La fermeture de la cible arrête le suivi. Si le jeu recrée sa fenêtre, la sélectionner de nouveau. Pour choisir une nouvelle cible, arrêter la lentille puis rouvrir la liste.
 
-En **cadre libre**, cliquer sur **Ouvrir la lentille** et déplacer le cadre orange par son centre. Tirer ses bords pour choisir les dimensions. Le cadre retrouve sa position et sa taille après une session de suivi. Verrouiller pour transmettre les clics au contenu situé derrière la lentille.
+Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. Essayer le cadre libre si la capture directe d’une fenêtre est refusée ou mal cadrée et si son contenu est capturable sur le bureau. Les bordures et titres standard sont retirés en suivi. Les interfaces dessinées à l’intérieur même du jeu ou du navigateur restent dans l’image.
 
 | Raccourci global pendant la capture | Effet |
 |---|---|
-| **Ctrl + Alt + X** | Arrêter la capture, masquer le cadre et rappeler le panneau |
-| **Ctrl + Alt + L** | Jouer ou rappeler les réglages. En cadre libre, verrouiller ou déverrouiller |
-| **Ctrl + Alt + F** | En cadre libre uniquement, couvrir le moniteur ou revenir au cadre |
-| **Ctrl + Alt + Page haut** | Ajouter une passe, jusqu’à 100 |
-| **Ctrl + Alt + Page bas** | Retirer une passe, jusqu’à 1 |
+| **Ctrl + Alt + X** | Arrêter, masquer la lentille et rappeler le panneau |
+| **Ctrl + Alt + L** | Verrouiller ou déverrouiller le cadre libre. Dans les deux autres modes, rappeler ou réduire le panneau |
+| **Ctrl + Alt + F** | Étendre au moniteur ou revenir au mode précédent |
+| **Ctrl + Alt + E** | Désactiver ou réactiver le traitement sans perdre les réglages |
+| **Ctrl + Alt + Page haut / Page bas** | Ajouter ou retirer une passe dans les limites de 1 à 100 |
 | **Ctrl + Alt + C** | Figer la dernière source brute et calculer la première passe au labo |
 
-En cas de conflit sur Page haut ou Page bas, utiliser le curseur du panneau. Pour un conflit sur X, L, C ou sur F en cadre libre, la lentille reste fermée et le panneau indique la combinaison concernée. Restaurer le panneau depuis la barre des tâches permet aussi de quitter le verrouillage. Le panneau et la lentille sont exclus de la capture pendant le direct. Windows peut indiquer la capture par un contour distinct.
+Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si E ou les touches de pages sont indisponibles, utiliser **Activer le modèle** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
 
-## Plusieurs passes en jeu
+## Régler le direct
 
-Le direct démarre à **1 passe**. Choisir **1×, 3×, 5×, 10× ou 20×** pour un changement immédiat, ou utiliser le curseur de 1 à 100. Le nombre de passes du labo est indépendant. En mode verrouillé, le nouveau nombre apparaît brièvement dans le cadre dès qu’une image complète est prête.
+**Passes.** Choisir **1×, 3×, 5×, 10× ou 20×** ou régler le curseur jusqu’à **100**. En fonctionnement normal, chaque nouvelle capture démarre sa propre série. À 10 passes, la capture passe dix fois dans le modèle. La sortie de chaque évaluation alimente la suivante. Seul le résultat complet est présenté. La valeur demandée est conservée lorsque la cadence baisse. Un changement de configuration interrompt le calcul périmé.
 
-À 10 passes, la lentille capture une image puis la traite dix fois de suite. Chaque évaluation reprend la totalité du résultat précédent. Seul le résultat final est affiché. Le gain externe et le séparateur s’appliquent après les dix passes. La capture suivante commence une nouvelle série sur l’image la plus récente disponible. Le nombre de passes reste celui demandé même si la cadence baisse.
+**Échelle.** Le cadre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes. **Comparer dans la lentille** montre à gauche l’original à sa taille d’affichage, à droite le résultat de cette même prise.
 
-L’historique temporel est désactivé au départ. À une passe, l’activer conserve l’état du modèle entre les images. À deux passes ou plus, **Historique entre les passes** conserve l’état à l’intérieur de la série et le réinitialise à chaque nouvelle capture.
+**Historique.** À une passe, cocher l’historique temporel pour garder l’état entre les captures. **Estimer le mouvement** ajoute un guidage calculé sur les images brutes. Tester sur un panoramique lent. Désactiver l’historique en présence de traînées. À partir de deux passes par image en fonctionnement normal, **Historique entre les passes** agit au sein de chaque série. La capture suivante repart avec un historique vierge.
 
-La barre du bas affiche le nombre de passes présenté ou la progression d’un calcul long. **NR total** additionne les temps GPU des évaluations de la dernière image terminée. Une modification du nombre de passes ou une demande d’arrêt interrompt le calcul entre deux évaluations. Si la latence devient gênante, réduire le nombre de passes ou l’échelle de calcul.
+**Boucle en direct.** Activer **Boucle** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinitialiser**. Une coupe détectée réamorce le calcul depuis la scène courante. Pour examiner une dérive sur un original unique, figer au labo.
+
+**Profils locaux.** Choisir **Direct**, **Laboratoire** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. Les derniers paramètres, le mode et le rectangle libre sont enregistrés à la fermeture dans `local/preferences-v1.txt`. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite. **Réglages d’origine** rétablit les valeurs de référence.
+
+**Statistiques.** Le panneau donne le débit de captures WGC distinctes, les trames écartées à la lecture, les temps GPU et la mémoire du processus. Le p95 porte sur les dernières présentations, jusqu’à 240. **NR total** additionne les évaluations de la dernière image complète. La valeur WGC donne l’écart signé entre l’appel de présentation et l’horodatage de Windows. Elle peut être négative. Le délai entre les deux applications exige une source instrumentée. Le débit du jeu peut être différent.
 
 ## Explorer une image
 
@@ -49,7 +60,7 @@ Glisser un PNG sur le panneau, utiliser **Ouvrir PNG**, ou choisir une scène. L
 - **Boucle** continue jusqu’à **Pause** ou **Effacer**. **+ 1 passe** prolonge la dernière étape calculée. **Effacer** revient à l’original sans modifier les réglages.
 - **Comparer** affiche deux images au même zoom. Glisser le séparateur, utiliser la molette pour zoomer et le bouton droit pour déplacer l’image. Cliquer sur le pourcentage pour recadrer.
 - En pause, déplacer le curseur **Passe**. Le bouton **0** montre la source. La consultation ne crée pas de branche dans le calcul. Les résultats FP16 récents sont conservés dans la limite de 100 passes et de 384 Mio. Pour une grande image, seules les dernières passes et l’original restent accessibles.
-- **Exporter** écrit la passe sélectionnée en PNG à taille native avec le gain affiché, sans séparateur ni commandes. Les fichiers existants sont protégés contre l’écrasement. Pour garder une séquence entière et ses mesures, utiliser le [banc hors ligne](BANC.md#laboratoire).
+- **Exporter** écrit la passe sélectionnée en PNG à taille native avec le gain affiché, sans séparateur ni commandes. Un fichier voisin `.png.json` consigne les réglages de la passe. Les fichiers existants sont protégés contre l’écrasement. Pour garder une séquence entière et ses mesures, utiliser le [banc hors ligne](BANC.md#laboratoire).
 
 ## Trois expériences à comparer
 
@@ -65,11 +76,16 @@ Le [gain externe](BANC.md#gain) agit sur l’affichage et l’export de 0 à 4. 
 
 ## Limites de cette version
 
-Le direct utilise des vecteurs de mouvement nuls et une profondeur constante à 0,5. Il n’a pas accès à la géométrie du jeu. En cas de traînées, désactiver l’historique. Décocher **Activer le modèle** pour isoler la capture et la présentation. Le passage au labo repart du recadrage brut à sa résolution d’origine, indépendamment de l’échelle et du nombre de passes choisis pour le direct.
+Le modèle reçoit une profondeur constante de 0,5. Les mouvements estimés proviennent des deux dernières images et restent approximatifs. Le suivi se suspend sous 64 pixels par côté. Le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé. Le logiciel n’intervient pas dans le processus du jeu.
 
-Le cadre libre traite tous les pixels de la zone du moniteur, y compris les applications qui la recouvrent. En suivi, le jeu doit exposer une fenêtre compatible avec Windows Graphics Capture. Les interfaces dessinées à l’intérieur même du jeu font partie de l’image traitée. Le suivi se suspend sous 64 pixels de largeur ou de hauteur. Le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé.
+La capture vers le laboratoire reprend le recadrage brut à sa résolution d’origine. Un passage au direct efface l’historique du labo. Exporter d’abord les résultats à conserver. Les images du bureau restent en mémoire, sauf export volontaire. Les journaux du processus restent sous `local/cache/`.
 
-Le temps NR correspond au travail GPU de l’évaluation. L’âge de la capture est mesuré avant présentation. Le débit indique les trames traitées reçues de Windows et peut baisser sur un bureau immobile. Il ne mesure pas les images distinctes produites par le jeu. Aucun enregistrement automatique du bureau. Les journaux du processus restent sous `local/cache/`.
+### En cas de problème
+
+- **Écran noir ou contenu absent** · Arrêter par Ctrl + Alt + X. Vérifier la compatibilité avec la capture Windows et choisir une application fenêtrée non protégée.
+- **Fichier manquant ou empreinte inattendue** · Vérifier la présence et l’empreinte de `local/model/nvngx_dlssnr.dll` avec [l’inventaire](TECHNIQUE.md#inventaire). La variante Streamline du même nom est distincte. Relancer le calcul avec le fichier local retenu.
+- **Capture interrompue** · Le traitement tente de reconnecter la même source. Si elle reste indisponible, la lentille se ferme. Restaurer la fenêtre puis relancer.
+- **Périphérique graphique indisponible** · Utiliser **Réinitialiser le moteur** si le panneau le propose. La reprise conserve l’original du laboratoire et vide l’historique. Si le panneau lui-même a perdu le périphérique, rouvrir l’application.
 
 ## Compiler et vérifier
 
@@ -106,7 +122,9 @@ Get-Content .\local\ui-test.log
 
 Le test du labo compare les 40 sorties à `runs/j2-canal/` si ce dossier existe. Sinon, fournir en troisième argument un dossier produit par `tools/lab.ps1 -Scene canal -Passes 10` pour activer cette comparaison. Les tests de fenêtre enregistrent uniquement les vues du panneau sur des scènes synthétiques avant toute capture. Le test animé s’active si l’écran principal mesure au moins 1360 × 800.
 
-## Essais locaux du 26 décembre 2026
+## Premiers essais locaux du 26 décembre 2026
+
+Ces relevés correspondent aux versions de développement. Les [contrôles récents](VALIDATION.md) incluent ensuite le rendu de toute la surface du moniteur, la détection des erreurs et le retour du plein écran vers la cible suivie.
 
 Windows 11, RTX 4090, pilote 621.01, modèle 310.8.0.0, échelle Windows 250 %. Le profil Release a servi pour les essais avec modèle.
 
@@ -120,7 +138,7 @@ Windows 11, RTX 4090, pilote 621.01, modèle 310.8.0.0, échelle Windows 250 %. 
 | Direct vers le labo | Source figée identique au motif 400 × 400. À échelle 1 et historique réinitialisé, écart maximal nul en RGB entre la première passe du labo et l’aperçu direct dans la zone intérieure |
 | Animation synthétique 1280 × 720, une passe | Après une seconde de chauffe, 201 présentations sur 5 s, soit 40,2 par seconde. Temps NR médian de 2,73 ms sur 198 échantillons, 628 Mio signalés en fin d’essai. Premier essai de 5 s à 39,2 présentations par seconde |
 
-Le test de clic interroge Windows avec `WindowFromPoint` puis envoie les messages de clic uniquement à la mire du test. Il ne déplace pas la souris de l’utilisateur. Le test de plein écran vérifie l’aller-retour de la géométrie sans traiter la totalité du bureau. Les essais courts ne mesurent ni la fluidité en jeu, ni les pertes d’images, ni la latence complète. La [validation J4/J5](../ROADMAP.md#j4) reste ouverte.
+Le test de clic interroge Windows avec `WindowFromPoint` puis envoie les messages de clic uniquement à la mire du test. Il ne déplace pas la souris de l’utilisateur. Le test de plein écran vérifie l’aller-retour de la géométrie sans traiter la totalité du bureau. Les essais courts ne mesurent ni la fluidité en jeu, ni les pertes d’images, ni la latence complète. Les contrôles suivants sont décrits dans le [journal du projet](../ROADMAP.md#j4).
 
 <a id="multipasse"></a>
 
@@ -149,4 +167,4 @@ Essais Release `cd47a60` sur RTX 4090, Windows à 250 %. Le sélecteur a exclu l
 | Même fenêtre avec panneau réduit | Déplacement, redimensionnement et changement de titre suivis. Suspension à la réduction de la cible et lors du passage à une autre fenêtre, reprise au retour. Trois passes actives avant fermeture. La fermeture a masqué la lentille et restauré les dimensions du cadre libre. |
 | Rendu Direct3D 11 animé sans bordure, processus 49156, panneau 57328 | Sélection depuis un autre processus. Couleur de référence exacte au centre avant et après déplacement à 560 × 320, puis après redimensionnement à 513 × 333. Dix passes appliquées au dernier format. Arrêt du suivi à la fermeture de la cible. |
 
-Le test Win32 dépend du premier plan de Windows. Un lancement s’est interrompu avant la sélection, la mire n’ayant pas obtenu le premier plan. La relance a réussi. Le test de cadre libre `--smoke` (processus 68848) a également réussi. Ces essais utilisent des fenêtres de test. La compatibilité avec les jeux réels reste à vérifier.
+Le test Win32 dépend du premier plan de Windows. Un lancement s’est interrompu avant la sélection, la mire n’ayant pas obtenu le premier plan. La relance a réussi. Le test de cadre libre `--smoke` (processus 68848) a également réussi. Ces essais utilisent des fenêtres de test. La matrice étendue inclut un véritable émulateur utilisant un programme de test dédié. La compatibilité avec un jeu commercial reste à vérifier par titre.

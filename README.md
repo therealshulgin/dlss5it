@@ -6,16 +6,28 @@ Une lentille Windows pour appliquer **DLSS 5 Neural Rendering** à une zone du b
 
 ## Essayer la lentille
 
-Sur la machine de test déjà configurée, ouvrir `build/Release-ON/Release/DLSS5IT.exe`. Dans **Lentille en jeu → Source**, choisir le jeu fenêtré ou sans bordure. Cliquer sur **Suivre la fenêtre** puis **Jouer**. La lentille suit la zone cliente pendant les déplacements et s’ajuste automatiquement après un redimensionnement. Les clics atteignent le jeu.
+Sur ce poste, ouvrir `build/Release-ON/Release/DLSS5IT.exe` puis **Direct**. Commencer à **1×**. La capture démarre uniquement à la demande.
 
-**Ctrl + Alt + L** rappelle le panneau et **Ctrl + Alt + X** arrête la capture. Pour traiter une simple zone du bureau, choisir **Cadre libre** dans la liste des sources.
+| Pour… | Choisir | Puis… |
+|---|---|---|
+| Déplacer des photos, fenêtres ou vidéos sous une loupe fixe | **Cadre libre** | Ouvrir la lentille, la déplacer et tirer ses bords, puis **Verrouiller** pour laisser passer les clics |
+| Suivre un jeu fenêtré | **Fenêtre suivie** | Choisir le jeu dans **Source**, cliquer sur **Suivre la fenêtre** puis **Jouer** |
+| Traiter tout le moniteur | **Plein écran** | Sur l’écran 4K de test, essayer 33 % pour un calcul 720p. Cliquer sur **Activer le plein écran** |
 
-Choisir **10×** dans **Passes par image** ou ajuster le curseur. Une fois le cadre verrouillé, **Ctrl + Alt + Page haut** ajoute une passe et **Ctrl + Alt + Page bas** en retire une. Chaque nouvelle capture amorce sa propre série.
+**Ctrl + Alt + X** arrête la capture. **Ctrl + Alt + L** rappelle le panneau. **Ctrl + Alt + F** étend au moniteur et revient au mode précédent. **Ctrl + Alt + E** coupe ou réactive l’effet.
 
-**Ctrl + Alt + C** envoie l’image brute au laboratoire. Choisir **Lancer** pour atteindre dix passes, puis glisser le séparateur. **Boucle** continue jusqu’à la pause. [Installation, raccourcis et limites](docs/STUDIO.md).
+Pour faire varier la force, régler les paramètres du modèle dans le panneau. Pour réinjecter le résultat, choisir **10×** ou ajuster le nombre de passes. **Ctrl + Alt + Page haut** ajoute une passe et **Ctrl + Alt + Page bas** en retire une. Chaque nouvelle capture amorce sa propre série, sauf si l’on active volontairement la boucle.
+
+**Ctrl + Alt + C** envoie l’image brute au laboratoire. Choisir **Lancer** pour atteindre dix passes, puis glisser le séparateur. **Boucle** continue jusqu’à la pause. **Retour au direct** reprend la capture.
+
+## Documentation
 
 | Pour… | Ouvrir |
 |---|---|
+| Installer, régler et dépanner l’application | [Guide d’utilisation](docs/STUDIO.md) |
+| Examiner les dérives de la première à la 200ᵉ passe | [Dérives visuelles](docs/DERIVES.md) |
+| Comparer les vecteurs nuls et le mouvement estimé | [Mesures de stabilité temporelle](docs/MOUVEMENT.md) |
+| Voir les contrôles d’alignement, les erreurs provoquées et les limites | [Rapport de validation](docs/VALIDATION.md) |
 | Comprendre les choix techniques, les trois modes d’affichage et les expériences | [Dossier technique](docs/TECHNIQUE.md) |
 | Suivre le développement, ses dépendances et ses critères de validation | [Feuille de route](ROADMAP.md) |
 | Examiner les effets sur une capture de jeu et une photo | [Corpus et mesures J2](docs/CORPUS.md) |
