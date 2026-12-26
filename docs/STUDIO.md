@@ -5,21 +5,31 @@
 ## Premier essai en jeu
 
 1. Lancer `build/Release-ON/Release/DLSS5IT.exe` depuis l’Explorateur. La fenêtre porte le titre **DLSS5IT**. Le labo démarre sur la scène Canal, sans capture du bureau. Ajouter `--demo` pour voir dix passes sur cette scène ou `--direct` pour accéder directement aux réglages de la lentille.
-2. Choisir un jeu fenêtré ou plein écran sans bordure sur un écran SDR. Ouvrir **Lentille en jeu** puis **Ouvrir la lentille**. Cette action met fin à la série de laboratoire et efface ses passes en mémoire. Exporter d’abord une image à conserver.
-3. Déplacer le cadre orange en le prenant au centre. Tirer un bord ou un coin pour le redimensionner. Le rendu peut rester figé pendant le glissement. Relâcher pour recalculer la zone. Le cadre initial fait 640 × 640 pixels physiques sur la machine de test.
-4. Choisir le nombre de **Passes par image**. Activer **Comparer dans la lentille** pour garder l’original à gauche. Régler la séparation, puis verrouiller. Le panneau se réduit, le bord orange disparaît et la souris atteint le jeu. Au besoin, redonner le focus au jeu.
-5. Commencer sur une zone réduite. Si le jeu ralentit, passer l’échelle de 1 à 0,5 avant de tester le plein écran. Sur un écran 3840 × 2160, cela donne un calcul en 1920 × 1080. La surface affichée garde sa taille.
+2. Ouvrir le jeu en mode fenêtré ou plein écran sans bordure sur un écran SDR. Dans **Lentille en jeu → Source**, choisir le jeu par son exécutable et son titre. Rouvrir la liste pour l’actualiser. Le survol affiche le titre complet et l’identifiant du processus.
+3. Cliquer sur **Suivre la fenêtre**. La capture commence et remplace les passes du laboratoire en mémoire. Exporter d’abord les images à conserver.
+4. Choisir les **Passes par image** et éventuellement **Comparer dans la lentille** pour garder l’original à gauche. Cliquer sur **Jouer** pour réduire le panneau. Le jeu reçoit les clics même avec le panneau ouvert.
+5. Si le jeu ralentit, réduire l’échelle de calcul. À 0,5 sur une zone de 3840 × 2160, le modèle travaille en 1920 × 1080. L’image affichée conserve les dimensions du jeu.
+
+<a id="suivi"></a>
+
+## Suivi automatique ou cadre libre
+
+En **suivi de fenêtre**, la lentille capture uniquement la fenêtre sélectionnée. Elle se cale sur sa zone cliente, sans les bordures et la barre de titre standard de Windows. Le titre peut changer pendant la partie. Déplacer ou redimensionner le jeu comme d’habitude. Pendant un changement de taille, l’image d’origine réapparaît brièvement. Après 100 ms de stabilité, le traitement reprend dès la première image aux bonnes dimensions.
+
+Si le jeu est réduit ou masqué, ou si une autre application passe au premier plan, la lentille disparaît et la capture est suspendue. Revenir au jeu la réactive. Le panneau DLSS5IT peut rester au premier plan pour régler l’effet. Fermer le jeu arrête le suivi. Si le jeu recrée sa fenêtre, la sélectionner de nouveau. Pour changer de source, arrêter la lentille puis rouvrir **Source**.
+
+En **cadre libre**, cliquer sur **Ouvrir la lentille** et déplacer le cadre orange par son centre. Tirer ses bords pour choisir les dimensions. Le cadre retrouve sa position et sa taille après une session de suivi. Verrouiller pour transmettre les clics au contenu situé derrière la lentille.
 
 | Raccourci global pendant la capture | Effet |
 |---|---|
 | **Ctrl + Alt + X** | Arrêter la capture, masquer le cadre et rappeler le panneau |
-| **Ctrl + Alt + L** | Verrouiller ou revenir au réglage |
-| **Ctrl + Alt + F** | Couvrir le moniteur et verrouiller, ou revenir au cadre |
+| **Ctrl + Alt + L** | Jouer ou rappeler les réglages. En cadre libre, verrouiller ou déverrouiller |
+| **Ctrl + Alt + F** | En cadre libre uniquement, couvrir le moniteur ou revenir au cadre |
 | **Ctrl + Alt + Page haut** | Ajouter une passe, jusqu’à 100 |
 | **Ctrl + Alt + Page bas** | Retirer une passe, jusqu’à 1 |
 | **Ctrl + Alt + C** | Figer la dernière source brute et calculer la première passe au labo |
 
-En cas de conflit sur Page haut ou Page bas, les deux commandes de passes restent disponibles dans le panneau via le curseur. Pour un conflit sur X, L, F ou C, la lentille reste fermée et le panneau indique la combinaison concernée. Restaurer le panneau depuis la barre des tâches permet aussi de quitter le verrouillage. Le panneau et la lentille sont exclus de la capture pendant le direct. Windows peut indiquer la capture par un contour distinct. En cas d’arrêt de la source ou de changement de configuration de l’écran, relancer la lentille.
+En cas de conflit sur Page haut ou Page bas, utiliser le curseur du panneau. Pour un conflit sur X, L, C ou sur F en cadre libre, la lentille reste fermée et le panneau indique la combinaison concernée. Restaurer le panneau depuis la barre des tâches permet aussi de quitter le verrouillage. Le panneau et la lentille sont exclus de la capture pendant le direct. Windows peut indiquer la capture par un contour distinct.
 
 ## Plusieurs passes en jeu
 
@@ -57,7 +67,7 @@ Le [gain externe](BANC.md#gain) agit sur l’affichage et l’export de 0 à 4. 
 
 Le direct utilise des vecteurs de mouvement nuls et une profondeur constante à 0,5. Il n’a pas accès à la géométrie du jeu. En cas de traînées, désactiver l’historique. Décocher **Activer le modèle** pour isoler la capture et la présentation. Le passage au labo repart du recadrage brut à sa résolution d’origine, indépendamment de l’échelle et du nombre de passes choisis pour le direct.
 
-La lentille reproduit la zone du bureau située sous elle avec un décalage temporel. Elle est attachée à une zone de l’écran. Le suivi automatique d’une application, le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé. Un autre programme passant sur la zone peut donc devenir visible dans la lentille.
+Le cadre libre traite tous les pixels de la zone du moniteur, y compris les applications qui la recouvrent. En suivi, le jeu doit exposer une fenêtre compatible avec Windows Graphics Capture. Les interfaces dessinées à l’intérieur même du jeu font partie de l’image traitée. Le suivi se suspend sous 64 pixels de largeur ou de hauteur. Le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé.
 
 Le temps NR correspond au travail GPU de l’évaluation. L’âge de la capture est mesuré avant présentation. Le débit indique les trames traitées reçues de Windows et peut baisser sur un bureau immobile. Il ne mesure pas les images distinctes produites par le jeu. Aucun enregistrement automatique du bureau. Les journaux du processus restent sous `local/cache/`.
 
@@ -73,7 +83,7 @@ Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester). Depuis la 
 
 Le build interactif utilise Dear ImGui 1.91.9b. Le script vérifie le SHA-256 de l’archive et conserve ses sources sous `local/`. Le modèle communautaire reste dans `local/model/nvngx_dlssnr.dll`. Seule [l’empreinte retenue localement](TECHNIQUE.md#inventaire) est admise. Cette DLL modifiée signale `HashMismatch` au contrôle Authenticode. Aucun téléchargement de modèle, aucune injection dans le jeu. Les tests CTest du build ne chargent pas cette DLL.
 
-Pour exercer aussi l’inférence locale et les fenêtres de test, fermer toute autre lentille et laisser le bureau disponible. Les deux tests graphiques font apparaître brièvement des fenêtres. Lancer les commandes séparément pour lire le journal de chacun.
+Pour exercer aussi l’inférence locale et les fenêtres de test, fermer toute autre lentille et laisser le bureau disponible. Les tests graphiques font apparaître brièvement des fenêtres. Lancer les commandes séparément pour lire le journal de chacun.
 
 ```powershell
 $bin = Resolve-Path .\build\Release-ON\Release
@@ -82,6 +92,15 @@ $bin = Resolve-Path .\build\Release-ON\Release
 Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--preview-test' -WindowStyle Hidden -Wait
 Get-Content .\local\ui-test.log
 Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--smoke' -WindowStyle Hidden -Wait
+Get-Content .\local\ui-test.log
+Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--window-test' -WindowStyle Hidden -Wait
+Get-Content .\local\ui-test.log
+
+# Test du suivi d’un rendu Direct3D dans un processus distinct
+$test = Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--peer-test' -WindowStyle Hidden -PassThru
+Start-Sleep -Milliseconds 1200
+Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--peer-fixture' -WindowStyle Hidden -Wait
+$test.WaitForExit()
 Get-Content .\local\ui-test.log
 ```
 
@@ -119,3 +138,15 @@ Essai Release `1750b7b`, processus 52708, même machine. Le test `--smoke` utili
 Un premier essai sur la version de travail (processus 35952) a donné respectivement 39,3, 38,7, 26,7 et 14,0 présentations par seconde. La cadence dépend aussi de la source, de la capture et de la présentation. Le jeu partagera le GPU avec la lentille.
 
 Sur mire fixe 400 × 400, le changement de 1 à 10, puis à 11 et de nouveau à 10, a reproduit la même image à 10 passes. L’écart RGB maximal avec le labo à la passe 10 de T2 était nul à l’intérieur du cadre. Une image complète à 100 passes a demandé 235,02 ms de calcul NR. Le test a aussi confirmé les raccourcis en mode verrouillé. En 720p, un arrêt demandé pendant la série de 100 passes à la progression 29/100 a masqué la fenêtre immédiatement. Le panneau a constaté l’arrêt au bout de 31 ms.
+
+### Suivi de fenêtre
+
+Essais Release `cd47a60` sur RTX 4090, Windows à 250 %. Le sélecteur a exclu le panneau et la lentille. Les tests de suivi ont conservé les pixels en mémoire et produit des journaux texte.
+
+| Fenêtre de test | Résultat observé |
+|---|---|
+| Win32 avec titre et bordures, processus 53920 | Alignement exact de la lentille sur le rectangle client. RGB identique sur la zone intérieure à 432 × 304, 509 × 357 et 495 × 321, avec une marge de 8 px pour les coins arrondis. Cinq clics synthétiques reçus par la cible. |
+| Même fenêtre avec panneau réduit | Déplacement, redimensionnement et changement de titre suivis. Suspension à la réduction de la cible et lors du passage à une autre fenêtre, reprise au retour. Trois passes actives avant fermeture. La fermeture a masqué la lentille et restauré les dimensions du cadre libre. |
+| Rendu Direct3D 11 animé sans bordure, processus 49156, panneau 57328 | Sélection depuis un autre processus. Couleur de référence exacte au centre avant et après déplacement à 560 × 320, puis après redimensionnement à 513 × 333. Dix passes appliquées au dernier format. Arrêt du suivi à la fermeture de la cible. |
+
+Le test Win32 dépend du premier plan de Windows. Un lancement s’est interrompu avant la sélection, la mire n’ayant pas obtenu le premier plan. La relance a réussi. Le test de cadre libre `--smoke` (processus 68848) a également réussi. Ces essais utilisent des fenêtres de test. La compatibilité avec les jeux réels reste à vérifier.

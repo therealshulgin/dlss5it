@@ -6,7 +6,9 @@ Une lentille Windows pour appliquer **DLSS 5 Neural Rendering** à une zone du b
 
 ## Essayer la lentille
 
-Sur la machine de test déjà configurée, ouvrir `build/Release-ON/Release/DLSS5IT.exe`. Choisir **Lentille en jeu → Ouvrir la lentille**. Déplacer le cadre orange sur un jeu fenêtré ou sans bordure. **Ctrl + Alt + L** rend les clics au jeu. **Ctrl + Alt + X** coupe la capture et masque la lentille.
+Sur la machine de test déjà configurée, ouvrir `build/Release-ON/Release/DLSS5IT.exe`. Dans **Lentille en jeu → Source**, choisir le jeu fenêtré ou sans bordure. Cliquer sur **Suivre la fenêtre** puis **Jouer**. La lentille suit la zone cliente pendant les déplacements et s’ajuste automatiquement après un redimensionnement. Les clics atteignent le jeu.
+
+**Ctrl + Alt + L** rappelle le panneau et **Ctrl + Alt + X** arrête la capture. Pour traiter une simple zone du bureau, choisir **Cadre libre** dans la liste des sources.
 
 Choisir **10×** dans **Passes par image** ou ajuster le curseur. Une fois le cadre verrouillé, **Ctrl + Alt + Page haut** ajoute une passe et **Ctrl + Alt + Page bas** en retire une. Chaque nouvelle capture amorce sa propre série.
 
@@ -33,7 +35,7 @@ Après la [configuration du banc](docs/BANC.md), lancer cette commande dans Powe
 
 ## Deux usages
 
-- **Direct** · Poser la lentille sur une photo, un film ou un jeu fenêtré. Déplacer le cadre, le verrouiller pour laisser passer les clics ou étendre l’effet à tout l’écran.
+- **Direct** · Suivre une fenêtre de jeu ou traiter une zone du moniteur avec un cadre libre, déplaçable et extensible à tout l’écran.
 - **Laboratoire** · Figer une image, pousser les réglages, avancer passe par passe, comparer avec l’original et exporter le PNG sélectionné. En boucle continue, régler la part de la sortie précédente réinjectée à chaque étape. Le banc en ligne de commande permet d’exporter toute la séquence.
 
 ## Première mesure

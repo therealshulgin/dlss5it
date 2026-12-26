@@ -14,7 +14,7 @@
 | [J3](#j3) | Laboratoire interactif, feedback et séries longues | J2 | Validé |
 | [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | En validation |
 | [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | 1 à 100 passes, mesures sur mire |
-| [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Transition vers le labo disponible |
+| [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Suivi et transition vers le labo disponibles |
 
 La suite prioritaire consiste à tester J4 sur les autres échelles Windows puis à mesurer J5 sur un jeu fenêtré. Les essais J4 et J5 sur mire peuvent avancer en parallèle.
 
@@ -112,7 +112,7 @@ La suite prioritaire consiste à tester J4 sur les autres échelles Windows puis
 
 **Livrable** — Une application Windows x64 réunissant les deux usages, avec guide de lancement local et limitations connues.
 
-- [ ] Ajouter le suivi d’une fenêtre, gérer changement de premier plan, réduction et fermeture. Rétablir la dernière taille de lentille valide.
+- [x] Ajouter le [suivi d’une fenêtre](docs/STUDIO.md#suivi), gérer changement de premier plan, réduction et fermeture. Rétablir la dernière taille de lentille valide.
 - [ ] Passer du direct au laboratoire sur une image figée puis reprendre avec un historique propre. Permettre la boucle réglable sur capture vivante.
 - [ ] Enregistrer localement les profils Direct, Laboratoire et Expérimental, avec retour rapide à l’original. Confirmer visuellement tout réglage hors plage.
 - [ ] Tester une photo, une vidéo locale non protégée, un jeu ancien ou émulateur en mode fenêtré et une application avec texte. Documenter les incompatibilités.
@@ -143,3 +143,4 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 | 2026-12-26 | J3 | `2988e7d` | RTX 4090, pilote 621.01. Références `j2-canal`, journaux `local/cache/studio-64092-*.log`, série 100 et inspection à 200 %. |
 | 2026-12-26 | J4 et J5 partiels | `2988e7d` | [Tests de capture et d’interface](docs/STUDIO.md), journaux `local/cache/studio-62172-*.log`. 250 %, 720p animé, gain 1 et mouvement nul. |
 | 2026-12-26 | J5 partiel | `1750b7b` | [Direct multipasse](docs/STUDIO.md#multipasse) sur RTX 4090, pilote 621.01. Journal `local/cache/studio-52708-*.log`, essai animé à 1, 3, 10 et 20 passes, image fixe à 100 passes et arrêt en cours de calcul. |
+| 2026-12-26 | J6 partiel | `cd47a60` | [Suivi de fenêtre](docs/STUDIO.md#suivi) sur RTX 4090, pilote 621.01, Windows à 250 %. Journaux `local/cache/studio-53920-*.log` et `local/cache/studio-57328-*.log`. Fenêtre Win32 avec bordures et fenêtre D3D11 sans bordure dans un second processus. |
