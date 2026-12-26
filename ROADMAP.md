@@ -1,8 +1,8 @@
 # DLSS5IT · Feuille de route
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État initial du 26 décembre 2026
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État du 26 décembre 2026
 
-**J1 validé sur RTX 4090** — [Mesures et commandes](docs/BANC.md). Les quatre séries de dix passes et une série récursive de cent passes ont été exécutées sur images synthétiques. [Résultats et limites](docs/BANC.md#laboratoire). La fluidité en jeu constitue une seconde validation indépendante.
+**J2 et J3 validés sur RTX 4090.** [Ouvrir le laboratoire et la lentille](docs/STUDIO.md) · [Dérive sur les images de référence](docs/CORPUS.md). Le direct expérimental fonctionne sur une mire animée. Les vérifications sur jeux et les mesures de confort restent ouvertes.
 
 ## Vue d’ensemble
 
@@ -10,13 +10,13 @@
 |---|---|---|---|
 | J0 | Conception, inventaire et protocole | — | Documenté |
 | [J1](#j1) | Une image traitée par le modèle, avec preuve d’exécution | J0 | Validé |
-| [J2](#j2) | Dix passes comparables, réglages isolés et exports | J1 | En cours |
-| [J3](#j3) | Laboratoire interactif, feedback et séries longues | J2 | À faire |
-| [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | Indépendant de J1 |
-| [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | À faire |
-| [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | À faire |
+| [J2](#j2) | Dix passes comparables, réglages isolés et exports | J1 | Validé |
+| [J3](#j3) | Laboratoire interactif, feedback et séries longues | J2 | Validé |
+| [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | En validation |
+| [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | Une passe sur mire |
+| [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Transition vers le labo disponible |
 
-L’ordre conseillé pour une personne est J1 → J2 → J3 → J4 → J5 → J6. J4 peut avancer pendant l’analyse d’un blocage du modèle. La preuve J1 reste obligatoire pour qualifier une sortie de DLSS 5. Les dates de livraison seront estimées après la mesure de compatibilité et de coût du modèle.
+La suite prioritaire consiste à tester J4 sur les autres échelles Windows puis à mesurer J5 sur un jeu fenêtré. Les essais J4 et J5 sur mire peuvent avancer en parallèle.
 
 **Règle de validation** — Cocher une tâche après exécution du test associé. À la fin d’un jalon, consigner dans ce fichier la date, la révision Git, la configuration, le résultat et l’identifiant du dossier de mesures local. Garder hors de Git les captures et bibliothèques. Un essai partiel ou interrompu reste signalé comme tel.
 
@@ -48,12 +48,14 @@ L’ordre conseillé pour une personne est J1 → J2 → J3 → J4 → J5 → J6
 **Livrable** — Une série rejouable, lisible sans interface graphique. [Protocole T0 à T4](docs/TECHNIQUE.md#protocole)
 
 - [x] Conserver l’original intact, alterner deux textures de travail et prendre en charge les historiques réinitialisé et conservé.
-- [ ] Lancer les quatre séries de dix évaluations sur une photo, une scène de jeu et une mire. Exporter le manifeste, les images numérotées et les mesures.
+- [x] Lancer les quatre séries de dix évaluations sur une photo, une scène de jeu et une mire. Exporter le manifeste, les images numérotées et les mesures.
 - [x] Tester une force à la fois sur 0–1, puis hors plage par paliers. Relever les erreurs, plateaux et saturations. Comparer les styles et les masques.
-- [ ] Vérifier les identités du gain externe à 0 et à 1. Réserver l’amplification au-delà de 1 à une série étiquetée.
-- [ ] Annoter les premières altérations visibles ou leur absence, avec une zone et une passe précises. [Repères sur le canal](docs/BANC.md#laboratoire), seuil fin à préciser sur le corpus élargi.
+- [x] Vérifier les identités du [gain externe](docs/BANC.md#gain) à 0 et à 1. Réserver l’amplification au-delà de 1 à une série étiquetée.
+- [x] Annoter les premières altérations visibles ou leur absence, avec une zone et une passe précises. [Observations sur les trois entrées](docs/CORPUS.md) · [Série longue sur le canal](docs/BANC.md#laboratoire).
 
 **Pour passer à J3 et J5**, chaque série T1 à T4 contient 11 images par source, original inclus, et 10 évaluations tracées. Les premières passes concordent à la tolérance établie sur les témoins. Une répétition à configuration identique doit pouvoir être comparée et toute divergence significative expliquée. Une absence de dérive est un résultat valide.
+
+**J2 validé le 26 décembre 2026** sur RTX 4090, pilote 621.01, build Release, révision de référence `9f95c39`. Les deux exécutions du [corpus J2](docs/CORPUS.md) totalisent 240 évaluations. La passe 1 est identique dans les quatre séries pour chaque image. Les 132 PNG numérotés ont tous été reproduits à l’octet près. Les identifiants des six dossiers sous `runs/`, dont `lab-20261226-105724-476-60288` pour Wesnoth, et les empreintes des binaires figurent dans le rapport. Le contrôle GPU du gain a réussi avec le code de `2988e7d`. Le [test d’export](docs/BANC.md#gain) aux gains 0, 1 et 2 a également réussi.
 
 <a id="j3"></a>
 
@@ -61,12 +63,14 @@ L’ordre conseillé pour une personne est J1 → J2 → J3 → J4 → J5 → J6
 
 **Livrable** — Un panneau Dear ImGui pour explorer les étapes et piloter une série sans modifier le code. [Définition des quatre mécanismes](docs/TECHNIQUE.md#experiences)
 
-- [ ] Charger un PNG, choisir les paramètres, afficher l’original et une passe au même zoom, déplacer un séparateur et naviguer dans l’historique des images.
-- [ ] Distinguer visuellement forces internes, nombre de passes, gain shader et taux de feedback. Ajouter des réglages de référence et un retour aux valeurs de départ.
-- [ ] Essayer β à 0, 0,5, 0,9 et 1 avec une horloge autonome, pause, pas suivant, remise à zéro et annulation.
-- [ ] Exécuter 20, 50 puis 100 étapes. Borner les ressources GPU et la file d’écriture. Simuler une erreur d’export et vérifier la reprise depuis l’original.
+- [x] Charger un PNG, choisir les paramètres, afficher l’original et une passe au même zoom, déplacer un séparateur et naviguer dans l’historique des images.
+- [x] Distinguer visuellement forces internes, nombre de passes, gain shader et taux de feedback. Ajouter des réglages de référence et un retour aux valeurs de départ.
+- [x] Essayer β à 0, 0,5, 0,9 et 1 avec une horloge autonome, pause, pas suivant, remise à zéro et annulation.
+- [x] Exécuter 20, 50 puis 100 étapes. Borner les ressources GPU et la file d’écriture. Simuler une erreur d’export et vérifier la reprise depuis l’original.
 
 **Pour valider**, à β = 1 et à historique identique, les dix premières étapes reproduisent la série récursive de J2 dans sa tolérance. À β = 0, retrouver la série sans réinjection. Une série de 100 étapes peut se terminer ou être interrompue sans figer le panneau. Le journal distingue fin normale, arrêt demandé et erreur. Aucun nouveau calcul ne part après prise en compte de l’arrêt.
+
+**J3 validé le 26 décembre 2026** sur RTX 4090. Le [journal des essais](docs/STUDIO.md) détaille les 40 comparaisons exactes avec J2, les essais de pause et de reprise et les 100 passes pendant lesquelles le panneau est resté actif. L’historique des passes est borné à 384 Mio en RAM. La commande d’export passe par la file bornée du fil de travail.
 
 <a id="j4"></a>
 
@@ -74,12 +78,14 @@ L’ordre conseillé pour une personne est J1 → J2 → J3 → J4 → J5 → J6
 
 **Livrable** — Un cadre déplaçable qui restitue une zone du bureau SDR à sa taille exacte. [Capture et synchronisation](docs/TECHNIQUE.md#capture)
 
-- [ ] Capturer un moniteur, découper la zone cliente et transférer l’image entre D3D11 et D3D12 sur le même GPU. Vérifier la copie avec une grille numérotée.
-- [ ] Afficher en mode réglage puis en mode verrouillé traversant. Tester un raccourci de sortie global et le cas où ce raccourci est déjà utilisé.
-- [ ] Exclure lentille et panneau de la capture. Afficher un motif témoin uniquement sur la surcouche et chercher ce motif dans l’image brute.
+- [x] Capturer un moniteur, découper la zone cliente et transférer l’image entre D3D11 et D3D12 sur le même GPU. Vérifier la copie avec deux grilles de périodes différentes et un motif coloré de coordonnées connues.
+- [x] Afficher en mode réglage puis en mode verrouillé traversant. Tester un raccourci de sortie global et le cas où ce raccourci est déjà utilisé.
+- [x] Exclure lentille et panneau de la capture. Afficher un motif témoin uniquement sur la surcouche et chercher ce motif dans l’image brute.
 - [ ] Tester déplacement, redimensionnement, changement d’échelle, bord d’écran, interruption de capture et reprise. Ajouter l’affichage plein écran sans bordure.
 
 **Pour valider**, mesurer au plus un pixel physique d’erreur sur une mire statique à 100 % et 150 % de mise à l’échelle. Le témoin doit rester absent pendant 60 s de capture animée. Une exclusion refusée masque la surcouche. Dix cycles verrouillage, clic sur une cible sous-jacente et déverrouillage doivent préserver la commande de sortie.
+
+**Vérifié à 250 %** sur l’écran local. L’animation de 60 s ne contient aucun pixel témoin. Les dix cycles ont utilisé la cible renvoyée par Windows et des messages de clic synthétiques. Le retour depuis la géométrie plein écran et la demi-résolution interne ont été testés. Restent les échelles Windows de 100 % et 150 %, les bords, les interruptions et un essai à la souris en jeu. [Détails et commandes](docs/STUDIO.md).
 
 <a id="j5"></a>
 
@@ -87,7 +93,7 @@ L’ordre conseillé pour une personne est J1 → J2 → J3 → J4 → J5 → J6
 
 **Livrable** — La lentille traite une source animée et affiche son coût. [Protocole de mesure](docs/TECHNIQUE.md#mesures)
 
-- [ ] Brancher le même adaptateur NR que le laboratoire. Comparer une capture figée et le résultat hors ligne avec le même état initial.
+- [x] Brancher le même adaptateur NR que le laboratoire. Comparer une capture figée et le résultat hors ligne avec le même état initial.
 - [ ] Traiter d’abord une passe à mouvement nul. Ajouter l’estimation du mouvement sur les captures brutes et comparer les deux chemins sur translation, coupe et défilement d’un HUD.
 - [ ] Réinitialiser les historiques lors des discontinuités. Vérifier le retour à l’image propre après déplacement et changement de source.
 - [ ] Mesurer la capture seule, une passe puis deux et trois si le budget le permet. Pour chaque configuration, réaliser trois essais de 60 s après 10 s de chauffe, en 720p puis 1080p.
@@ -96,6 +102,8 @@ L’ordre conseillé pour une personne est J1 → J2 → J3 → J4 → J5 → J6
 **Pour valider la fonction**, le direct doit rester réactif, sans accumulation d’images en retard. Le rapport donne pour chaque scénario les médianes et p95 des temps, les débits, les pertes et les pics de mémoire. Vérifier visuellement textes, bords mobiles et rémanence après une coupe.
 
 **Cible de confort proposée** — Tenir 30 images distinctes par seconde en moyenne sur chacun des trois essais à 720p, une passe, sur une source stable à 60 i/s. Si elle est manquée, publier le meilleur profil mesuré et ouvrir une tâche d’optimisation. Garder la distinction entre un effet fonctionnel et un profil recommandé pour jouer.
+
+**Premier essai direct** sur mire 400 × 400 à échelle native. Le recadrage brut figé est identique à la source. Le résultat en direct et la première passe du labo coïncident en RGB dans la zone utile. Les [deux essais animés de cinq secondes](docs/STUDIO.md) à 720p dépassent 39 présentations par seconde. Le protocole de confort reste à exécuter.
 
 <a id="j6"></a>
 
@@ -129,4 +137,7 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 |---|---|---|---|
 | 2026-12-26 | J0 | `d820f88` | Inventaire statique, architecture et protocole consignés. [Empreintes et limites](docs/TECHNIQUE.md#inventaire). Aucun essai d’inférence. |
 | 2026-12-26 | J1 | `9c58736` | [Essais J1](docs/BANC.md) sur RTX 4090, pilote 621.01. Debug et Release testés, modèle 310.8.0.0. Rejeu du lac identique dans un processus neuf. |
-| 2026-12-26 | J2 partiel | Laboratoire hors ligne | `j2-canal`, `j2-lake`, `j2-chart`, `j2-canal-long` et `j2-canal-max`. Séries T1 à T4, comparaison HTML et mesures contrôlées. Restent les images réelles, les annotations et le gain externe. |
+| 2026-12-26 | J2 partiel | Laboratoire hors ligne | `j2-canal`, `j2-lake`, `j2-chart`, `j2-canal-long` et `j2-canal-max`. Séries T1 à T4, comparaison HTML et mesures contrôlées. Essais synthétiques initiaux. |
+| 2026-12-26 | J2 | `9f95c39` et `2988e7d` | [Six exécutions](docs/CORPUS.md) et `studio-gain-66512-432112703`. Corpus et gain validés. |
+| 2026-12-26 | J3 | `2988e7d` | RTX 4090, pilote 621.01. Références `j2-canal`, journaux `local/cache/studio-64092-*.log`, série 100 et inspection à 200 %. |
+| 2026-12-26 | J4 et J5 partiels | `2988e7d` | [Tests de capture et d’interface](docs/STUDIO.md), journaux `local/cache/studio-62172-*.log`. 250 %, 720p animé, gain 1 et mouvement nul. |

@@ -2,7 +2,7 @@
 
 [Accueil](../README.md) · [Feuille de route](../ROADMAP.md) · Révision initiale du 26 décembre 2026
 
-**J1 validé le 26 décembre 2026** — [Le banc D3D12](BANC.md) a produit une image DLSS 5 Neural Rendering vérifiable sur RTX 4090 avec la DLL locale, sans jeu lancé. Les sections suivantes décrivent la conception cible. La [feuille de route](../ROADMAP.md) indique ce qui a été exécuté.
+**État du 26 décembre 2026** — Le [banc D3D12](BANC.md) et le [laboratoire interactif](STUDIO.md) ont reproduit les séries sur RTX 4090 avec la DLL locale. La lentille fonctionne en direct sur mire avec une passe. Les sections suivantes décrivent la conception cible. La [feuille de route](../ROADMAP.md) distingue les essais effectués et les vérifications restantes.
 
 [Expérience utilisateur](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Performances](#mesures) · [Risques](#risques)
 
@@ -115,6 +115,16 @@ Les noms décrivent des responsabilités futures. La première livraison ne cré
 <a id="capture"></a>
 
 ## 4. Capture, synchronisation et présentation
+
+### Chemin réalisé dans le prototype
+
+Le panneau Win32 exécute Dear ImGui sur D3D11 et traite les raccourcis. Le [fil de travail](../src/studio.cpp) possède la session WinRT multithread, la capture, la file D3D12, le modèle et la présentation de la lentille. Le panneau reçoit un instantané immuable du résultat. La fermeture continue de traiter les messages de fenêtre pendant la libération de DXGI.
+
+La [capture](../src/capture.cpp) garde une copie GPU du moniteur pour pouvoir redécouper un bureau immobile. Elle prend la plus récente des trois trames WGC disponibles. Une texture BGRA8 partagée et une barrière de synchronisation partagée à valeurs croissantes sérialisent la copie D3D11 et la lecture D3D12. La file attend la fin de chaque soumission dans cette version. Le tampon circulaire et le comptage des pertes décrits plus bas restent des optimisations à mesurer.
+
+Le [shader](../src/blend.cpp) aligne les centres des pixels et les arrondis FP16 sur ceux du banc. Le modèle reçoit des valeurs SDR normalisées. Les interpolations de taille, la réinjection et le gain utilisent la lumière linéaire. Les textures d’historique de travail restent en RGBA16F. La lentille utilise directement une chaîne DXGI `FLIP_DISCARD` sur HWND, sans dépendance à DirectComposition. Le cadre est opaque et reproduit le fond traité à sa position réelle. Une fois verrouillé, il laisse passer les clics et suspend la copie de l’aperçu vers le panneau. Le mode réglage lit un aperçu réduit environ quatre fois par seconde et lors des changements de réglage.
+
+### Cible et optimisations à évaluer
 
 1. **Préparer la zone.** Démarrer en SDR sur un seul écran. Utiliser [Per-Monitor V2](https://learn.microsoft.com/en-us/windows/win32/hidpi/high-dpi-desktop-application-development-on-windows), convertir la zone cliente en pixels physiques et soustraire l’origine signée du moniteur. Recalculer sur déplacement, redimensionnement et `WM_DPICHANGED`. Limiter le rectangle à l’écran choisi. Une lentille à cheval sur deux écrans sera recadrée et signalée.
 2. **Empêcher la recapture.** Avant affichage, demander [WDA_EXCLUDEFROMCAPTURE](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity) pour chaque fenêtre de premier niveau de l’outil. Vérifier le retour et l’absence d’un motif témoin dans les pixels capturés. Masquer la surcouche en cas d’échec. La boucle expérimentale se fera entièrement en mémoire.

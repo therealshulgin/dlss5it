@@ -1,6 +1,6 @@
 # Banc d’essai Windows
 
-[Accueil](../README.md) · [Conception](TECHNIQUE.md) · [Feuille de route](../ROADMAP.md)
+[Accueil](../README.md) · [Conception](TECHNIQUE.md) · [Corpus J2](CORPUS.md) · [Feuille de route](../ROADMAP.md)
 
 Le banc en ligne de commande traite un PNG SDR ou génère une mire et deux scènes de référence. Tous les résultats restent dans le dossier indiqué par `--out`. Chaque lancement exige un **nouveau dossier** pour éviter d’écraser une expérience.
 
@@ -19,7 +19,7 @@ Dans PowerShell à la racine du dépôt, avec Visual Studio Build Tools 2022 x64
 .\tools\build.ps1 -Config Release -GpuTests
 ```
 
-Le script `get-ngx.ps1` vérifie les empreintes des cinq fichiers issus de [NVIDIA/DLSS, révision 9981c63](https://github.com/NVIDIA/DLSS/tree/9981c6350dc58c0ce21f024fd65e31e851c31689). Ils restent sous `local/ngx/`. Les fichiers déjà présents sont vérifiés sans téléchargement. Aucun poids de modèle n’est récupéré. Les tests CPU vérifient les PNG et le refus des modèles absent ou incorrect. L’option `-GpuTests` ajoute une copie réelle sur RTX 4090, sans inférence.
+Le script `get-ngx.ps1` vérifie les empreintes des cinq fichiers issus de [NVIDIA/DLSS, révision 9981c63](https://github.com/NVIDIA/DLSS/tree/9981c6350dc58c0ce21f024fd65e31e851c31689). Ils restent sous `local/ngx/`. Les fichiers déjà présents sont vérifiés sans téléchargement. Aucun poids de modèle n’est récupéré. Les tests CPU vérifient les PNG et le refus d’un modèle absent ou incorrect. L’option `-GpuTests` ajoute les contrôles de copie et de [gain externe](#gain) sur GPU, sans inférence.
 
 ## Une passe avec témoin
 
@@ -91,7 +91,7 @@ Le script appelle le banc avec `--passes` et crée un `manifest.json` avec les e
 
 ### Observations sur les premières séries
 
-Chaque scène a produit 40 évaluations et 44 PNG numérotés avec l’étape initiale de chaque série. Les quatre premières passes coïncident et les dix images traitées de T1 sont identiques dans chaque scène. Un rejeu du canal dans un autre processus a reproduit chaque PNG des quatre séries.
+Chaque scène a produit 40 évaluations et 44 PNG numérotés avec l’étape initiale de chaque série. La passe 1 est identique dans les quatre séries et les dix images traitées de T1 sont identiques dans chaque scène. Un rejeu du canal dans un autre processus a reproduit chaque PNG des quatre séries.
 
 | Scène | Écart moyen RGB à l’original, passe 1 | T2, passe 10 | T3, passe 10 | T4, passe 10 |
 |---|---:|---:|---:|---:|
@@ -102,3 +102,23 @@ Chaque scène a produit 40 évaluations et 44 PNG numérotés avec l’étape in
 Dans `j2-canal-long`, les dix premières sorties T2 reproduisent exactement la série courte. À la passe 10, les couleurs des façades sont déjà délavées. À 35, des étages se rejoignent et les toits à gauche sont entamés. À 70, les lignes de fenêtres fusionnent en bandes et les reflets se fragmentent. À 100, les maisons ressemblent à une structure continue avec des tours arrondies. L’écart atteint 0,19427. Ce sont des repères visuels sur une scène synthétique, sans seuil universel d’hallucination.
 
 L’intensité 0 donne l’original sur le canal et 0,5 réduit approximativement de moitié l’écart de la première passe. Les dix PNG du canal à intensités 1 et 2 sont identiques, tout comme ceux du lac à 1 et 5. À réglages égaux par ailleurs, une tonalité de 4 ou une structure de 5 changent chacune la première passe du canal. Leur combinaison à la dixième passe donne un écart de 0,40655, avec des reflets cyan et des hautes lumières très fortes. Les styles 1 et 2 et la désactivation du masque ont produit des écarts distincts. Ces observations concernent ce runtime, ces images et cette configuration.
+
+### Validation sur jeu, photo et mire
+
+Le [rapport du corpus J2](CORPUS.md) donne les sources, les commandes, les six dossiers de mesures et les coordonnées des détails examinés. Le 26 décembre 2026, sur RTX 4090, deux exécutions par image ont produit 240 évaluations. La seconde a reproduit **132 PNG numérotés sur 132** à l’octet près. Les témoins de conversion et les passes 0 coïncident avec les originaux réencodés.
+
+Dans Wesnoth, le compteur de vie « 33/39 » passe sous la moitié de son nombre initial de pixels nettement verts à la passe 7, dans les deux séries avec réinjection. Le texte reste lisible à la passe 10. Sur la photo de Curiosity, le ciel s’assombrit dès la première passe. Sur la mire, le jaune pâlit. Ces observations sur images fixes ne permettent pas de fixer un seuil général d’hallucination.
+
+<a id="gain"></a>
+
+### Gain externe du laboratoire
+
+Le laboratoire applique le gain à l’affichage et à l’export, après le calcul de la passe sélectionnée. L’historique conserve les résultats bruts du modèle pour les passes suivantes. Le banc `lab.ps1` fournit la référence sans amplification. L’option `-Intensity` règle la force interne du modèle.
+
+Le [shader](../src/blend.cpp) calcule `original + g × (sortie − original)` en lumière linéaire. Sur une même passe, choisir **0** pour retrouver l’original, **1** pour voir la sortie du modèle et **2** pour doubler l’écart en lumière linéaire. À 2, des composantes peuvent sortir de la plage SDR et être écrêtées dans le PNG.
+
+Le [test GPU de mélange](../tests/blend_tests.cpp) a réussi sur RTX 4090. À 0 et à 1, il compare bit à bit les composantes RGBA16F de deux images opaques avec les résultats attendus, à résolution égale. L’essai distinct à gain 2 vérifie la formule sur deux gris à un niveau près en 8 bits et la conservation des valeurs supérieures à 1 en sortie flottante. Pour rejouer ce contrôle sans charger le modèle, utiliser `-GpuTests` lors de la [compilation](#compiler-et-tester).
+
+Le [test d’export du laboratoire](../tests/studio_tests.cpp) reprend la passe 10 de T2 sur le canal aux gains 0, 1 et 2. Il enregistre les trois PNG sous `runs/studio-gain-*/`, avec le gain dans chaque nom de fichier. Il relit les PNG, compare leurs composantes RGB à l’aperçu et consigne dans `verification.log` les comparaisons avec l’original et la passe sans amplification.
+
+Dans `runs/studio-gain-66512-432112703/`, le gain 0 reproduit les composantes RGB de la source, le gain 1 celles du PNG de référence T2. Le gain 2 change 772 353 composantes par rapport au gain 1. Les trois contrôles ont réussi.

@@ -2,12 +2,19 @@
 
 Une lentille Windows pour appliquer **DLSS 5 Neural Rendering** à une zone du bureau et observer comment l’image évolue quand le modèle retraite sa propre sortie.
 
-**État au 26 décembre 2026** · Le banc d’images fixes fonctionne sur RTX 4090. La lentille Windows reste à développer. Le dépôt ne fournit ni modèle ni bibliothèque NVIDIA. [Compiler et lancer le banc](docs/BANC.md).
+**Version locale du 26 décembre 2026** · Le laboratoire interactif et la lentille Windows fonctionnent sur RTX 4090. Le direct expérimental applique une passe par image. Pour enchaîner les passes sur la même image, figer la zone dans le labo. Le dépôt ne fournit ni modèle ni bibliothèque NVIDIA.
+
+## Essayer la lentille
+
+Sur la machine de test déjà configurée, ouvrir `build/Release-ON/Release/DLSS5IT.exe`. Choisir **Lentille en jeu → Ouvrir la lentille**. Déplacer le cadre orange sur un jeu fenêtré ou sans bordure. **Ctrl + Alt + L** rend les clics au jeu. **Ctrl + Alt + X** coupe la capture et masque la lentille.
+
+**Ctrl + Alt + C** envoie l’image brute au laboratoire. Choisir **Lancer** pour atteindre dix passes, puis glisser le séparateur. **Boucle** continue jusqu’à la pause. [Installation, raccourcis et limites](docs/STUDIO.md).
 
 | Pour… | Ouvrir |
 |---|---|
 | Comprendre les choix techniques, les trois modes d’affichage et les expériences | [Dossier technique](docs/TECHNIQUE.md) |
 | Suivre le développement, ses dépendances et ses critères de validation | [Feuille de route](ROADMAP.md) |
+| Examiner les effets sur une capture de jeu et une photo | [Corpus et mesures J2](docs/CORPUS.md) |
 | Identifier la bonne DLL locale | [Inventaire et empreintes](docs/TECHNIQUE.md#inventaire) |
 | Comparer dix passes dans des conditions reproductibles | [Protocole expérimental](docs/TECHNIQUE.md#protocole) |
 | Consulter le détail du premier jalon | [Premier lot de travail](ROADMAP.md#premier-lot) |
@@ -22,10 +29,10 @@ Après la [configuration du banc](docs/BANC.md), lancer cette commande dans Powe
 
 [Explorer 100 passes, ajuster la force ou utiliser son propre PNG](docs/BANC.md#laboratoire).
 
-## Deux usages visés
+## Deux usages
 
 - **Direct** · Poser la lentille sur une photo, un film ou un jeu fenêtré. Déplacer le cadre, le verrouiller pour laisser passer les clics ou étendre l’effet à tout l’écran.
-- **Laboratoire** · Figer une image, pousser les réglages, avancer passe par passe, comparer avec l’original et exporter la séquence. En boucle continue, régler la part de la sortie précédente réinjectée à chaque étape.
+- **Laboratoire** · Figer une image, pousser les réglages, avancer passe par passe, comparer avec l’original et exporter le PNG sélectionné. En boucle continue, régler la part de la sortie précédente réinjectée à chaque étape. Le banc en ligne de commande permet d’exporter toute la séquence.
 
 ## Première mesure
 
