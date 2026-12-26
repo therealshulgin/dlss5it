@@ -1,0 +1,33 @@
+# Environnement de travail, bibliothèques et données locales
+/local/
+/runtime/
+/runs/
+/captures/
+/logs/
+/external/private/
+*.local.json
+*.dll
+*.addon64
+*.rar
+*.zip
+*.7z
+
+# CMake, Visual Studio, DXC
+/build/
+/out/
+/cmake-build-*/
+/.vs/
+/CMakeUserPresets.json
+*.user
+*.suo
+*.exe
+*.pdb
+*.obj
+*.lib
+*.exp
+*.ilk
+*.cso
+*.dxil
+*.dmp
+*.log
+imgui.ini
