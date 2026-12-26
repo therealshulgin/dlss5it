@@ -2,7 +2,7 @@
 
 [Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État du 26 décembre 2026
 
-**V1 locale livrée. J1 à J6 validés sur RTX 4090, sous Windows 11 avec un moniteur SDR.** Ouvrir `build/V1/Release/DLSS5IT.exe`. [Guide](docs/STUDIO.md) · [Validation et limites](docs/VALIDATION.md) · [Compatibilité](docs/COMPATIBILITE.md) · [Dérives jusqu’à 200 passes](docs/DERIVES.md) · [Mouvement](docs/MOUVEMENT.md).
+**V1.1 locale disponible sur RTX 4090, sous Windows 11 avec un moniteur SDR.** Ouvrir `build/V1.1/Release/DLSS5IT.exe`. [Régler les trois effets](docs/STUDIO.md#effets) · [Validation de la mise à jour](docs/VALIDATION.md#version11) · [Mesures de latence](docs/LATENCE.md) · [Compatibilité de la V1](docs/COMPATIBILITE.md).
 
 ## Vue d’ensemble
 
@@ -15,6 +15,8 @@
 | [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | Validé en SDR sur un écran |
 | [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | Validé, 1 à 100 passes et 48 essais longs |
 | [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Validé, 168 combinaisons et 30 min de traitement actif |
+
+Les jalons J1 à J6 correspondent à la V1. La [mise à jour V1.1](#version11) ajoute le guidage matériel, la stabilisation, les zones du HUD et le nouveau panneau de contrôle.
 
 Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 720p et 1080p avec le plein écran à quatre échelles. Les tests de compatibilité et d’endurance utilisent la version instrumentée avec des [sources contrôlées](docs/SOURCES.md). La compilation de livraison sans sondes a été démarrée séparément.
 
@@ -122,19 +124,28 @@ Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 72
 
 **J6 validé le 26 décembre 2026.** Les trois modes ont traité les huit sources à sept réglages chacun. Le cadre libre a aussi traité Chrome et Blender. L’essai sur émulateur a utilisé un programme de test original. Les 24 séquences d’[endurance](docs/VALIDATION.md) ont alterné les trois modes dans le même processus, avec 20 arrêts et quatre gels au laboratoire. Aucune fenêtre orpheline ni hausse continue de mémoire observée aux points de repos.
 
-## Après la première version
+<a id="version11"></a>
 
-**V1 livrée à la révision `eb3433e`.** Le [banc NVIDIA Optical Flow](docs/OPTICAL-FLOW.md) reste séparé de l’application. La première mesure a montré un défaut sur le panoramique lent. La stabilisation des correspondances exactes le corrige sur la mire et réduit la variation de 62,4 % sur le mouvement rapide. Avant toute intégration en direct, vérifier les mouvements fractionnaires, les occultations et le coût sans relecture CPU.
+## V1.1 · Mouvement, HUD et latence
+
+- [x] Proposer [NVIDIA Optical Flow](docs/OPTICAL-FLOW.md) dans les trois modes avec profils équilibré et détaillé. Garder les images et les vecteurs en mémoire vidéo.
+- [x] Stabiliser la dernière passe par reprojection, y compris sans Optical Flow. Vérifier les occultations sur des mires, les changements de dimensions et la baisse de variation sur translation.
+- [x] Restituer les pixels du HUD après traitement et permettre de tracer jusqu’à quatre zones sur le plan ou l’aperçu en direct. Vérifier le redimensionnement de la fenêtre.
+- [x] Rendre les trois options indépendantes. [Contrôler](docs/VALIDATION.md#version11) les huit combinaisons par mode, la boucle, les profils et le retour à l’original.
+- [x] Refaire le panneau, séparer rendu et modèle, vérifier le tracé et préserver les profils V1.
+- [x] Réduire la [latence médiane](docs/LATENCE.md) de 64,53 à 56,96 ms en suivi 1080p à une passe. Maintenir environ 60 images distinctes par seconde sur trois essais de 60 s.
+
+## Après la V1.1
 
 | Piste | Condition pour l’ouvrir |
 |---|---|
-| NVIDIA Optical Flow et profondeur estimée | Artefacts de mouvement ou d’occlusion reproductibles malgré le guidage de base |
-| Masques manuels, protection du HUD et profils par application | Déformation répétée de zones connues, visible dans le corpus |
+| Profondeur estimée et optimisation du mouvement sur scènes réelles | Artefacts de mouvement ou d’occlusion reproductibles malgré le guidage de base |
+| Détection automatique du HUD et profils par application | Déformation répétée de zones connues, visible dans le corpus |
 | HDR, plusieurs écrans et configurations multi-GPU | Parcours SDR stable et matériel de comparaison disponible |
 | Export vidéo original et traité, balayage automatique des réglages | Séries d’images reproductibles, débit d’écriture et espace disque mesurés |
 | Comparaison de versions de DLSS-NR | Nouvelle variante identifiée et validée séparément par J1, sur les mêmes témoins |
 
-Le premier [masque manuel hors écran](docs/DERIVES.md) conserve le compteur de vie original jusqu’à 200 passes. Il reste à intégrer le choix de zone à la présentation, à définir son comportement après redimensionnement et à vérifier le résultat en mouvement. La profondeur, les profils automatiques par application, les optimisations supplémentaires du multipasse, l’export vidéo, le HDR et le multi-écran restent des pistes ultérieures.
+Le [masque manuel hors écran](docs/DERIVES.md) conserve le compteur de vie original jusqu’à 200 passes. En direct, les zones suivent les proportions du rectangle affiché. Il reste à comparer des caméras à mouvement fractionnaire sur des jeux réels et à mesurer la latence physique à l’écran.
 
 ## Journal de validation
 
@@ -164,3 +175,5 @@ Le premier [masque manuel hors écran](docs/DERIVES.md) conserve le compteur de 
 | 2026-12-26 | Après V1 · Optical Flow | Banc CUDA hors écran | `flow-20261226-151753-1` et `flow-20261226-151802-2`. 250 lignes par série, 45 PNG identiques entre les séries. 10 tests sur 10 avec CUDA. Les 33 PNG de J5 sont reproduits dans `motion-20261226-151912`. |
 | 2026-12-26 | Après V1 · Stabilité | Extension de `3d2dff9` | `grid-20261226-152034-1` et `grid-20261226-152044-2`, 51 PNG identiques entre les séries, témoins reproduits et baisse de la variation sur cinq zones synthétiques. |
 | 2026-12-26 | Après V1 · HUD | Extension de `346f556` | `hud-20261226-152311`, dix images de Wesnoth et un bandeau de test. Vérification RGBA exacte à l’intérieur et à l’extérieur du rectangle. 11 tests sur 11 en Release avec les deux bancs facultatifs. |
+| 2026-12-26 | V1.1 · Moteur et panneau | `6edcf5a`, `18fc9bb` | `sources-20261226-195211-664-62328`, 42 contrôles en direct. Tracé, stockage et suivi vérifiés. [Rapport](docs/VALIDATION.md#version11). |
+| 2026-12-26 | V1.1 · Délai | `6590c9e`, `18fc9bb` | `bench-42992-463538250`, 10 801 changements, 5,01 ms de médiane après capture. [Comparaison](docs/LATENCE.md). |

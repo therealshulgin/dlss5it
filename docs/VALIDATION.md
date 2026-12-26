@@ -12,6 +12,32 @@ Les raccourcis sont réservés auprès de Windows. Le banc les actionne via les 
 
 Pour amorcer la matrice, le [lanceur](SOURCES.md) a effectué un clic Windows au centre de la première mire, avant le test de la lentille. Le journal `runs/sources-20261226-143346-140-29076/1-chart/pointer.log` confirme les deux événements. Les contrôles traversants sont restés synthétiques.
 
+<a id="version11"></a>
+
+## V1.1 · Options du direct et interface
+
+La [V1.1 locale](STUDIO.md#effets) repose sur les révisions `6edcf5a`, `6590c9e` et `18fc9bb`. Les vérifications supplémentaires portent sur les trois modes, sur vidéo et sur mire. Les résultats V1 plus bas conservent leurs dates et leurs binaires. La matrice historique complète et l’endurance de 30 minutes n’ont pas été répétées pour cette mise à jour.
+
+| Contrôle | Résultat et preuve locale |
+|---|---|
+| Options indépendantes | 14 contrôles par mode, 42 réussis dans `runs/sources-20261226-195211-664-62328/1-video/ui-test.log`. Les huit combinaisons à une passe, les trois effets à trois passes, la coupure de l’effet puis sa reprise, le profil détaillé, les dix passes et la boucle ont été vérifiés. |
+| Pixels | Le [test vidéo](../tests/features_test.hpp) lit une zone de 512 × 192 dans le lecteur local. Pour chaque présentation sondée avec protection, les 49 152 pixels de la moitié protégée ont conservé le RGB d’origine. Des pixels de l’autre moitié ont changé sous traitement. En témoin, les deux moitiés correspondent à l’original. Les modes A et B utilisent 1280 × 720, le mode C affiche 3840 × 2160 avec calcul 1920 × 1080. |
+| Déplacement et nouvelle taille | [Suivi de fenêtre](../tests/window_smoke.hpp), trois passes avec les trois options. Sur l’intérieur de la mire, protection du demi-cadre gauche jusqu’à x = 247 à 495 × 321 puis x = 267 à 536 × 308. Les 72 895 puis 75 919 pixels différents à droite confirment le traitement. Clics traversants, suspension, reprise, passage plein écran et retour via le laboratoire réussis. Journal `local/cache/window-test-53336.log`. |
+| Édition | Le [test du panneau](../tests/design_test.hpp) envoie les événements de souris uniquement au contexte ImGui de l’application. À 240 ppp, activation des trois réglages, tracé à moins de 0,005 des coordonnées normalisées prévues et désactivation sans couper le modèle. Journal `local/cache/design-test-65080.log`. Contrôle visuel du direct et du laboratoire sur scènes internes. |
+| Profils et retour à la V1 | Les tests de préférences lisent les deux versions de fichier. Les trois profils et les trois modes survivent à la relecture, sans déclenchement de la capture. Le fichier du test est isolé dans `runs/profiles-47780-463871140/`. |
+| Stabilisation | À force 0,60, le [test GPU de translation](../tests/stabilizer_tests.cpp) réduit la variation RGB moyenne de 6 à 2,258 niveaux, puis à 2,262 avec capture deux fois plus grande. Neuf paires par taille, oscillation imposée de ±3 et mouvement connu. Le test isole le filtre sans inférence. Les bords découverts conservent les nouveaux pixels. |
+| Non-régression | 13 tests CTest sur 13 réussis en Debug et en Release dans `build/Quality` avec les deux bancs facultatifs. Tests Studio avec le modèle réel, exports, reprise après perte simulée du périphérique et séries jusqu’à 100 passes réussis. Journaux `local/cache/quality-ctest.log`, `quality-debug.log`, `quality-studio.log`, `smoke-59744.log`. |
+| Latence | [Trois essais de 60 s](LATENCE.md), 10 801 changements de contenu en 1080p, une passe, aucun abandon WGC observé. Médiane 56,96 ms entre les deux appels à présentation, dont 5,01 ms après capture. |
+
+Les tests d’interface et de capture utilisent les sondes d’une compilation de validation. La version utilisée au quotidien se construit séparément. Pour la reproduire avec MSVC, le kit CUDA et les [dépendances locales](STUDIO.md), lancer les commandes suivantes.
+
+```powershell
+cmake -S . -B build/V1.1 -G "Visual Studio 17 2022" -A x64 -DLENS_NGX=ON -DLENS_STUDIO=ON -DLENS_OPTICAL=ON -DBUILD_TESTING=OFF
+cmake --build build/V1.1 --config Release --target DLSS5IT --parallel 1
+```
+
+Démarrage de cette compilation sans sondes avec `--demo`, titre **DLSS5IT**, dix passes terminées et sortie normale. Journal `local/cache/studio-59664-463904281.log`. Empreinte SHA-256 de `build/V1.1/Release/DLSS5IT.exe` sur ce poste, `2868805EE6CC2609C23354945EE0C15A3CD66D3588D4BD7C77CBC4CA0422FCFE`.
+
 ## Compilation et démarrage de la V1
 
 Le code applicatif de `b2b735c` a été compilé depuis un dossier neuf, avec les dépendances locales du [banc](BANC.md#compiler-et-tester). Depuis la racine et avec CMake dans le chemin de recherche, reproduire la compilation ainsi.

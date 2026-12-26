@@ -2,6 +2,8 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Mouvement](MOUVEMENT.md) · [Validation](VALIDATION.md)
 
+**V1.1 · [Nouvelles mesures de latence](LATENCE.md)**. À une passe en 1080p, la médiane entre applications descend à 56,96 ms. Avec les trois options en profil équilibré, l’essai court donne 58,57 ms. Les tableaux ci-dessous restent ceux de la V1.
+
 **À une passe en suivi 1080p, la lentille a présenté 60 images vidéo distinctes par seconde.** Les trois essais ont chacun atteint 3 600 images distinctes sur 60 s. Le temps GPU médian est de 3,68 ms. Le délai médian entre l’appel de présentation du lecteur et celui de la lentille est de 64,53 ms, proche de quatre périodes d’affichage à 60 Hz. Une cadence régulière peut donc coexister avec un retard sensible aux commandes.
 
 ## Réglages de départ

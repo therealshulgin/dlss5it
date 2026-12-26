@@ -4,7 +4,7 @@
 
 **DLSS5IT traite les pixels que Windows autorise à capturer.** La fenêtre flottante restitue une image opaque au même emplacement que la source. Une fois verrouillée, elle laisse passer les clics. L’impression de transparence dépend de l’alignement spatial et du délai entre la capture et la présentation. Le modèle reçoit l’image finale avec son texte et son interface. Il n’a pas accès à la scène 3D du jeu.
 
-Ce dossier décrit les chemins présents dans le code de la V1. Le [plan d’essais](PLAN-V1.md) fixe le périmètre. Les [jalons](../ROADMAP.md) et le [rapport de validation](VALIDATION.md) précisent les contrôles exécutés et leurs limites. Les deux cibles facultatives ajoutées ensuite, [nvof-tests](OPTICAL-FLOW.md) et [lens-hud](DERIVES.md), sont des expériences hors écran. Elles ne changent ni les dépendances ni le traitement de l’application livrée.
+Ce dossier décrit les chemins présents dans le code de la V1.1. Les [mesures de latence](LATENCE.md) distinguent le délai côté source du traitement après capture. Le [plan d’essais](PLAN-V1.md) fixe le périmètre. Les [jalons](../ROADMAP.md) et le [rapport de validation](VALIDATION.md) précisent les contrôles exécutés et leurs limites. Les cibles [nvof-tests](OPTICAL-FLOW.md) et [lens-hud](DERIVES.md) isolent les expériences hors écran. L’option `LENS_OPTICAL=ON` active le chemin matériel dans l’application. Elle requiert les en-têtes NVIDIA Optical Flow et le kit CUDA à la compilation.
 
 [Modes](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Mesures](#mesures) · [Limites et reprise](#risques)
 
@@ -100,7 +100,7 @@ La file ordinaire accepte 12 commandes. Les sélections de passe successives se 
 
 Les [préférences](../src/preferences.hpp) enregistrent séparément les valeurs courantes et trois profils nommés. **Direct** commence à une passe en direct, **Laboratoire** à dix et **Expérimental** à vingt avec une échelle de 50 % et la plage de forces étendue. Chaque profil contient les réglages des deux usages. Charger un profil ne démarre aucune capture. **Sauver** remplace le profil sélectionné. Une fermeture normale conserve aussi l’onglet, le mode, le rectangle libre, l’affichage des statistiques et la vue de comparaison.
 
-Le format texte versionné `DLSS5IT 1` est limité à 8 192 octets. La lecture vérifie les domaines numériques, les dimensions, le marqueur final et l’absence de données supplémentaires. `local/preferences-v1.txt` est remplacé après écriture et vidage d’un fichier temporaire voisin. Un fichier invalide suspend la sauvegarde automatique jusqu’à un enregistrement explicite. Aucun titre d’application, chemin d’image, identifiant de fenêtre ou pixel n’y figure. Le suivi requiert une nouvelle sélection après redémarrage.
+Le format texte versionné `DLSS5IT 2` ajoute les options de mouvement, la force de stabilisation et jusqu’à quatre rectangles par profil. Le lecteur accepte aussi `DLSS5IT 1`. Le fichier est limité à 8 192 octets. La lecture vérifie les domaines numériques, les dimensions, le marqueur final et l’absence de données supplémentaires. Si `local/preferences-v2.txt` est absent, la V1.1 peut initialiser ses réglages depuis `local/preferences-v1.txt`. Seul `local/preferences-v2.txt` est remplacé après écriture et vidage d’un fichier temporaire voisin. Un fichier invalide suspend la sauvegarde automatique jusqu’à un enregistrement explicite. Aucun titre d’application, chemin d’image, identifiant de fenêtre ou pixel n’y figure. Le suivi requiert une nouvelle sélection après redémarrage.
 
 <a id="capture"></a>
 
@@ -130,7 +130,7 @@ Le suivi se suspend lorsque la cible est réduite, masquée, hors de tous les mo
 
 Le contexte `CaptureContext` appartient au fil de travail. Il permet de réutiliser le périphérique D3D11 et la synchronisation entre les ouvertures. Chaque source possède sa propre session. L’arrêt libère la session et ses textures de recadrage. Une reconnexion après erreur recrée aussi le contexte.
 
-Le pool `CreateFreeThreaded` possède trois surfaces BGRA8. `FrameArrived` signale un événement. En direct ordinaire, le fil attend au plus 8 ms avant de réexaminer l’état. Il retire au plus trois trames à la fois, garde la plus récente lue et compte celles qu’il a écartées. En A, une copie GPU du moniteur permet de recadrer un bureau immobile. En C, la texture partagée contient déjà cette copie. En B, seul le rectangle client est publié.
+Le pool `CreateFreeThreaded` possède deux surfaces BGRA8. `FrameArrived` signale un événement. En direct ordinaire, le fil attend au plus 8 ms avant de réexaminer l’état. Il retire jusqu’à deux trames, garde la plus récente lue et compte les abandons. Après quatre arrivées traitées en retard, il peut attendre une trame plus récente pendant 8 ms au maximum, une fois par seconde au plus. Il conserve l’image disponible pendant cette attente. La [mesure du retard](../src/capture.cpp) repose sur l’heure du signal de capture. En A, une copie GPU du moniteur permet de recadrer un bureau immobile. En C, la texture partagée contient déjà cette copie. En B, seul le rectangle client est publié.
 
 Le moteur sélectionne via DXGI un adaptateur matériel NVIDIA dont le nom contient `RTX 4090` et demande D3D12 au niveau 12_0. Le périphérique D3D11 de capture utilise le même identifiant d’adaptateur `LUID`. Une texture BGRA8 et une [barrière de synchronisation partagée](https://learn.microsoft.com/en-us/windows/win32/api/d3d11_4/nf-d3d11_4-id3d11device5-opensharedfence) suffisent pour le transfert.
 
@@ -144,7 +144,7 @@ Le chemin SDR traite les composantes RGB comme des valeurs sRGB. Les textures de
 
 L’échelle interne du direct va de 12,5 à 100 %. Chaque dimension est arrondie indépendamment puis bornée entre 64 et 8 192 px. Sur une source de 3 840 × 2 160, les préréglages ⅓, ½, ⅔ et 1 donnent 720p, 1080p, 1440p et 2160p. Le modèle garde la même résolution en entrée et en sortie. Le shader remet le résultat à la taille exacte du rectangle pour la présentation.
 
-Le dernier lot D3D12 regroupe composition et copie vers le tampon DXGI. La chaîne de la lentille utilise deux tampons RGBA8 en `FLIP_DISCARD` et `Present(0, 0)`. Le panneau D3D11 a sa propre chaîne avec `Present(1, 0)`. Lorsque le panneau est ouvert, le moteur lui transmet un aperçu CPU limité à 640 × 420 px, environ toutes les 250 ms et lors des changements. Le verrouillage supprime cette lecture. Une source immobile permet de redessiner à partir des textures conservées.
+Le dernier lot D3D12 regroupe composition et copie vers le tampon DXGI. La chaîne de la lentille utilise quatre tampons RGBA8 en `FLIP_DISCARD` et `Present(0, 0)`. Le panneau D3D11 a sa propre chaîne avec `Present(1, 0)`. Lorsque le panneau est ouvert, le moteur lui transmet un aperçu CPU limité à 640 × 420 px, environ toutes les 250 ms et lors des changements. Le verrouillage supprime cette lecture. Une source immobile permet de redessiner à partir des textures conservées.
 
 <a id="modele"></a>
 
@@ -179,9 +179,17 @@ Ce contrat expérimental est propre à la DLL identifiée. L’hôte ne transmet
 
 ### Mouvement et coupes
 
-En direct, le shader compare deux captures brutes successives. Par bloc de 16 × 16 px de calcul, il cherche un déplacement entier de −7 à +7 sur chaque axe à partir de 64 échantillons de luminance. Un résultat peu fiable revient à zéro. Le vecteur indique la direction **du pixel courant vers son emplacement dans l’image précédente**, en pixels de calcul. Le moteur le transmet à la première passe avec historique temporel, hors remise à zéro, si l’estimation est activée. Les passes suivantes observent la même capture et utilisent zéro.
+En estimation standard, le shader compare deux captures brutes successives. Par bloc de 16 × 16 px de calcul, il cherche un déplacement entier de −7 à +7 sur chaque axe à partir de 64 échantillons de luminance. Un résultat peu fiable revient à zéro. Le vecteur indique la direction **du pixel courant vers son emplacement dans l’image précédente**, en pixels de calcul. Le moteur le transmet à la première passe avec historique temporel, hors remise à zéro, si l’estimation est activée. Les passes suivantes observent la même capture et utilisent zéro.
 
 En boucle vivante ou en direct simple passe avec historique, le moteur contrôle aussi les coupes, même lorsque les vecteurs sont désactivés. Il compare 256 zones de 16 échantillons RGB et ne rapatrie qu’un score de quatre octets. À partir de 0,16, il réinitialise la chaîne avant l’évaluation. Un flash peut déclencher une fausse coupe. Un mouvement trop rapide, une occultation ou deux objets dans le même bloc peuvent fausser les vecteurs.
+
+### Mouvement, filtrage et restauration du HUD en V1.1
+
+Les modes A, B et C partagent les mêmes étapes. Les paramètres sont indépendants du choix de source.
+
+1. Quand [Optical Flow](OPTICAL-FLOW.md) est actif, le champ matériel remplace les vecteurs par blocs. Le modèle garde un historique sur la première passe. En multipasse hors boucle, une session distincte suit les premières passes consécutives. La deuxième passe réinitialise la session ordinaire et conserve la couleur réinjectée. Le choix de profil, un changement de dimensions et une coupe invalident la référence.
+2. La [stabilisation](../src/stabilizer.cpp) est facultative. Sans Optical Flow, elle demande à l’estimateur standard le déplacement nécessaire à la reprojection. Elle travaille à la résolution de calcul sur la dernière sortie et le résultat filtré précédent. Le poids historique maximal vaut 0,8 fois la force. Il décroît entre 0,008 et 0,07 d’écart maximal RGB entre captures brutes alignées. Le filtre limite l’historique aux couleurs des quatre voisins et du centre avec une marge de 0,018 et un écart maximal de 0,09 au centre. Un point projeté hors champ ou une référence absente laisse la sortie intacte. La boucle réinjecte la sortie du réseau avant filtrage.
+3. Le [compositeur](../src/blend.cpp) convertit les coordonnées normalisées des zones protégées à la taille de présentation. Il restitue le RGB de la source dans leur union, même à échelle réduite ou avec gain, comparaison et indicateur de passes. Aucun masque du HUD n’entre dans les vecteurs, le modèle ou le filtre. Un changement de rectangle peut donc être affiché sans relancer le réseau.
 
 Les [essais de mouvement](MOUVEMENT.md) comparent les vecteurs nuls, estimés, inversés et doublés. Face aux vecteurs nuls, la variation RGB après compensation diminue de 62 % sur le panoramique synthétique et de 30 % sur le texte défilant. Ces séquences courtes isolent la convention des vecteurs. La qualité en jeu doit être évaluée séparément.
 
@@ -197,7 +205,7 @@ L’interface propose par défaut les intervalles 0 à 1. Le mode étendu ouvre 
 
 Le direct accepte **1 à 100 passes par image**. La première reçoit la capture courante. Chaque suivante reprend la sortie FP16 de la précédente par échange des deux textures, sans copie supplémentaire et sans conversion en PNG. L’image n’est présentée qu’une fois la série achevée. Pendant les longues séries, le fil publie la progression environ toutes les 50 ms entre deux évaluations.
 
-En direct ordinaire, une seule passe avec historique permet au modèle de réutiliser son état d’une capture à l’autre. Avec plusieurs passes, la première remet cet état à zéro à chaque nouvelle capture. La case d’historique s’applique alors aux passes d’une même image. La désactiver impose `Reset = 1` à toutes les passes.
+En direct ordinaire sans Optical Flow, une seule passe avec historique permet au modèle de réutiliser son état d’une capture à l’autre. Avec plusieurs passes, la première remet cet état à zéro à chaque nouvelle capture. La case d’historique s’applique alors aux passes d’une même image. La désactiver impose `Reset = 1` à toutes les passes.
 
 La charge peut réduire le débit. Le moteur conserve le nombre de passes et l’échelle choisis. Si les paramètres de calcul ou la source changent, l’interruption entre deux évaluations évite de publier une série devenue obsolète. Une évaluation GPU déjà soumise doit finir.
 

@@ -4,7 +4,7 @@
 
 ## Premier essai en une minute
 
-Ouvrir `build/V1/Release/DLSS5IT.exe` depuis l’Explorateur. Au premier lancement, **Direct** est sélectionné. Les lancements suivants restaurent les derniers réglages sans démarrer la capture. L’option `--direct` force l’onglet Direct et `--demo` calcule dix passes sur Canal dans le labo.
+Ouvrir `build/V1.1/Release/DLSS5IT.exe` depuis l’Explorateur. Au premier lancement, **Direct** est sélectionné. Les lancements suivants restaurent les derniers réglages sans démarrer la capture. L’option `--direct` force l’onglet Direct et `--demo` calcule dix passes sur Canal dans le labo.
 
 1. Ouvrir une photo bien détaillée. Dans **Direct → Cadre libre**, cliquer sur le plan du moniteur pour placer le cadre. Choisir **1×** et une échelle de **100 %**.
 2. Cliquer sur **Ouvrir la lentille**, placer le cadre sur la moitié de la photo puis **Verrouiller**. Le cadre devient traversant. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
@@ -38,21 +38,41 @@ Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. 
 
 Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si E ou les touches de pages sont indisponibles, utiliser **Activer le modèle** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
 
+<a id="effets"></a>
+
+## Régler le mouvement et protéger le HUD
+
+Dans **Direct → Rendu**, les trois interrupteurs fonctionnent en cadre libre, en suivi de fenêtre et en plein écran. Ils sont éteints à la première utilisation. On peut les combiner pendant le traitement. **Ctrl + Alt + L** rappelle le panneau. **Ctrl + Alt + E** coupe tout le traitement et le rétablit avec les réglages choisis.
+
+| Interrupteur | Premier essai | Ce qu’il faut surveiller |
+|---|---|---|
+| **NVIDIA Optical Flow** | Choisir **Équilibré** sur un panoramique. Passer à **Détaillé** pour examiner une petite zone. | Le mouvement matériel guide la première passe avec son propre historique. En 1080p, le calcul du mouvement seul a pris environ 1,5 ms en équilibré et 11,6 ms en détaillé. [Profils et limites](OPTICAL-FLOW.md). |
+| **Stabilisation temporelle** | Commencer à **0,60**. Baisser la valeur en présence de traînées. | Le filtre aligne et mélange les résultats de deux captures après la dernière passe. Quand Optical Flow est éteint, il utilise le mouvement estimé par blocs. Le réglage **Historique temporel** du modèle reste indépendant. |
+| **Protection du HUD** | Tracer un rectangle autour de la barre de vie, d’un compteur ou de sous-titres. | Les pixels d’origine remplacent la sortie traitée dans les zones désignées. Les bords sont nets. Le décor qui passe dans une zone reste lui aussi intact. |
+
+### Tracer les zones
+
+1. Activer **Protection du HUD**. La première zone couvre les 12 % supérieurs de l’image. Sélectionner son numéro et glisser sur l’aperçu pour la remplacer. Les boutons **Haut**, **Bas**, **Gauche** et **Droite** proposent des positions de départ.
+2. Cliquer sur **+** pour ajouter une zone, jusqu’à quatre. Sélectionner un numéro puis **Retirer** pour l’enlever. Pour suspendre toutes les zones, éteindre l’interrupteur.
+3. Choisir **Terminer le tracé**. Le cadre libre redevient déplaçable sur le plan. **Modifier les zones** rouvre l’éditeur sans perdre les coordonnées.
+
+Avant l’ouverture, le paysage est une illustration. Après l’ouverture, régler les zones sur l’aperçu réel. Les rectangles suivent les proportions du cadre, de la fenêtre ou du moniteur, quelle que soit l’échelle de calcul. Si un jeu déplace ses éléments d’interface, ajuster les rectangles manuellement. Le laboratoire reçoit toujours l’original brut.
+
 ## Régler le direct
 
 Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures de temps de traitement, de délai et de charge de la RTX 4090.
 
 **Passes.** Choisir **1×, 3×, 5×, 10× ou 20×** ou régler le curseur jusqu’à **100**. En fonctionnement normal, chaque nouvelle capture démarre sa propre série. À 10 passes, la capture passe dix fois dans le modèle. La sortie de chaque évaluation alimente la suivante. Seul le résultat complet est présenté. La valeur demandée est conservée lorsque la cadence baisse. Un changement de configuration interrompt le calcul périmé.
 
-**Échelle.** Le cadre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes. **Comparer dans la lentille** montre à gauche l’original à sa taille d’affichage, à droite le résultat de cette même prise.
+**Échelle.** Le cadre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes. **Comparaison avant / après** montre à gauche l’original à sa taille d’affichage, à droite le résultat de cette même prise.
 
-**Historique.** À une passe, cocher l’historique temporel pour garder l’état entre les captures. **Estimer le mouvement** ajoute un guidage calculé sur les images brutes. Tester sur un panoramique lent. Désactiver l’historique en présence de traînées. À partir de deux passes par image en fonctionnement normal, **Historique entre les passes** agit au sein de chaque série. La capture suivante repart avec un historique vierge.
+**Modèle → Historique.** Sans Optical Flow et à une passe, cocher l’historique temporel pour garder l’état entre les captures. **Estimation standard** ajoute un guidage calculé sur les images brutes. Tester sur un panoramique lent. Désactiver l’historique en présence de traînées. À partir de deux passes par image, hors boucle et sans Optical Flow, **Historique entre les passes** agit au sein de chaque série. La capture suivante repart avec un historique vierge.
 
-**Boucle en direct.** Activer **Boucle** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinitialiser**. Une coupe détectée réamorce le calcul depuis la scène courante. Pour examiner une dérive sur un original unique, figer au labo.
+**Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinitialiser**. Une coupe détectée réamorce le calcul depuis la scène courante. Pour examiner une dérive sur un original unique, figer au labo.
 
-**Profils locaux.** Choisir **Direct**, **Laboratoire** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. Les derniers paramètres, le mode et le rectangle libre sont enregistrés à la fermeture dans `local/preferences-v1.txt`. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite. **Réglages d’origine** rétablit les valeurs de référence.
+**Profils locaux.** Choisir **Direct**, **Laboratoire** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. Les derniers paramètres, le mode et le rectangle libre sont enregistrés à la fermeture dans `local/preferences-v2.txt`. La V1.1 relit `local/preferences-v1.txt` si le nouveau fichier n’existe pas et garde ce premier fichier intact. Les effets et leurs zones font partie des profils. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite. **Réglages d’origine** rétablit les valeurs de référence.
 
-**Statistiques.** Le panneau donne le débit de captures WGC distinctes, les trames écartées à la lecture, les temps GPU et la mémoire du processus. Le p95 porte sur les dernières présentations, jusqu’à 240. **NR total** additionne les évaluations de la dernière image complète. La valeur WGC donne l’écart signé entre l’appel de présentation et l’horodatage de Windows. Elle peut être négative. Le délai entre les deux applications exige une source instrumentée. Le débit du jeu peut être différent.
+**Statistiques.** Le panneau donne le débit de captures WGC distinctes, les trames écartées à la lecture, les temps GPU et la mémoire du processus. Le p95 porte sur les dernières présentations, jusqu’à 240. **NR total** additionne les évaluations de la dernière image complète. **Après capture** mesure le temps entre acquisition de l’image et appel de présentation. Survoler les deux lignes pour lire les temps du mouvement et de la stabilisation ainsi que l’écart signé à l’horodatage WGC. Le [délai entre applications](LATENCE.md) exige une source instrumentée. Le débit du jeu peut être différent.
 
 ## Explorer une image
 
@@ -91,13 +111,13 @@ La capture vers le laboratoire reprend le recadrage brut à sa résolution d’o
 
 ## Compiler et vérifier
 
-L’exécutable de la V1 locale dans `build/V1/Release` est une compilation sans sondes de validation. Les commandes ci-dessous créent la version de développement et les exécutables de test dans un autre dossier. Le [rapport de validation](VALIDATION.md) décrit aussi la compilation sans sondes.
+L’exécutable de la V1.1 locale dans `build/V1.1/Release` est une compilation sans sondes de validation. Les commandes ci-dessous créent la version de développement et les exécutables de test dans un autre dossier. Le [rapport de validation](VALIDATION.md) décrit aussi la compilation sans sondes.
 
-Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester). Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
+Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit CUDA. L’option `-Optical` prépare également les en-têtes NVIDIA. Sans cette option, seul l’interrupteur matériel devient indisponible. Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
 
 ```powershell
 .\tools\get-ngx.ps1
-.\tools\build.ps1 -Studio -Config Release -GpuTests
+.\tools\build.ps1 -Studio -Optical -Config Release -GpuTests
 .\build\Release-ON\Release\DLSS5IT.exe
 ```
 
@@ -109,6 +129,9 @@ Pour exercer aussi l’inférence locale et les fenêtres de test, fermer toute 
 $bin = Resolve-Path .\build\Release-ON\Release
 & "$bin\studio-tests.exe" $PWD.Path "$PWD\local\model\nvngx_dlssnr.dll"
 & "$bin\capture-tests.exe" --long
+Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--design-test' -WindowStyle Hidden -Wait
+Get-Content .\local\ui-test.log
+.\tools\sources.ps1 -App "$bin\DLSS5IT.exe" -Source video -VideoWidth 1280 -Timeout 130 -Argument '--features-test'
 Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--preview-test' -WindowStyle Hidden -Wait
 Get-Content .\local\ui-test.log
 Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--smoke' -WindowStyle Hidden -Wait
