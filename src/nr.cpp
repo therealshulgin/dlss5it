@@ -208,15 +208,20 @@ void Engine::resize(unsigned w, unsigned h) {
 }
 
 double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
-                    bool temporal, bool restart) {
+                    bool temporal, bool restart, ID3D12Resource* vectors) {
     auto& p = *impl_;
     if (!p.w || !source) throw std::logic_error("Engine has no input");
     restart |= p.fresh;
+    if (vectors && temporal && !restart) {
+        const auto d = vectors->GetDesc();
+        if (d.Width != p.w || d.Height != p.h || d.Format != DXGI_FORMAT_R16G16_FLOAT)
+            throw std::invalid_argument("Motion must be RG16F at model resolution");
+    } else vectors = p.motion.Get();
     // At full feedback, both textures are already FP16 at model resolution.
     // Rebind the previous output directly, without a conversion or a copy.
     if (!restart && feedback == 1.f) p.input.Swap(p.result);
     else p.mixer.mix(source, restart ? source : p.result.Get(), p.input.Get(), restart ? 0.f : feedback);
-    const double ms = p.session.apply(p.input.Get(), p.result.Get(), p.motion.Get(),
+    const double ms = p.session.apply(p.input.Get(), p.result.Get(), vectors,
                                       p.depth.Get(), e, restart || !temporal, false);
     p.fresh = false;
     return ms;

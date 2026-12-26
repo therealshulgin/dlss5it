@@ -27,8 +27,9 @@ public:
     LENS_API Engine(Gpu&, Blend&, const ModelFile&, const std::filesystem::path& cache, std::ostream&);
     LENS_API ~Engine();
     LENS_API void resize(unsigned w, unsigned h);
+    // Optional current-to-previous offsets in working pixels, RG16F in COMMON.
     LENS_API double step(ID3D12Resource* source, const Experiment&, float feedback,
-                         bool temporal, bool restart);
+                         bool temporal, bool restart, ID3D12Resource* vectors = nullptr);
     LENS_API ID3D12Resource* output() const;
 };
 #undef LENS_API

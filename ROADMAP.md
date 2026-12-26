@@ -95,7 +95,7 @@ La suite prioritaire consiste à tester J4 sur les autres échelles Windows puis
 
 - [x] Brancher le même adaptateur NR que le laboratoire. Comparer une capture figée et le résultat hors ligne avec le même état initial.
 - [x] Régler de 1 à 100 passes par image en direct, changer le nombre au clavier dans le cadre verrouillé et interrompre une série longue. [Essais 720p et comparaison avec T2](docs/STUDIO.md#multipasse).
-- [ ] Traiter d’abord une passe à mouvement nul. Ajouter l’estimation du mouvement sur les captures brutes et comparer les deux chemins sur translation, coupe et défilement d’un HUD.
+- [x] Traiter d’abord une passe à mouvement nul. Ajouter l’estimation du mouvement sur les captures brutes et comparer les deux chemins sur translation, coupe et défilement d’un HUD. [Mesures, mouvement et contrôle visuel](docs/MOUVEMENT.md).
 - [ ] Réinitialiser les historiques lors des discontinuités. Vérifier le retour à l’image propre après déplacement et changement de source.
 - [ ] Mesurer la capture seule, une passe puis deux et trois si le budget le permet. Pour chaque configuration, réaliser trois essais de 60 s après 10 s de chauffe, en 720p puis 1080p.
 - [ ] Afficher temps GPU, débit utile, images abandonnées, âge de la capture et consommation mémoire. Permettre de réduire la résolution interne sans modifier la taille de la lentille.
