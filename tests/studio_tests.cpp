@@ -221,6 +221,19 @@ void exercise(const fs::path& root, const fs::path& model, const fs::path& refer
         runSeries(studio, settings);
     }
     loopAndRecovery(studio, settings);
+    const auto visible=studio.state();
+    studio.simulateDeviceLoss();
+    const auto lost=awaitState(studio,"device error",[](const Status& s) { return s.deviceLost; },true);
+    require(!lost.running && !lost.live && !lost.error.empty(),"A failed device must stop all work");
+    studio.send(Task::Reinitialize);
+    const auto clean=awaitState(studio,"recreate device",[](const Status& s) {
+        return !s.deviceLost && s.original && idle(s) && !s.step;
+    },true);
+    checkRgb(*clean.original,*visible.original,"device recovery source");
+    studio.send(Task::Step);
+    const auto first=awaitState(studio,"re-run",[](const Status& s) { return idle(s) && s.step==1; });
+    checkRgb(*first.image,*visible.image,"re-created NR output");
+    std::cout<<"Simulated device loss, source recovery and first pass verified\n";
 }
 } // namespace
 

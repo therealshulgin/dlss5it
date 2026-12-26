@@ -84,6 +84,7 @@ struct Studio::Worker {
     fs::path cache;
     std::unique_ptr<ModelFile> file;
     std::unique_ptr<Engine> nr;
+    CaptureContext bridge{gpu};
     std::unique_ptr<Capture> grab;
     std::unique_ptr<Presenter> output;
     HMONITOR display = nullptr;
@@ -103,12 +104,13 @@ struct Studio::Worker {
     float labGain = 1.f;
 
 
-    explicit Worker(Studio& owner) : host(owner) {
+    explicit Worker(Studio& owner, Picture previous, std::string name) : host(owner) {
         cache = host.root_ / "local" / "cache";
         fs::create_directories(cache);
         log.open(cache / std::format("studio-{}-{}.log", GetCurrentProcessId(), GetTickCount64()));
         log << std::unitbuf << gpu.info() << '\n';
-        load(makeScene(512,512,2),"Canal");
+        if (previous) load(*previous,std::move(name));
+        else load(makeScene(512,512,2),"Canal");
     }
 
     void publish() {
@@ -121,7 +123,10 @@ struct Studio::Worker {
             s.busy = true;
             s.message = "Initialisation du modèle…";
             publish();
-            file = std::make_unique<ModelFile>(host.model_);
+            try { file = std::make_unique<ModelFile>(host.model_); }
+            catch (const std::exception& e) {
+                throw std::runtime_error(std::string("Vérifier local/model/nvngx_dlssnr.dll. ") + e.what());
+            }
             log << file->info() << '\n';
             nr = std::make_unique<Engine>(gpu,mixer,*file,cache,log);
             s.busy = false;
@@ -245,6 +250,13 @@ struct Studio::Worker {
         lastTime = 0;
         badgeUntil = {};
         previewPending = false;
+#ifdef LENS_STUDIO_PROBES
+        {
+            std::scoped_lock lock(host.mutex_);
+            host.sample_={};
+            host.probe_.reset();
+        }
+#endif
         if (s.live) rewind();
     }
 
@@ -317,6 +329,7 @@ struct Studio::Worker {
         if (FAILED(gpu.device()->GetDeviceRemovedReason()) || ++failures>3) return false;
         log << "capture retry " << failures << " " << e.what() << '\n';
         grab.reset();
+        bridge.reset();
         resetLive=true;
         lastTime=0;
         s.firstFrame=false;
@@ -353,8 +366,8 @@ struct Studio::Worker {
         if (!grab || display != port.display || targetWindow != port.target || generation != port.generation) {
             grab.reset();
             try {
-                if (port.target) grab = std::make_unique<Capture>(gpu,port.target);
-                else grab = std::make_unique<Capture>(gpu,port.display);
+                if (port.target) grab = std::make_unique<Capture>(bridge,port.target);
+                else grab = std::make_unique<Capture>(bridge,port.display);
             } catch (const std::exception& e) {
                 if (!recover(e)) throw;
                 return;
@@ -396,6 +409,9 @@ struct Studio::Worker {
         const bool pollNow=!loop || advance || resetLive || changed;
         bool fresh=false;
         if (pollNow) {
+            DWORD affinity=0;
+            if (!GetWindowDisplayAffinity(port.window,&affinity) || affinity!=WDA_EXCLUDEFROMCAPTURE)
+                throw std::runtime_error("Exclusion de la lentille perdue. Capture arrêtée.");
             try {
 #ifdef LENS_STUDIO_PROBES
                 if (host.interrupt_.exchange(false)) throw std::runtime_error("Simulated WGC interruption");
@@ -477,7 +493,7 @@ struct Studio::Worker {
         auto* target = output->target(w,h);
         auto* batch = gpu.begin();
         mixer.recordShow(batch,raw,result,target,config.effect ? config.gain : 0.f,
-                         config.compareLive ? config.split : 0.f,port.preview && !port.target,
+                         config.compareLive ? config.split : 0.f,port.preview && !port.target && !port.full,
                          badgeUntil > Clock::now() ? unsigned(passes) : 0u);
         const auto video=host.measureClip_.load();
         if (video) {
@@ -578,6 +594,7 @@ struct Studio::Worker {
         if (s.live && r.task != Task::CloseLive && r.task != Task::Freeze &&
             r.task != Task::Refresh && r.task != Task::Live) return;
         switch (r.task) {
+        case Task::Reinitialize: break;
         case Task::PauseLive: case Task::StepLive: case Task::ResetLive: break;
         case Task::Load:
             load(loadPng(r.file),utf8(r.file.filename()));
@@ -664,7 +681,14 @@ struct Studio::Worker {
                 port = host.viewport_;
             }
             bool saveOnly = false;
+            HRESULT failure=S_OK;
             try {
+#ifdef LENS_STUDIO_PROBES
+                if (host.simulatedLoss_.exchange(false)) {
+                    failure=DXGI_ERROR_DEVICE_REMOVED;
+                    throw std::runtime_error("Simulated DXGI device removal");
+                }
+#endif
                 for (const auto& r : todo) {
                     saveOnly = r.task == Task::Export;
                     command(r);
@@ -686,6 +710,14 @@ struct Studio::Worker {
                 if (!saveOnly) {
                     nr.reset();
                     file.reset();
+                }
+                if (SUCCEEDED(failure)) failure=gpu.device()->GetDeviceRemovedReason();
+                if (FAILED(failure)) {
+                    s.deviceLost=true;
+                    s.error=std::format("Périphérique graphique indisponible (0x{:08X}).",unsigned(failure));
+                    publish();
+                    log<<"closed after device loss\n";
+                    return;
                 }
             }
             publish();
@@ -711,6 +743,7 @@ void Studio::shutdown() {
 void Studio::send(Request request) {
     {
         std::scoped_lock lock(mutex_);
+        if (state_.deviceLost && request.task!=Task::Reinitialize) return;
         // Never allow a fast lab reset to cancel a pending capture shutdown.
         if (request.task == Task::Live) state_.error.clear();
         if (request.task == Task::Review && !requests_.empty() && requests_.back().task == Task::Review)
@@ -761,7 +794,34 @@ void Studio::execute() {
     const HRESULT hr = RoInitialize(RO_INIT_MULTITHREADED);
     try {
         verify(hr,"WinRT");
-        Worker(*this).loop();
+        Picture previous;
+        std::string name;
+        for (;;) {
+            try {
+                Worker(*this,previous,name).loop();
+            } catch (const std::exception& e) {
+                std::scoped_lock lock(mutex_);
+                state_={};
+                state_.error=e.what();
+                state_.deviceLost=true;
+                state_.original=previous;
+                state_.source=name;
+            }
+            std::unique_lock lock(mutex_);
+            if (quit_ || !state_.deviceLost) break;
+            previous=state_.original;
+            name=state_.source;
+            changed_.wait(lock,[&] { return quit_ ||
+                std::any_of(requests_.begin(),requests_.end(),[](const auto& r) {
+                    return r.task==Task::Reinitialize;
+                }); });
+            if (quit_) break;
+            requests_.clear();
+            measurements_.clear();
+            state_={};
+            state_.busy=true;
+            state_.message="Réinitialisation du moteur…";
+        }
     } catch (const std::exception& e) {
         std::scoped_lock lock(mutex_);
         state_ = {};

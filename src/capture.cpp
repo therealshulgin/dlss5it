@@ -80,33 +80,44 @@ std::runtime_error captureError(const winrt::hresult_error& e) {
 }
 } // namespace
 
-struct Capture::Impl {
+// Restrict the lifetime of WinRT factories to the worker's MTA. Reopening
+// a lens leases this bridge, but never an old frame or capture session.
+struct CaptureContext::Shared {
     Gpu& gpu;
-    const HMONITOR monitor;
-    const HWND target;
-    const RECT desktop;
-    SizeInt32 extent{};
     ComPtr<ID3D11Device5> device;
     ComPtr<ID3D11DeviceContext4> context;
-    ComPtr<ID3D11Texture2D> cached, crop11;
-    Texture crop12;
     ComPtr<ID3D11Fence> sync11;
     ComPtr<ID3D12Fence> sync12;
     uint64_t serial = 0;
-    uint64_t discarded = 0;
-    int64_t timestamp = 0;
-    RECT last{}, lastBox{};
-    bool available = false;
-
     dx::Direct3D11::IDirect3DDevice captureDevice{nullptr};
-    wgc::GraphicsCaptureItem item{nullptr};
-    wgc::Direct3D11CaptureFramePool pool{nullptr};
-    wgc::GraphicsCaptureSession session{nullptr};
-    std::shared_ptr<std::atomic_bool> closed = std::make_shared<std::atomic_bool>(false);
-    winrt::event_token closedToken{};
-    std::shared_ptr<winrt::handle> wake = std::make_shared<winrt::handle>(
-        CreateEventW(nullptr,FALSE,FALSE,nullptr));
-    winrt::event_token readyToken{};
+    winrt::com_ptr<IGraphicsCaptureItemInterop> factory;
+    wgc::IDirect3D11CaptureFramePoolStatics2 creator{nullptr};
+    // Keep only the descriptor of this monitor while the worker is alive.
+    // It holds no images. CreateForMonitor on every reopen was associated
+    // with an extra process handle each time, even without creating a pool.
+    HMONITOR display=nullptr;
+    wgc::GraphicsCaptureItem screenItem{nullptr};
+    std::shared_ptr<std::atomic_bool> invalid;
+    winrt::event_token monitorToken{};
+
+    void clearScreen() noexcept {
+        if (screenItem && monitorToken.value)
+            try { screenItem.Closed(monitorToken); } catch (const winrt::hresult_error&) {}
+        screenItem=nullptr;
+        display=nullptr;
+        monitorToken={};
+    }
+    wgc::GraphicsCaptureItem screen(HMONITOR wanted) {
+        if (display!=wanted || !screenItem || invalid->load()) {
+            clearScreen();
+            invalid=std::make_shared<std::atomic_bool>(false);
+            check(factory->CreateForMonitor(wanted,winrt::guid_of<wgc::IGraphicsCaptureItem>(),
+                winrt::put_abi(screenItem)), "CreateForMonitor");
+            monitorToken=screenItem.Closed([flag=invalid](auto&&,auto&&) { flag->store(true); });
+            display=wanted;
+        }
+        return screenItem;
+    }
 
     winrt::handle share(ID3D12DeviceChild* object) const {
         winrt::handle handle;
@@ -116,10 +127,10 @@ struct Capture::Impl {
     }
 
     void createDevice() {
-        ComPtr<IDXGIFactory4> factory;
+        ComPtr<IDXGIFactory4> dxgiFactory;
         ComPtr<IDXGIAdapter> adapter;
-        check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "DXGI factory");
-        check(factory->EnumAdapterByLuid(gpu.device()->GetAdapterLuid(), IID_PPV_ARGS(&adapter)),
+        check(CreateDXGIFactory2(0, IID_PPV_ARGS(&dxgiFactory)), "DXGI factory");
+        check(dxgiFactory->EnumAdapterByLuid(gpu.device()->GetAdapterLuid(), IID_PPV_ARGS(&adapter)),
               "matching D3D11 adapter");
         ComPtr<ID3D11Device> base;
         ComPtr<ID3D11DeviceContext> immediate;
@@ -143,24 +154,68 @@ struct Capture::Impl {
         captureDevice = inspectable.as<dx::Direct3D11::IDirect3DDevice>();
     }
 
-    Impl(Gpu& owner, HMONITOR screen, HWND window)
-        : gpu(owner), monitor(screen), target(window), desktop(screen ? bounds(screen) : RECT{}) {
-        if (!monitor && !IsWindow(target)) throw std::invalid_argument("Invalid capture target");
+    explicit Shared(Gpu& owner) : gpu(owner) {
         if (!wgc::GraphicsCaptureSession::IsSupported())
             throw std::runtime_error("Windows Graphics Capture unavailable");
         createDevice();
-        auto factory = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+        factory=winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+        creator=winrt::get_activation_factory<wgc::Direct3D11CaptureFramePool,wgc::IDirect3D11CaptureFramePoolStatics2>();
+    }
+    ~Shared() {
+        clearScreen();
+        try { captureDevice.Close(); } catch (const winrt::hresult_error&) {}
+    }
+};
+
+std::shared_ptr<CaptureContext::Shared> CaptureContext::acquire() {
+    if (!device_) device_=std::make_shared<Shared>(gpu_);
+    if (device_.use_count()!=1) throw std::logic_error("Overlapping captures");
+    return device_;
+}
+
+struct Capture::Impl {
+    std::shared_ptr<CaptureContext::Shared> link;
+    Gpu& gpu;
+    const HMONITOR monitor;
+    const HWND target;
+    const RECT desktop;
+    SizeInt32 extent{};
+    ComPtr<ID3D11Device5>& device=link->device;
+    ComPtr<ID3D11DeviceContext4>& context=link->context;
+    ComPtr<ID3D11Texture2D> cached, crop11;
+    Texture crop12;
+    uint64_t discarded = 0;
+    int64_t timestamp = 0;
+    RECT last{}, lastBox{};
+    bool available = false;
+    unsigned mismatches = 0;
+
+    wgc::GraphicsCaptureItem item{nullptr};
+    wgc::Direct3D11CaptureFramePool pool{nullptr};
+    wgc::GraphicsCaptureSession session{nullptr};
+    std::shared_ptr<std::atomic_bool> closed = std::make_shared<std::atomic_bool>(false);
+    winrt::event_token closedToken{};
+    std::shared_ptr<winrt::handle> wake = std::make_shared<winrt::handle>(
+        CreateEventW(nullptr,FALSE,FALSE,nullptr));
+    winrt::event_token readyToken{};
+
+    Impl(CaptureContext& owner, HMONITOR screen, HWND window)
+        : link(owner.acquire()), gpu(link->gpu), monitor(screen), target(window),
+          desktop(screen ? bounds(screen) : RECT{}) {
+        if (!monitor && !IsWindow(target)) throw std::invalid_argument("Invalid capture target");
+    }
+    void start() {
+        auto& factory=link->factory;
         const auto iid = winrt::guid_of<wgc::IGraphicsCaptureItem>();
         if (target)
             check(factory->CreateForWindow(target, iid, winrt::put_abi(item)), "CreateForWindow");
-        else
-            check(factory->CreateForMonitor(monitor, iid, winrt::put_abi(item)), "CreateForMonitor");
+        else item=link->screen(monitor);
         extent = item.Size();
         if (monitor && !fits(desktop, extent))
             throw std::runtime_error("Capture monitor and physical desktop have different dimensions");
         if (extent.Width <= 0 || extent.Height <= 0)
             throw std::runtime_error("Capture target is empty");
-        pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(captureDevice, pixelFormat, poolSize, extent);
+        pool=link->creator.CreateFreeThreaded(link->captureDevice,pixelFormat,poolSize,extent);
         session = pool.CreateCaptureSession(item);
         session.IsCursorCaptureEnabled(false);
         if (auto pacing=session.try_as<wgc::IGraphicsCaptureSession5>()) {
@@ -178,10 +233,14 @@ struct Capture::Impl {
     }
 
     ~Impl() {
-        try { pool.FrameArrived(readyToken); } catch (const winrt::hresult_error&) {}
-        try { item.Closed(closedToken); } catch (const winrt::hresult_error&) {}
-        try { session.Close(); } catch (const winrt::hresult_error&) {}
-        try { pool.Close(); } catch (const winrt::hresult_error&) {}
+        if (pool && readyToken.value) try { pool.FrameArrived(readyToken); } catch (const winrt::hresult_error&) {}
+        if (item && closedToken.value) try { item.Closed(closedToken); } catch (const winrt::hresult_error&) {}
+        if (session) try { session.Close(); } catch (const winrt::hresult_error&) {}
+        session=nullptr;
+        if (pool) try { pool.Close(); } catch (const winrt::hresult_error&) {}
+        crop11.Reset();
+        cached.Reset();
+        context->Flush();
     }
 
     void resize(UINT w, UINT h) {
@@ -199,7 +258,7 @@ struct Capture::Impl {
         Texture texture;
         check(gpu.device()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_SHARED, &desc,
               D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&texture)), "shared crop");
-        auto shared = share(texture.Get());
+        auto shared = link->share(texture.Get());
         ComPtr<ID3D11Texture2D> view;
         check(device->OpenSharedResource1(shared.get(), IID_PPV_ARGS(&view)), "OpenSharedResource1");
         crop11 = std::move(view);
@@ -254,12 +313,12 @@ struct Capture::Impl {
 
         // One monotonically ordered GPU timeline: D3D12 has finished reading
         // the old crop, D3D11 writes the new one, then D3D12 can sample it.
-        check(gpu.queue()->Signal(sync12.Get(), ++serial), "release crop");
-        check(context->Wait(sync11.Get(), serial), "wait for release");
+        check(gpu.queue()->Signal(link->sync12.Get(), ++link->serial), "release crop");
+        check(context->Wait(link->sync11.Get(), link->serial), "wait for release");
         context->CopySubresourceRegion(crop11.Get(), 0, 0, 0, 0, src, 0, &box);
-        check(context->Signal(sync11.Get(), ++serial), "publish crop");
+        check(context->Signal(link->sync11.Get(), ++link->serial), "publish crop");
         context->Flush();
-        check(gpu.queue()->Wait(sync12.Get(), serial), "wait for crop");
+        check(gpu.queue()->Wait(link->sync12.Get(), link->serial), "wait for crop");
         available = true;
     }
 
@@ -290,7 +349,7 @@ struct Capture::Impl {
                 frame = nullptr;
                 lastBox = {};
                 if (size.Width > 0 && size.Height > 0) {
-                    pool.Recreate(captureDevice, pixelFormat, poolSize, size);
+                    pool.Recreate(link->captureDevice, pixelFormat, poolSize, size);
                     extent = size;
                 }
                 return false;
@@ -303,8 +362,11 @@ struct Capture::Impl {
         if (!clientBox(target, extent, rect, box) ||
             (!IsRectEmpty(&lastBox) && !EqualRect(&rect, &last) && !EqualRect(&box, &lastBox))) {
             if (frame) frame.Close();
+            if (frame && ++mismatches>=6)
+                throw std::runtime_error("Window frame insets changed");
             return false;
         }
+        mismatches=0;
         if (!frame) {
             // WGC need not emit a new frame when just the HWND position changes.
             if (!EqualRect(&lastBox, &box)) return false;
@@ -344,6 +406,12 @@ struct Capture::Impl {
         if (!IntersectRect(&clipped, &rect, &desktop) || !EqualRect(&rect, &clipped))
             throw std::invalid_argument("Capture rectangle must be inside one monitor");
         auto latest = nextFrame();
+        if (!latest && !cached && crop11 && EqualRect(&last,&desktop) && !EqualRect(&last,&rect)) {
+            // The previous full-monitor crop is a complete snapshot. Retain
+            // it until resize() gives us a separate destination, even when
+            // there is no new WGC event on an idle desktop.
+            cached=crop11;
+        }
         if (!latest && (!cached || EqualRect(&rect, &last))) return false;
         OffsetRect(&clipped, -desktop.left, -desktop.top);
         // A full-monitor crop is already a persistent snapshot. Avoid the
@@ -368,12 +436,12 @@ struct Capture::Impl {
     }
 };
 
-Capture::Capture(Gpu& gpu, HMONITOR monitor) try : impl_(std::make_unique<Impl>(gpu, monitor, nullptr)) {}
+Capture::Capture(CaptureContext& gpu, HMONITOR monitor) try : impl_(std::make_unique<Impl>(gpu, monitor, nullptr)) { impl_->start(); }
 catch (const winrt::hresult_error& e) {
     throw captureError(e);
 }
 
-Capture::Capture(Gpu& gpu, HWND target) try : impl_(std::make_unique<Impl>(gpu, nullptr, target)) {}
+Capture::Capture(CaptureContext& gpu, HWND target) try : impl_(std::make_unique<Impl>(gpu, nullptr, target)) { impl_->start(); }
 catch (const winrt::hresult_error& e) {
     throw captureError(e);
 }

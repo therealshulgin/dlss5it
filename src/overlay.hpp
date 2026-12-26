@@ -1,6 +1,7 @@
 #pragma once
 #include "studio.hpp"
 #include <windowsx.h>
+#include <dwmapi.h>
 #include <algorithm>
 #include <stdexcept>
 
@@ -9,6 +10,8 @@ class Overlay {
     HWND panel = nullptr;
     HWND hwnd = nullptr;
     HWND target = nullptr;
+    HWND previousTarget = nullptr;
+    bool previousLock = false;
     RECT restored{};
     RECT tracked{};
     bool paused = false;
@@ -36,6 +39,10 @@ class Overlay {
         if (!p) return DefWindowProcW(window,msg,w,l);
         switch (msg) {
         case WM_NCCALCSIZE: return 0;
+        case WM_DPICHANGED:
+            // Screen coordinates always describe an unscaled physical crop.
+            if (p->active_) PostMessageW(p->panel,WM_DISPLAYCHANGE,0,0);
+            return 0;
         case WM_ERASEBKGND: return 1;
         case WM_CLOSE: PostMessageW(p->panel,WM_HOTKEY,stopKey,0); return 0;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
@@ -54,7 +61,7 @@ class Overlay {
             return 0;
         }
         case WM_NCHITTEST: {
-            if (p->locked_ || p->target) return HTTRANSPARENT;
+            if (p->locked_ || p->target || p->full_) return HTTRANSPARENT;
             RECT r{};
             GetWindowRect(window,&r);
             const int x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
@@ -106,11 +113,22 @@ public:
               m.left+40, m.top+48,size,size,nullptr,nullptr,instance,this);
         if (!hwnd) throw std::runtime_error("Fenêtre de lentille indisponible");
         SetLayeredWindowAttributes(hwnd,0,255,LWA_ALPHA);
+        const DWM_WINDOW_CORNER_PREFERENCE corner=DWMWCP_DONOTROUND;
+        const COLORREF border=DWMWA_COLOR_NONE;
+        DwmSetWindowAttribute(hwnd,DWMWA_WINDOW_CORNER_PREFERENCE,&corner,sizeof(corner));
+        DwmSetWindowAttribute(hwnd,DWMWA_BORDER_COLOR,&border,sizeof(border));
     }
     ~Overlay() { hide(); DestroyWindow(hwnd); }
     bool active() const { return active_; }
     bool locked() const { return locked_; }
     bool full() const { return full_; }
+    bool fromWindow() const { return full_ && previousTarget; }
+    bool wasLocked() const { return previousLock; }
+    void setReturnMode(HWND source,bool locked) {
+        if (!full_) return;
+        previousTarget=source;
+        previousLock=locked;
+    }
     bool passKeys() const { return passKeys_; }
     bool effectKey() const { return effectKey_; }
     bool excluded() const {
@@ -135,7 +153,8 @@ public:
         if (!active_) return;
         ++generation;
         ShowWindow(hwnd,SW_HIDE);
-        if (!target) {
+        if (target) { tracked={}; paused=true; }
+        else {
             if (full_) position(monitorRect(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST)));
             else fit();
         }
@@ -157,7 +176,7 @@ public:
         };
         reserve(stopKey,'X',"X");
         reserve(lockKey,'L',"L");
-        if (!follow) reserve(fullKey,'F',"F");
+        reserve(fullKey,'F',"F");
         reserve(freezeKey,'C',"C");
         // These shortcuts are optional. A conflict must not block opening
         // the lens or prevent use of the panel slider.
@@ -214,6 +233,10 @@ public:
     }
     void show() {
         if (!active_ || paused || IsWindowVisible(hwnd)) return;
+        if (!excluded()) {
+            PostMessageW(panel,WM_HOTKEY,stopKey,0);
+            return;
+        }
         ShowWindow(hwnd,SW_SHOWNOACTIVATE);
         if (!locked_) SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     }
@@ -221,6 +244,8 @@ public:
         ShowWindow(hwnd,SW_HIDE);
         if (full_ || target) position(restored);
         target=nullptr;
+        previousTarget=nullptr;
+        previousLock=false;
         paused=false;
         full_ = locked_ = active_ = dragging = false;
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,GetWindowLongPtrW(hwnd,GWL_EXSTYLE) & ~WS_EX_TRANSPARENT);
@@ -232,7 +257,7 @@ public:
     void lock(bool enabled) {
         if (!active_) return;
         LONG_PTR flags = GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
-        flags = enabled || target ? flags|WS_EX_TRANSPARENT : flags & ~WS_EX_TRANSPARENT;
+        flags = enabled || target || full_ ? flags|WS_EX_TRANSPARENT : flags & ~WS_EX_TRANSPARENT;
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,flags);
         SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED);
         locked_ = enabled;
@@ -244,17 +269,34 @@ public:
             ShowWindow(panel,target ? SW_SHOWMINNOACTIVE : SW_MINIMIZE);
         }
         else {
-            if (full_) { ShowWindow(hwnd,SW_HIDE); ++generation; full_ = false; position(restored); fit(); }
             ShowWindow(panel,SW_RESTORE);
             SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         }
     }
     void fullscreen() {
-        if (!active_ || target) return;
-        if (full_) { lock(false); return; }
-        GetWindowRect(hwnd,&restored);
+        if (!active_) return;
         ShowWindow(hwnd,SW_HIDE);
         ++generation;
+        if (full_) {
+            full_=false;
+            target=previousTarget;
+            previousTarget=nullptr;
+            if (target) {
+                paused=true;
+                tracked={};
+                settle=0;
+            } else {
+                position(restored);
+                fit();
+            }
+            lock(previousLock);
+            return;
+        }
+        previousTarget=target;
+        previousLock=locked_;
+        if (!target) GetWindowRect(hwnd,&restored);
+        target=nullptr;
+        paused=false;
         position(monitorRect(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST)));
         full_ = true;
         lock(true);
@@ -266,7 +308,7 @@ public:
         RECT rect{};
         GetClientRect(hwnd,&rect);
         MapWindowPoints(hwnd,nullptr,reinterpret_cast<POINT*>(&rect),2);
-        return {hwnd,screen,rect,dragging,!locked_,nullptr,generation};
+        return {hwnd,screen,rect,dragging,!locked_,nullptr,generation,false,full_};
     }
     static int action(WPARAM key) {
         return key >= stopKey && key <= toggleKey ? int(key)-stopKey : -1;

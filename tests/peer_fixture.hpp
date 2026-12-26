@@ -45,7 +45,13 @@ int runPeerFixture(HINSTANCE instance) {
             DispatchMessageW(&msg);
         }
         const auto elapsed=GetTickCount64()-start;
-        if (!IsWindow(hwnd) || elapsed>=8000) return 0;
+        if (!IsWindow(hwnd)) return 0;
+        if (elapsed>=8000) {
+            // End this disposable fixture without orderly resource or window
+            // cleanup. The tracking process must handle abrupt source loss.
+            if (std::wstring_view(GetCommandLineW()).ends_with(L"--peer-abort")) ExitProcess(0);
+            return 0;
+        }
         if (stage==0 && elapsed>=1500) {
             if (!SetWindowPos(hwnd,nullptr,94,104,0,0,SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOSIZE)) return 1;
             ++stage;

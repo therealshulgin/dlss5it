@@ -35,7 +35,7 @@ int duration(int argc, char** argv) {
         const auto [pos, ec] = std::from_chars(arg.data(), end, n);
         if (pos == end && ec == std::errc{} && n >= 1 && n <= 600) return n;
     }
-    throw std::invalid_argument("Usage: capture-tests [--long | --seconds 1..600]");
+    throw std::invalid_argument("Usage: capture-tests [--long | --seconds 1..600 | --lifecycle]");
 }
 
 // RGB values are written into a top-down 32-bit DIB in BGRA byte order.
@@ -138,7 +138,7 @@ Sample verify(lens::Gpu& gpu, ID3D12Resource* tex, RECT area, bool expectMarker)
     return s;
 }
 
-void test(int seconds) {
+void test(int seconds,bool lifecycle) {
     lens::Gpu gpu(false);
     const auto display = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO info{};
@@ -160,7 +160,43 @@ void test(int seconds) {
     std::cout << gpu.info() << "\nDPI " << dpi << " (" << MulDiv(int(dpi), 100, 96)
               << "%) | duration " << seconds << " s\n";
 
-    lens::Capture capture(gpu, display);
+    lens::CaptureContext bridge(gpu);
+    if (lifecycle) {
+        RECT area{left+16,top+16,left+224,top+144};
+        DWORD warm=0,last=0;
+        for (int i=0;i<32;++i) {
+            const bool window=i%2!=0;
+            {
+                auto session=window ? std::make_unique<lens::Capture>(bridge,board.hwnd)
+                                    : std::make_unique<lens::Capture>(bridge,display);
+                RECT region=area;
+                if (window) require(GetWindowRect(board.hwnd,&region)!=FALSE,"Missing fixture");
+                auto limit=Clock::now()+5s;
+                while (!session->poll(region)) {
+                    MSG msg{};
+                    while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                    if (Clock::now()>=limit) throw std::runtime_error("No capture during lifecycle test");
+                    board.animate(i%16);
+                    Sleep(15);
+                }
+                gpu.begin();
+                gpu.finish();
+            }
+            Sleep(150);
+            require(GetProcessHandleCount(GetCurrentProcess(),&last),"Handle count unavailable");
+            if (i==7) warm=last;
+            std::cout<<"close "<<i+1<<(window ? " HWND" : " monitor")<<" handles="<<last<<"\n";
+        }
+        // The driver returns a few handles asynchronously. One handle per
+        // new capture would produce +24 between these two identical states.
+        require(last<=warm+12,"Repeated capture handle growth");
+        std::cout<<"PASS | 32 sessions | handles after warmup "<<warm<<" -> "<<last<<"\n";
+        return;
+    }
+    lens::Capture capture(bridge, display);
     auto animateAt = Clock::now();
     int phase = 0;
     auto poll = [&](RECT local, bool expectMarker, Sample& result) {
@@ -239,7 +275,8 @@ void test(int seconds) {
 
 int main(int argc, char** argv) {
     try {
-        const int seconds = duration(argc, argv);
+        const bool lifecycle=argc==2 && std::string_view(argv[1])=="--lifecycle";
+        const int seconds = lifecycle ? 0 : duration(argc, argv);
         require(SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
                 || AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),
                                                 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2),
@@ -247,7 +284,7 @@ int main(int argc, char** argv) {
         require(SUCCEEDED(RoInitialize(RO_INIT_MULTITHREADED)), "WinRT MTA initialization failed");
         struct Apartment { ~Apartment() { RoUninitialize(); } } apartment;
         std::cout << std::unitbuf;
-        test(seconds);
+        test(seconds,lifecycle);
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << '\n';

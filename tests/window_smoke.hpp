@@ -2,7 +2,8 @@
 // pixels stay in memory. The sole test artifact is local/ui-test.log.
 struct WindowSmoke {
     enum Phase { init, select, first, moved, resized, panelFocus, minimized,
-                 suspended, restored, locked, lockedMove, background, resumed, unlocked, effect, closed };
+                 suspended, restored, locked, lockedMove, background, resumed, unlocked, effect,
+                 full, panelUp, panelDown, frozenFull, resumedFull, backToWindow, closed };
     Phase phase=init;
     HWND board=nullptr;
     HWND other=nullptr;
@@ -307,6 +308,48 @@ struct WindowSmoke {
         case effect:
             if (!s.live || !s.firstFrame || s.livePasses!=3 || s.passesDone || !aligned(p)) return;
             log<<"Live x3 "<<s.ms<<" ms\n";
+            p.settings.scale=.25f;
+            p.shortcut(712);
+            advance(full);
+            break;
+        case full:
+            if (!p.lens.current(s) || s.livePasses!=3 || elapsed<250) return;
+            expect(p.lens.full() && p.lens.locked() && p.lens.fromWindow(),"Monitor lock lost tracked source");
+            expect(s.presentedWidth==unsigned(GetSystemMetrics(SM_CXSCREEN)) &&
+                s.presentedHeight==unsigned(GetSystemMetrics(SM_CYSCREEN)),"Monitor dimensions");
+            p.shortcut(711);
+            advance(panelUp);
+            break;
+        case panelUp:
+            if (!s.image || elapsed<300) return;
+            expect(!IsIconic(p.window) && p.lens.full() && !p.lens.locked(),"Monitor settings inaccessible");
+            click();
+            p.shortcut(711);
+            advance(panelDown);
+            break;
+        case panelDown:
+            if (!IsIconic(p.window) || elapsed<250) return;
+            p.shortcut(713);
+            advance(frozenFull);
+            break;
+        case frozenFull:
+            if (s.live || p.finishing || !s.original || s.step!=1) return;
+            expect(!p.direct && p.canResume,"Monitor freeze failed");
+            p.resumeLens();
+            advance(resumedFull);
+            break;
+        case resumedFull:
+            if (!p.lens.current(s) || s.livePasses!=3 || elapsed<250) return;
+            expect(p.lens.full() && p.lens.locked() && p.lens.fromWindow(),"Monitor resume lost tracked source");
+            log<<"Monitor -> laboratory -> monitor, return target preserved\n";
+            p.settings.scale=1.f;
+            p.shortcut(712);
+            advance(backToWindow);
+            break;
+        case backToWindow:
+            if (!aligned(p) || !p.lens.current(s) || s.livePasses!=3 || s.width!=width || s.height!=height) return;
+            expect(!p.lens.locked() && !p.lens.full() && p.lens.following(),"Wrong return mode");
+            log<<"Tracked -> monitor -> panel -> monitor -> tracked, x3 and geometry restored\n";
             expect(DestroyWindow(board),"Destroy fixture");
             board=nullptr;
             advance(closed);

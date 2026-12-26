@@ -30,7 +30,7 @@ struct Settings {
 };
 
 enum class Task { Load, Demo, Restart, Step, Run, Loop, Stop, Reset, Review, Export,
-                  Live, Freeze, CloseLive, Refresh, PauseLive, StepLive, ResetLive };
+                  Live, Freeze, CloseLive, Refresh, PauseLive, StepLive, ResetLive, Reinitialize };
 struct Request {
     Task task;
     int number = 0;
@@ -46,6 +46,7 @@ struct Viewport {
     HWND target = nullptr;
     uint64_t generation = 0;
     bool paused = false;
+    bool full = false;
 };
 struct FrameSample {
     uint64_t frame, dropped, tick;
@@ -83,6 +84,7 @@ struct Status {
     unsigned ram = 0;
     unsigned presentedWidth = 0, presentedHeight = 0;
     bool loopPaused = false;
+    bool deviceLost = false;
     uint64_t generation = 0;
     bool paused = false;
 };
@@ -102,6 +104,7 @@ public:
     void probe(RECT region);
     std::shared_ptr<const TestProbe> probe();
     void interruptCapture() { interrupt_=true; }
+    void simulateDeviceLoss() { simulatedLoss_=true; send(Task::Refresh); }
 #endif
 private:
     struct Worker;
@@ -121,6 +124,7 @@ private:
     RECT sample_{};
     std::shared_ptr<const TestProbe> probe_;
     std::atomic<bool> interrupt_ = false;
+    std::atomic<bool> simulatedLoss_ = false;
 #endif
     std::thread thread_;
 };

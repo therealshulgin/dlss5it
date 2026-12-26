@@ -5,12 +5,26 @@
 
 namespace lens {
 
+// One worker, one interop device. No active session is retained on stop.
+class CaptureContext {
+    friend class Capture;
+    struct Shared;
+    Gpu& gpu_;
+    std::shared_ptr<Shared> device_;
+    std::shared_ptr<Shared> acquire();
+public:
+    explicit CaptureContext(Gpu& gpu) : gpu_(gpu) {}
+    CaptureContext(const CaptureContext&)=delete;
+    CaptureContext& operator=(const CaptureContext&)=delete;
+    void reset() { device_.reset(); }
+};
+
 // Create, poll and destroy on a single MTA thread. Coordinates are physical
 // screen pixels. Gpu and its direct queue must outlive the capture session.
 class Capture {
 public:
-    Capture(Gpu& gpu, HMONITOR monitor);
-    Capture(Gpu& gpu, HWND target);
+    Capture(CaptureContext& context, HMONITOR monitor);
+    Capture(CaptureContext& context, HWND target);
     ~Capture();
 
     // For a monitor supply a crop inside it. For a window supply its complete

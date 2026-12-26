@@ -3,6 +3,7 @@
 #include "window_source.hpp"
 #ifdef LENS_UI_TEST
 #include "presenter.hpp"
+#include <psapi.h>
 #endif
 #include <d3d11.h>
 #include <dwmapi.h>
@@ -36,6 +37,12 @@ constexpr ImVec4 green{.45f,.86f,.69f,1};
 
 float scale = 1.f;
 float u(float units) { return std::round(scale*units); }
+float panelScale(HWND hwnd) {
+    MONITORINFO m{sizeof(MONITORINFO)};
+    if (!GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&m)) return scale;
+    const auto& r=m.rcWork;
+    return std::max(1.f,std::min({GetDpiForWindow(hwnd)/96.f,(r.right-r.left)/1450.f,(r.bottom-r.top)/895.f,2.5f}));
+}
 
 void check(HRESULT hr) {
     if (FAILED(hr)) throw std::runtime_error(std::format("Direct3D 11 0x{:08X}",unsigned(hr)));
@@ -160,6 +167,8 @@ struct Panel {
     ViewMode mode=ViewMode::Free;
     bool persistence=false, autoSave=false, showStats=true;
     bool canResume=false, resumeLocked=false;
+    bool returnToWindow=false, returnLocked=false;
+    bool resizeUi=false;
     POINT mapGrab{};
     std::string lastSaved, preferenceNotice;
     ULONGLONG noticeUntil=0, nextAffinityCheck=0;
@@ -174,8 +183,8 @@ struct Panel {
     ImFont *bold = nullptr, *title = nullptr;
     std::string warning;
     ULONGLONG launched = 0;
-    explicit Panel(HWND panel) : window(panel), root(projectRoot()), renderer(panel),
-        lens(panel), studio(root,root / "local/model/nvngx_dlssnr.dll") {}
+    explicit Panel(HWND panel, const fs::path& model = {}) : window(panel), root(projectRoot()), renderer(panel),
+        lens(panel), studio(root,model.empty() ? root / "local/model/nvngx_dlssnr.dll" : model) {}
 
     fs::path preferencePath() const { return root/"local/preferences-v1.txt"; }
 
@@ -223,7 +232,7 @@ struct Panel {
         }
     }
 
-    void init() {
+    void theme() {
         auto& io=ui::GetIO();
         io.IniFilename=nullptr;
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
@@ -238,6 +247,7 @@ struct Panel {
         bold=font("C:\\Windows\\Fonts\\seguisb.ttf",17);
         title=font("C:\\Windows\\Fonts\\seguisb.ttf",22);
         auto& st=ui::GetStyle();
+        st=ImGuiStyle{};
         st.WindowPadding={20,16};
         st.ItemSpacing={8,7};
         st.FramePadding={10,6};
@@ -257,6 +267,11 @@ struct Panel {
         c[ImGuiCol_PopupBg]=surface; c[ImGuiCol_Separator]=grey;
         c[ImGuiCol_Header]=selected; c[ImGuiCol_HeaderHovered]=hot;
         c[ImGuiCol_NavCursor]=accent;
+    }
+
+    void init() {
+        scale=panelScale(window);
+        theme();
         if (!ImGui_ImplWin32_Init(window) || !ImGui_ImplDX11_Init(renderer.device.Get(),renderer.context.Get()))
             throw std::runtime_error("Dear ImGui initialization");
         DragAcceptFiles(window,TRUE);
@@ -290,7 +305,7 @@ struct Panel {
     }
 
     void startLens() {
-        if (lens.active() || finishing) return;
+        if (lens.active() || finishing || state.deviceLost) return;
         try {
             if (mode==ViewMode::Track && !selectedWindow.exists())
                 throw std::runtime_error("Choisir une fenêtre disponible dans Source.");
@@ -309,13 +324,19 @@ struct Panel {
         if (!canResume || finishing) return;
         direct=true;
         startLens();
-        if (lens.active() && resumeLocked && !lens.locked()) lens.lock(true);
+        if (!lens.active()) return;
+        // Freezing closes the HWND capture. Keep the destination of the
+        // next F shortcut even across a round trip through the laboratory.
+        if (lens.full()) lens.setReturnMode(returnToWindow ? selectedWindow.handle : nullptr,returnLocked);
+        if (resumeLocked!=lens.locked()) lens.lock(resumeLocked);
     }
     void stopLens(bool freeze=false,bool activate=true) {
         if (!lens.active()) return;
         mode=lens.full() ? ViewMode::Monitor : lens.following() ? ViewMode::Track : ViewMode::Free;
         canResume=freeze;
         resumeLocked=lens.locked();
+        returnToWindow=lens.fromWindow();
+        returnLocked=lens.wasLocked();
         lens.hide();
         finishing = true;
         waiting=false;
@@ -331,7 +352,18 @@ struct Panel {
         switch (Overlay::action(key)) {
         case 0: stopLens(); break;
         case 1: lens.lock(!lens.locked()); break;
-        case 2: lens.fullscreen(); break;
+        case 2:
+            if (lens.fromWindow() && !selectedWindow.exists()) {
+                stopLens();
+                mode=ViewMode::Track;
+                warning="Fenêtre fermée. Suivi arrêté. Choisir une nouvelle source.";
+                break;
+            }
+            lens.fullscreen();
+            if (lens.following()) follow();
+            mode=lens.full() ? ViewMode::Monitor : lens.following() ? ViewMode::Track : ViewMode::Free;
+            studio.update(settings,lens.view());
+            break;
         case 3: if (lens.current(state)) stopLens(true); break;
         case 4:
         case 5:
@@ -350,6 +382,18 @@ struct Panel {
         }
     }
     void tick() {
+        if (resizeUi && !IsIconic(window)) {
+            resizeUi=false;
+            const auto nextScale=panelScale(window);
+            if (nextScale!=scale) {
+                scale=nextScale;
+                ImGui_ImplDX11_InvalidateDeviceObjects();
+                ui::GetIO().Fonts->Clear();
+                theme();
+                if (!ImGui_ImplDX11_CreateDeviceObjects())
+                    throw std::runtime_error("Impossible de redimensionner les polices.");
+            }
+        }
         state = studio.state();
         if (finishing && !state.live) finishing = false;
         if (lens.active()) {
@@ -774,16 +818,14 @@ struct Panel {
         };
         const float half=ui::GetWindowWidth()*.5f;
         const bool tracking=mode==ViewMode::Track;
-        key("Ctrl + Alt + L",tracking?"Panneau":"Verrouiller");
+        key("Ctrl + Alt + L",tracking || mode==ViewMode::Monitor ? "Panneau" : "Verrouiller");
         ui::SameLine(half);
         key("Ctrl + Alt + Pg↑ / Pg↓","Passes",!lens.active() || lens.passKeys());
         key("Ctrl + Alt + C","Figer");
         ui::SameLine(half);
         key("Ctrl + Alt + E","Effet",!lens.active() || lens.effectKey());
-        if (!tracking) {
-            key("Ctrl + Alt + F","Plein écran");
-            ui::SameLine(half);
-        }
+        key("Ctrl + Alt + F",lens.full() ? "Retour" : "Plein écran");
+        ui::SameLine(half);
         key("Ctrl + Alt + X","Arrêter");
     }
 
@@ -812,13 +854,11 @@ struct Panel {
                 startLens();
             ui::EndDisabled();
         } else {
-            const float size=tracking ? (avail()-16)/3 : (avail()-24)/4;
+            const float size=(avail()-24)/4;
             ui::BeginDisabled(!ready && !tracking);
-            if (button(tracking ? "Jouer" : "Verrouiller",size,1,39)) lens.lock(true);
-            if (!tracking) {
-                ui::SameLine();
-                if (button("Plein écran",size,0,39)) lens.fullscreen();
-            }
+            if (button(tracking ? "Jouer" : full ? "Masquer" : "Verrouiller",size,1,39)) lens.lock(true);
+            ui::SameLine();
+            if (button(full ? "Retour" : "Plein écran",size,0,39)) shortcut(712);
             ui::EndDisabled();
             ui::SameLine();
             ui::BeginDisabled(!ready);
@@ -978,6 +1018,14 @@ struct Panel {
         ui::SetNextWindowSize(ui::GetIO().DisplaySize);
         ui::Begin("DLSS5IT",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|
             ImGuiWindowFlags_NoBringToFrontOnFocus|ImGuiWindowFlags_NoSavedSettings);
+        if (state.deviceLost) {
+            heading("Moteur graphique arrêté");
+            ui::TextWrapped("%s",state.error.c_str());
+            ui::TextWrapped("Vérifier la disponibilité de la carte NVIDIA. La reprise conserve la source du laboratoire et efface les passes.");
+            if (button("Réinitialiser le moteur",240,1)) request(Task::Reinitialize);
+            ui::End();
+            return;
+        }
         header();
         const auto available=ui::GetContentRegionAvail();
         const float h=available.y-u(40);
@@ -1051,8 +1099,16 @@ LRESULT CALLBACK events(HWND window, UINT msg, WPARAM w, LPARAM l) {
     case Overlay::geometryChanged:
         if (p) p->studio.update(p->settings,p->lens.view());
         return 0;
+    case WM_DPICHANGED:
+        if (p && !IsIconic(window) && !IsZoomed(window)) {
+            const auto& box=*reinterpret_cast<const RECT*>(l);
+            SetWindowPos(window,nullptr,box.left,box.top,box.right-box.left,box.bottom-box.top,
+                         SWP_NOZORDER|SWP_NOACTIVATE);
+        }
+        [[fallthrough]];
     case WM_DISPLAYCHANGE:
         if (p) {
+            p->resizeUi=true;
             p->lens.displayChanged();
             p->studio.update(p->settings,p->lens.view());
         }
@@ -1102,18 +1158,27 @@ HWND createPanel(HINSTANCE instance) {
 #include "peer_fixture.hpp"
 #include "controlled_source.hpp"
 #include "benchmark.hpp"
+#include "source_test.hpp"
+#include "interaction_test.hpp"
+#include "failure_smoke.hpp"
+#include "soak.hpp"
 #endif
 
 int run(HINSTANCE instance, std::wstring_view mode) {
 #ifdef LENS_UI_TEST
-    if (mode==L"--peer-fixture") return runPeerFixture(instance);
+    if (mode==L"--peer-fixture" || mode==L"--peer-abort") return runPeerFixture(instance);
 #endif
     auto hwnd=createPanel(instance);
     IMGUI_CHECKVERSION();
     ui::CreateContext();
     std::string error;
     {
-        Panel p(hwnd);
+        fs::path testModel;
+#ifdef LENS_UI_TEST
+        if (mode==L"--missing-test" || mode==L"--variant-test")
+            testModel=projectRoot()/"local/model-test"/(mode==L"--missing-test" ? "missing" : "variant")/"nvngx_dlssnr.dll";
+#endif
+        Panel p(hwnd,testModel);
         p.init();
         if (mode.empty() || mode==L"--direct") p.restorePreferences();
         SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(&p));
@@ -1126,6 +1191,14 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         std::unique_ptr<WindowSmoke> windowTest;
         std::unique_ptr<PeerSmoke> peerTest;
         std::unique_ptr<Benchmark> bench;
+        std::unique_ptr<Soak> soak;
+        if (mode==L"--soak" || mode==L"--soak-quick") soak=std::make_unique<Soak>(p,mode==L"--soak-quick");
+        std::unique_ptr<SourceTest> sourceTest;
+        std::unique_ptr<InteractionTest> interaction;
+        if (mode==L"--interaction-test") interaction=std::make_unique<InteractionTest>(p);
+        std::unique_ptr<FailureSmoke> failureTest;
+        if (!testModel.empty()) failureTest=std::make_unique<FailureSmoke>(p,mode==L"--variant-test");
+        if (mode==L"--source-test") sourceTest=std::make_unique<SourceTest>(p);
         if (mode.starts_with(L"--benchmark")) bench=std::make_unique<Benchmark>(p,mode);
         if (mode==L"--peer-test") peerTest=std::make_unique<PeerSmoke>(p);
         if (mode==L"--window-test") windowTest=std::make_unique<WindowSmoke>(p);
@@ -1157,6 +1230,10 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 if (windowTest) windowTest->poll(p);
                 if (peerTest) peerTest->poll(p);
                 if (bench) bench->poll(p);
+                if (soak) soak->poll(p);
+                if (sourceTest) sourceTest->poll(p);
+                if (interaction) interaction->poll(p);
+                if (failureTest) failureTest->poll(p);
 #endif
                 if (visible) {
                     const auto hr=p.renderer.swap->Present(1,0);
@@ -1191,10 +1268,14 @@ int run(HINSTANCE instance, std::wstring_view mode) {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    const auto init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    HRESULT init=E_FAIL;
     int result=1;
     try {
+        if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) &&
+            !AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
+            throw std::runtime_error("Coordonnées physiques indisponibles. Vérifier les réglages DPI de compatibilité.");
+        init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+        check(init);
         result=run(instance,args);
     } catch (const std::exception& e) {
         if (std::wstring_view(args).starts_with(L"--")) {
