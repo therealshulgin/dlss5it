@@ -9,6 +9,10 @@ namespace lens {
 class Overlay {
     HWND panel = nullptr;
     HWND hwnd = nullptr;
+    HWND shell = nullptr;
+    BYTE alpha = 255;
+    LONG inset = 0;
+    bool movingShell = false;
     HWND target = nullptr;
     HWND previousTarget = nullptr;
     bool previousLock = false;
@@ -30,6 +34,98 @@ class Overlay {
         return m.rcMonitor;
     }
 
+    // Keep the OS caption and resize borders separate from the DXGI client.
+    // Alpha zero must leave the title and close button operable. Colour-key
+    // only this empty GDI client, never pixels in a game or the NR output.
+    static constexpr COLORREF shellKey=RGB(1,2,3);
+    static LRESULT CALLBACK shellProc(HWND window,UINT msg,WPARAM w,LPARAM l) {
+        auto* p=reinterpret_cast<Overlay*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+        if (msg==WM_NCCREATE) {
+            p=static_cast<Overlay*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
+            SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(p));
+        }
+        if (!p) return DefWindowProcW(window,msg,w,l);
+        switch (msg) {
+        case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+        case WM_CLOSE: PostMessageW(p->panel,WM_HOTKEY,stopKey,0); return 0;
+        case WM_NCLBUTTONDBLCLK:
+            if (w==HTCAPTION) { PostMessageW(p->panel,WM_HOTKEY,lockKey,0); return 0; }
+            break;
+        case WM_NCHITTEST: {
+            const auto part=DefWindowProcW(window,msg,w,l);
+            return part==HTCLIENT ? HTTRANSPARENT : part;
+        }
+        case WM_ERASEBKGND: return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{};
+            const auto dc=BeginPaint(window,&ps);
+            SetDCBrushColor(dc,shellKey);
+            FillRect(dc,&ps.rcPaint,static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+            EndPaint(window,&ps);
+            return 0;
+        }
+        case WM_GETMINMAXINFO: {
+            auto* m=reinterpret_cast<MINMAXINFO*>(l);
+            RECT r{0,0,192,144};
+            AdjustWindowRectExForDpi(&r,shellStyle,FALSE,shellEx,GetDpiForWindow(window));
+            m->ptMinTrackSize={r.right-r.left,r.bottom-r.top};
+            return 0;
+        }
+        case WM_ENTERSIZEMOVE:
+            if (p->editing()) {
+                p->movingShell=p->dragging=true;
+                SetLayeredWindowAttributes(p->hwnd,0,0,LWA_ALPHA);
+                SendMessageW(p->panel,geometryChanged,0,0);
+            }
+            break;
+        case WM_EXITSIZEMOVE:
+            if (p->movingShell) {
+                p->movingShell=false;
+                if (p->editing()) {
+                    auto r=clientOnScreen(window);
+                    r.top-=p->inset;
+                    p->position(r);
+                    p->finishMove();
+                }
+            }
+            break;
+        }
+        return DefWindowProcW(window,msg,w,l);
+    }
+
+    static RECT clientOnScreen(HWND win) {
+        RECT r{};
+        GetClientRect(win,&r);
+        MapWindowPoints(win,nullptr,reinterpret_cast<POINT*>(&r),2);
+        return r;
+    }
+    static constexpr DWORD shellStyle=WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME;
+    static constexpr DWORD shellEx=WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW;
+    bool editing() const { return active_ && !target && !full_ && !locked_; }
+    void alignShell() {
+        if (!editing() || movingShell) return;
+        const auto crop=manualRect();
+        RECT r=crop;
+        AdjustWindowRectExForDpi(&r,shellStyle,FALSE,shellEx,GetDpiForWindow(hwnd));
+        // At the top edge, allow the caption to overlap the image rather
+        // than changing the user's crop or putting the controls off-screen.
+        const auto screen=monitorRect(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST));
+        inset=std::max(0L,screen.top-r.top);
+        r.top+=inset;
+        SetWindowPos(shell,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,
+                     SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    }
+    void finishMove() {
+        dragging=false;
+        fit();
+        // Do not stretch the previous result over the new background.
+        ++generation;
+        ShowWindow(hwnd,SW_HIDE);
+        SetLayeredWindowAttributes(hwnd,0,alpha,LWA_ALPHA);
+        alignShell();
+        SendMessageW(panel,geometryChanged,0,0);
+    }
+
     static LRESULT CALLBACK proc(HWND window, UINT msg, WPARAM w, LPARAM l) {
         auto* p = reinterpret_cast<Overlay*>(GetWindowLongPtrW(window,GWLP_USERDATA));
         if (msg == WM_NCCREATE) {
@@ -47,13 +143,17 @@ class Overlay {
         case WM_CLOSE: PostMessageW(p->panel,WM_HOTKEY,stopKey,0); return 0;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_ENTERSIZEMOVE:
-            p->dragging = true;
-            SendMessageW(p->panel,geometryChanged,0,0);
+            if (p->editing()) {
+                p->dragging = true;
+                SetLayeredWindowAttributes(window,0,0,LWA_ALPHA);
+                SendMessageW(p->panel,geometryChanged,0,0);
+            }
+            break;
+        case WM_WINDOWPOSCHANGED:
+            if (p->dragging && !p->movingShell) p->alignShell();
             break;
         case WM_EXITSIZEMOVE:
-            p->dragging = false;
-            p->fit();
-            SendMessageW(p->panel,geometryChanged,0,0);
+            if (p->dragging && p->editing()) p->finishMove();
             break;
         case WM_GETMINMAXINFO: {
             auto* m = reinterpret_cast<MINMAXINFO*>(l);
@@ -78,6 +178,19 @@ class Overlay {
 
     void position(RECT r) {
         SetWindowPos(hwnd,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
+    }
+    void orderForEditing() {
+        constexpr UINT flags=SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE;
+        if (target || full_) {
+            // These overlays are click-through and can cover the entire panel.
+            SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,flags);
+        } else {
+            // Keep the floating window visible even when the panel has focus.
+            if (GetWindowLongPtrW(panel,GWL_EXSTYLE)&WS_EX_TOPMOST)
+                SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,flags);
+            SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,flags);
+            alignShell();
+        }
     }
     void fit() {
         RECT r{};
@@ -104,8 +217,6 @@ public:
         cls.hInstance = instance;
         cls.lpszClassName = L"DLSS5IT.Lens";
         RegisterClassW(&cls);
-        RECT p{};
-        GetWindowRect(panel,&p);
         const auto m = monitorRect(MonitorFromWindow(panel,MONITOR_DEFAULTTONEAREST));
         int size = std::min({640L,m.bottom-m.top-80,m.right-m.left-80});
         hwnd = CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_LAYERED,
@@ -117,8 +228,31 @@ public:
         const COLORREF border=DWMWA_COLOR_NONE;
         DwmSetWindowAttribute(hwnd,DWMWA_WINDOW_CORNER_PREFERENCE,&corner,sizeof(corner));
         DwmSetWindowAttribute(hwnd,DWMWA_BORDER_COLOR,&border,sizeof(border));
+        cls.lpfnWndProc=shellProc;
+        cls.lpszClassName=L"DLSS5IT.Floating";
+        cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);
+        RegisterClassW(&cls);
+        shell=CreateWindowExW(shellEx,cls.lpszClassName,L"DLSS5IT",shellStyle,
+              m.left,m.top,size,size,nullptr,nullptr,instance,this);
+        if (!shell || !SetLayeredWindowAttributes(shell,shellKey,255,LWA_COLORKEY)) {
+            if (shell) DestroyWindow(shell);
+            DestroyWindow(hwnd);
+            throw std::runtime_error("Fenêtre flottante indisponible");
+        }
+        const BOOL useDark=TRUE;
+        DwmSetWindowAttribute(shell,DWMWA_USE_IMMERSIVE_DARK_MODE,&useDark,sizeof(useDark));
+        DwmSetWindowAttribute(shell,DWMWA_WINDOW_CORNER_PREFERENCE,&corner,sizeof(corner));
     }
-    ~Overlay() { hide(); DestroyWindow(hwnd); }
+    ~Overlay() { hide(); DestroyWindow(shell); DestroyWindow(hwnd); }
+    void setOpacity(int percent) {
+        const auto value=BYTE((std::clamp(percent,0,100)*255+50)/100);
+        if (alpha==value) return;
+        alpha=value;
+        if (!dragging) SetLayeredWindowAttributes(hwnd,0,value,LWA_ALPHA);
+    }
+#ifdef LENS_UI_TEST
+    HWND shellHandle() const { return shell; }
+#endif
     bool active() const { return active_; }
     bool locked() const { return locked_; }
     bool full() const { return full_; }
@@ -132,7 +266,7 @@ public:
     bool passKeys() const { return passKeys_; }
     bool effectKey() const { return effectKey_; }
     bool excluded() const {
-        for (auto win : {panel,hwnd}) {
+        for (auto win : {panel,hwnd,shell}) {
             DWORD affinity=0;
             if (!GetWindowDisplayAffinity(win,&affinity) || affinity!=WDA_EXCLUDEFROMCAPTURE) return false;
         }
@@ -152,6 +286,7 @@ public:
     void displayChanged() {
         if (!active_) return;
         ++generation;
+        ShowWindow(shell,SW_HIDE);
         ShowWindow(hwnd,SW_HIDE);
         if (target) { tracked={}; paused=true; }
         else {
@@ -166,7 +301,7 @@ public:
     }
     HWND handle() const { return hwnd; }
 
-    void open(HWND follow=nullptr) {
+    void open(HWND follow,bool floating) {
         if (active_) return;
         const UINT mods = MOD_CONTROL|MOD_ALT|MOD_NOREPEAT;
         auto reserve = [&](int id, UINT code, const char* name) {
@@ -184,13 +319,19 @@ public:
                  && RegisterHotKey(panel,fewerKey,mods,VK_NEXT);
         if (!passKeys_) UnregisterHotKey(panel,moreKey);
         effectKey_ = RegisterHotKey(panel,toggleKey,mods,'E')!=FALSE;
-        if (!exclude(panel) || !exclude(hwnd)) {
+        if (!exclude(panel) || !exclude(hwnd) || !exclude(shell)) {
             hide();
             throw std::runtime_error("Windows n’a pas confirmé l’exclusion de capture.");
         }
         active_ = true;
         ++generation;
-        if (!follow) { fit(); return; }
+        if (!follow) {
+            fit();
+            // A visible, draggable title immediately acknowledges the click
+            // even while the first neural frame is still being computed.
+            if (floating) alignShell();
+            return;
+        }
         GetWindowRect(hwnd,&restored);
         target=follow;
         tracked={};
@@ -238,9 +379,10 @@ public:
             return;
         }
         ShowWindow(hwnd,SW_SHOWNOACTIVATE);
-        if (!locked_) SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+        if (!locked_) orderForEditing();
     }
     void hide() {
+        ShowWindow(shell,SW_HIDE);
         ShowWindow(hwnd,SW_HIDE);
         if (full_ || target) position(restored);
         target=nullptr;
@@ -248,6 +390,9 @@ public:
         previousLock=false;
         paused=false;
         full_ = locked_ = active_ = dragging = false;
+        movingShell=false;
+        alpha=255;
+        SetLayeredWindowAttributes(hwnd,0,255,LWA_ALPHA);
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,GetWindowLongPtrW(hwnd,GWL_EXSTYLE) & ~WS_EX_TRANSPARENT);
         SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         SetWindowDisplayAffinity(panel,WDA_NONE);
@@ -255,7 +400,8 @@ public:
         passKeys_ = effectKey_ = false;
     }
     void lock(bool enabled) {
-        if (!active_) return;
+        if (!active_ || dragging) return;
+        if (enabled || target || full_) ShowWindow(shell,SW_HIDE);
         LONG_PTR flags = GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
         flags = enabled || target || full_ ? flags|WS_EX_TRANSPARENT : flags & ~WS_EX_TRANSPARENT;
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,flags);
@@ -270,11 +416,12 @@ public:
         }
         else {
             ShowWindow(panel,SW_RESTORE);
-            SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+            orderForEditing();
         }
     }
     void fullscreen() {
-        if (!active_) return;
+        if (!active_ || dragging) return;
+        ShowWindow(shell,SW_HIDE);
         ShowWindow(hwnd,SW_HIDE);
         ++generation;
         if (full_) {
@@ -305,9 +452,7 @@ public:
         if (!active_) return {};
         if (target) return {hwnd,nullptr,tracked,false,!locked_,target,generation,paused};
         auto screen = MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
-        RECT rect{};
-        GetClientRect(hwnd,&rect);
-        MapWindowPoints(hwnd,nullptr,reinterpret_cast<POINT*>(&rect),2);
+        const auto rect=clientOnScreen(hwnd);
         return {hwnd,screen,rect,dragging,!locked_,nullptr,generation,false,full_};
     }
     static int action(WPARAM key) {

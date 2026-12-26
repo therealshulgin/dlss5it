@@ -169,6 +169,7 @@ struct Panel {
     Status state;
     Preferences prefs;
     ViewMode mode=ViewMode::Free;
+    int opacity=100;
     bool persistence=false, autoSave=false, showStats=true;
     bool canResume=false, resumeLocked=false;
     bool returnToWindow=false, returnLocked=false;
@@ -338,7 +339,7 @@ struct Panel {
         try {
             if (mode==ViewMode::Track && !selectedWindow.exists())
                 throw std::runtime_error("Choisir une fenêtre disponible dans Source.");
-            lens.open(mode==ViewMode::Track ? selectedWindow.handle : nullptr);
+            lens.open(mode==ViewMode::Track ? selectedWindow.handle : nullptr,mode==ViewMode::Free);
             if (lens.following()) follow();
             if (mode==ViewMode::Monitor) lens.fullscreen();
             direct=true;
@@ -428,6 +429,7 @@ struct Panel {
         if (lens.active()) {
             if (lens.locked() && !IsIconic(window)) lens.lock(false);
             mode=lens.full() ? ViewMode::Monitor : lens.following() ? ViewMode::Track : ViewMode::Free;
+            lens.setOpacity(mode==ViewMode::Free ? (settings.effect ? opacity : 0) : 100);
             if (GetTickCount64()>=nextAffinityCheck) {
                 if (!lens.excluded()) {
                     stopLens();
@@ -916,7 +918,7 @@ struct Panel {
             if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && lens.active() && mode!=value)
                 ui::SetTooltip("Arrêter la capture pour choisir un autre mode.");
         };
-        choose(ViewMode::Free,"Cadre libre");
+        choose(ViewMode::Free,"Fenêtre flottante");
         choose(ViewMode::Track,"Fenêtre suivie");
         choose(ViewMode::Monitor,"Plein écran");
         ui::EndDisabled();
@@ -930,6 +932,11 @@ struct Panel {
             ui::AlignTextToFramePadding();
             ui::TextColored(muted,"%s    ·    %ld × %ld px",monitor?"Moniteur entier":"Zone du bureau",
                             r.right-r.left,r.bottom-r.top);
+            if (!monitor) {
+                ui::SameLine(ui::GetWindowWidth()-u(300));
+                level("Opacité",opacity,0,100,"%d %%",75);
+                if (ui::IsItemHovered()) ui::SetTooltip("0 %% laisse voir le bureau. 100 %% affiche tout le traitement.");
+            }
         }
     }
 
@@ -998,7 +1005,7 @@ struct Panel {
         ui::EndDisabled();
         ui::SetCursorScreenPos({origin.x,end.y+dy+u(11)});
         ui::PushFont(bold);
-        ui::TextUnformatted(editing ? "Zones protégées" : free ? "Position du cadre" :
+        ui::TextUnformatted(editing ? "Zones protégées" : free ? "Position de la fenêtre" :
                             mode==ViewMode::Track ? "Suivi de la zone cliente" : "Moniteur entier");
         ui::PopFont();
         if (free && !editing) {
@@ -1008,7 +1015,7 @@ struct Panel {
         ui::PushFont(captionFont);
         ui::PushStyleColor(ImGuiCol_Text,muted);
         ui::TextWrapped("%s",editing ? "Glisser pour tracer une zone. Ajuster sur l’image réelle après ouverture." :
-            free ? "Glisser sur ce plan pour placer le cadre. Ses bords sont redimensionnables à l’ouverture." :
+            free ? "Placer la fenêtre sur le plan, puis la déplacer par sa barre de titre et tirer ses bords." :
             mode==ViewMode::Track ? "Le cadre suit la fenêtre choisie et se met en pause si elle passe au second plan." :
             "Le panneau se réduit à l’ouverture. Ctrl + Alt + L rappelle les réglages.");
         ui::PopStyleColor();
@@ -1072,7 +1079,7 @@ struct Panel {
         ui::BeginDisabled(finishing);
         if (!active) {
             ui::BeginDisabled(tracking && !selectedWindow.exists());
-            if (button(tracking ? "Suivre la fenêtre" : full ? "Activer le plein écran" : "Ouvrir la lentille",-1,1,39))
+            if (button(tracking ? "Suivre la fenêtre" : full ? "Activer le plein écran" : "Ouvrir la fenêtre",-1,1,39))
                 startLens();
             ui::EndDisabled();
         } else {
@@ -1414,6 +1421,7 @@ HWND createPanel(HINSTANCE instance) {
 #ifdef LENS_UI_TEST
 #include "ui_smoke.hpp"
 #include "window_smoke.hpp"
+#include "free_visibility.hpp"
 #include "peer_smoke.hpp"
 #include "peer_fixture.hpp"
 #include "controlled_source.hpp"
@@ -1452,6 +1460,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
 #ifdef LENS_UI_TEST
         std::unique_ptr<Smoke> test;
         std::unique_ptr<WindowSmoke> windowTest;
+        std::unique_ptr<FreeVisibility> freeVisibility;
+        if (mode==L"--free-visibility-test") freeVisibility=std::make_unique<FreeVisibility>(p);
         std::unique_ptr<PeerSmoke> peerTest;
         std::unique_ptr<Benchmark> bench;
         std::unique_ptr<FeaturesTest> features;
@@ -1504,6 +1514,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
 #ifdef LENS_UI_TEST
                 if (test) test->poll(p);
                 if (windowTest) windowTest->poll(p);
+                if (freeVisibility) freeVisibility->poll(p);
                 if (peerTest) peerTest->poll(p);
                 if (bench) bench->poll(p);
                 if (features) features->poll(p);

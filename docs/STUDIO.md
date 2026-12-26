@@ -6,8 +6,8 @@
 
 Ouvrir `build/V1.1/Release/DLSS5IT.exe` depuis l’Explorateur. Au premier lancement, **Direct** est sélectionné. Les lancements suivants restaurent les derniers réglages sans démarrer la capture. L’option `--direct` force l’onglet Direct et `--demo` calcule dix passes sur Canal dans le labo.
 
-1. Ouvrir une photo bien détaillée. Dans **Direct → Cadre libre**, cliquer sur le plan du moniteur pour placer le cadre. Choisir **1×** et une échelle de **100 %**.
-2. Cliquer sur **Ouvrir la lentille**, placer le cadre sur la moitié de la photo puis **Verrouiller**. Le cadre devient traversant. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
+1. Ouvrir une photo bien détaillée. Dans **Direct → Fenêtre flottante**, cliquer sur le plan du moniteur pour placer la fenêtre. Choisir **1×** et une échelle de **100 %**.
+2. Cliquer sur **Ouvrir la fenêtre**. Faire glisser sa barre de titre pour couvrir la moitié de la photo puis choisir **Verrouiller**. La barre disparaît et les clics traversent la fenêtre. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
 3. Appuyer sur **Ctrl + Alt + E** pour voir la source, puis une seconde fois pour réactiver l’effet. Essayer ensuite **Ctrl + Alt + Page haut**. La nouvelle valeur s’affiche brièvement après le calcul.
 4. Appuyer sur **Ctrl + Alt + C** pour envoyer l’original au labo et calculer la première passe. Choisir dix passes, puis **Reprendre**. Déplacer le séparateur et utiliser la molette pour examiner les détails. **Retour au direct** redémarre la capture avec un historique propre.
 
@@ -19,18 +19,22 @@ Ouvrir `build/V1.1/Release/DLSS5IT.exe` depuis l’Explorateur. Au premier lance
 
 | Mode dans Direct | Mise en route | Pendant le traitement |
 |---|---|---|
-| **Cadre libre** | Cliquer ou glisser sur le plan d’écran si la place le permet. Choisir **Ouvrir la lentille**. Déplacer le cadre orange par son centre et tirer ses bords. | **Verrouiller** laisse les clics atteindre l’application. Faire passer une autre fenêtre sous le cadre change la source sans resélection. Une fenêtre qui en couvre une autre fait partie du résultat. |
+| **Fenêtre flottante** | Positionner la fenêtre sur le plan puis choisir **Ouvrir la fenêtre**. Glisser la barre de titre et tirer les bords. | **Verrouiller** masque la barre et transmet les clics à l’application sous la fenêtre. Toute autre application visible qui passe dessous devient la source. |
 | **Fenêtre suivie** | Choisir le jeu par son exécutable et son titre dans **Source**. Sélectionner **Suivre la fenêtre** puis **Jouer**. | La lentille suit la zone cliente en pixels physiques. Elle est traversante dès le départ. Réduire la cible ou passer à une autre application suspend la capture. Revenir au jeu la réactive. |
 | **Plein écran** | Choisir l’échelle de calcul, puis **Activer le plein écran**. Le panneau se réduit. | Le moniteur entier est traité, avec ses fenêtres visibles. **Ctrl + Alt + L** ouvre les réglages au-dessus du rendu. **Masquer** les réduit. **Ctrl + Alt + F** revient à l’affichage précédent. |
 
+**Transparence de la fenêtre flottante.** Elle s’ouvre au-dessus du panneau, même si leurs positions se superposent. Le curseur **Opacité** se trouve à droite des dimensions. À 100 %, elle affiche les pixels traités de la zone située dessous. À 50 %, Windows les mélange avec le fond. À 0 %, l’intérieur est transparent et la barre reste accessible. Ce réglage revient à 100 % au démarrage. L’aperçu montre le résultat avant ce mélange. Pour suspendre aussi le calcul, utiliser **Ctrl + Alt + E**.
+
+Pendant le déplacement et le redimensionnement, l’image traitée s’efface puis revient à la nouvelle position. La croix de la barre de titre arrête la capture sans fermer le panneau. **Ctrl + Alt + L** déverrouille la fenêtre si la barre a été masquée.
+
 En suivi, rouvrir **Source** pour actualiser la liste. Le survol indique le titre complet et le PID. Le panneau peut rester au premier plan pour régler l’effet. Pendant un changement de taille, la scène originale réapparaît brièvement. Après 100 ms de stabilité, la première nouvelle capture compatible autorise le retour de la lentille. La fermeture de la cible arrête le suivi. Si le jeu recrée sa fenêtre, la sélectionner de nouveau. Pour choisir une nouvelle cible, arrêter la lentille puis rouvrir la liste.
 
-Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. Essayer le cadre libre si la capture directe d’une fenêtre est refusée ou mal cadrée et si son contenu est capturable sur le bureau. Les bordures et titres standard sont retirés en suivi. Les interfaces dessinées à l’intérieur même du jeu ou du navigateur restent dans l’image.
+Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. Essayer la fenêtre flottante si la capture directe d’une fenêtre est refusée ou mal cadrée et si son contenu est capturable sur le bureau. Les bordures et titres standard sont retirés en suivi. Les interfaces dessinées à l’intérieur même du jeu ou du navigateur restent dans l’image.
 
 | Raccourci global pendant la capture | Effet |
 |---|---|
 | **Ctrl + Alt + X** | Arrêter, masquer la lentille et rappeler le panneau |
-| **Ctrl + Alt + L** | Verrouiller ou déverrouiller le cadre libre. Dans les deux autres modes, rappeler ou réduire le panneau |
+| **Ctrl + Alt + L** | Verrouiller ou déverrouiller la fenêtre flottante. Dans les deux autres modes, rappeler ou réduire le panneau |
 | **Ctrl + Alt + F** | Étendre au moniteur ou revenir au mode précédent |
 | **Ctrl + Alt + E** | Désactiver ou réactiver le traitement sans perdre les réglages |
 | **Ctrl + Alt + Page haut / Page bas** | Quand l’effet est actif, ajouter ou retirer une passe dans les limites de 1 à 100 |
@@ -42,7 +46,7 @@ Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. 
 
 ## Régler le mouvement et protéger le HUD
 
-Dans **Direct → Rendu**, les trois interrupteurs fonctionnent en cadre libre, en suivi de fenêtre et en plein écran. Ils sont éteints à la première utilisation. On peut les combiner pendant le traitement. **Ctrl + Alt + L** rappelle le panneau. **Ctrl + Alt + E** coupe tout le traitement et le rétablit avec les réglages choisis.
+Dans **Direct → Rendu**, les trois interrupteurs fonctionnent en fenêtre flottante, en suivi de fenêtre et en plein écran. Ils sont éteints à la première utilisation. On peut les combiner pendant le traitement. **Ctrl + Alt + L** rappelle le panneau. **Ctrl + Alt + E** coupe tout le traitement et le rétablit avec les réglages choisis.
 
 | Interrupteur | Premier essai | Ce qu’il faut surveiller |
 |---|---|---|
@@ -54,9 +58,9 @@ Dans **Direct → Rendu**, les trois interrupteurs fonctionnent en cadre libre, 
 
 1. Activer **Protection du HUD**. La première zone couvre les 12 % supérieurs de l’image. Sélectionner son numéro et glisser sur l’aperçu pour la remplacer. Les boutons **Haut**, **Bas**, **Gauche** et **Droite** proposent des positions de départ.
 2. Cliquer sur **+** pour ajouter une zone, jusqu’à quatre. Sélectionner un numéro puis **Retirer** pour l’enlever. Pour suspendre toutes les zones, éteindre l’interrupteur.
-3. Choisir **Terminer le tracé**. Le cadre libre redevient déplaçable sur le plan. **Modifier les zones** rouvre l’éditeur sans perdre les coordonnées.
+3. Choisir **Terminer le tracé**. La fenêtre flottante redevient déplaçable sur le plan. **Modifier les zones** rouvre l’éditeur sans perdre les coordonnées.
 
-Avant l’ouverture, le paysage est une illustration. Après l’ouverture, régler les zones sur l’aperçu réel. Les rectangles suivent les proportions du cadre, de la fenêtre ou du moniteur, quelle que soit l’échelle de calcul. Si un jeu déplace ses éléments d’interface, ajuster les rectangles manuellement. Le laboratoire reçoit toujours l’original brut.
+Avant l’ouverture, le paysage est une illustration. Après l’ouverture, régler les zones sur l’aperçu réel. Les rectangles suivent les proportions de la fenêtre flottante, de la fenêtre suivie ou du moniteur, quelle que soit l’échelle de calcul. Si un jeu déplace ses éléments d’interface, ajuster les rectangles manuellement. Le laboratoire reçoit toujours l’original brut.
 
 ## Régler le direct
 
@@ -64,7 +68,7 @@ Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures d
 
 **Passes.** Choisir **1×, 3×, 5×, 10× ou 20×** ou régler le curseur jusqu’à **100**. En fonctionnement normal, chaque nouvelle capture démarre sa propre série. À 10 passes, la capture passe dix fois dans le modèle. La sortie de chaque évaluation alimente la suivante. Seul le résultat complet est présenté. La valeur demandée est conservée lorsque la cadence baisse. Un changement de configuration interrompt le calcul périmé.
 
-**Échelle.** Le cadre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes. **Comparaison avant / après** montre à gauche l’original à sa taille d’affichage, à droite le résultat de cette même prise.
+**Échelle.** La fenêtre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes. **Comparaison avant / après** montre à gauche l’original à sa taille d’affichage, à droite le résultat de cette même prise.
 
 **Modèle → Historique.** Sans Optical Flow et à une passe, cocher l’historique temporel pour garder l’état entre les captures. **Estimation standard** ajoute un guidage calculé sur les images brutes. Tester sur un panoramique lent. Désactiver l’historique en présence de traînées. À partir de deux passes par image, hors boucle et sans Optical Flow, **Historique entre les passes** agit au sein de chaque série. La capture suivante repart avec un historique vierge.
 
@@ -129,6 +133,8 @@ Pour exercer aussi l’inférence locale et les fenêtres de test, fermer toute 
 $bin = Resolve-Path .\build\Release-ON\Release
 & "$bin\studio-tests.exe" $PWD.Path "$PWD\local\model\nvngx_dlssnr.dll"
 & "$bin\capture-tests.exe" --long
+Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--free-visibility-test' -WindowStyle Hidden -Wait
+Get-Content .\local\ui-test.log
 Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--design-test' -WindowStyle Hidden -Wait
 Get-Content .\local\ui-test.log
 .\tools\sources.ps1 -App "$bin\DLSS5IT.exe" -Source video -VideoWidth 1280 -Timeout 130 -Argument '--features-test'

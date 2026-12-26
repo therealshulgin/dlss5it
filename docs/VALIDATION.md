@@ -36,7 +36,17 @@ cmake -S . -B build/V1.1 -G "Visual Studio 17 2022" -A x64 -DLENS_NGX=ON -DLENS_
 cmake --build build/V1.1 --config Release --target DLSS5IT --parallel 1
 ```
 
-Démarrage de cette compilation sans sondes avec `--demo`, titre **DLSS5IT**, dix passes terminées et sortie normale. Journal `local/cache/studio-59664-463904281.log`. Empreinte SHA-256 de `build/V1.1/Release/DLSS5IT.exe` sur ce poste, `2868805EE6CC2609C23354945EE0C15A3CD66D3588D4BD7C77CBC4CA0422FCFE`.
+Démarrage de la première compilation V1.1 sans sondes avec `--demo`, titre **DLSS5IT**, dix passes terminées et sortie normale. Journal `local/cache/studio-59664-463904281.log`. Empreinte SHA-256 de `build/V1.1/Release/DLSS5IT.exe` sur ce poste, `2868805EE6CC2609C23354945EE0C15A3CD66D3588D4BD7C77CBC4CA0422FCFE`.
+
+### Correctif de la fenêtre flottante
+
+Le [test de superposition](../tests/free_visibility.hpp) a reproduit la panne lorsque les 640 × 640 pixels de la zone étaient entièrement dans les limites du panneau. Windows signalait une fenêtre visible, mais le panneau interceptait la souris. Journal initial `local/cache/free-visibility-test-67108.log`.
+
+Après correction, la barre de titre apparaît dès l’ouverture. Le centre et les quatre bords de la surface sont accessibles. Le déplacement et le redimensionnement à 690 × 700, le verrouillage, le retour de plein écran, la conservation de la géométrie et la fermeture par la croix ont réussi. L’opacité du rendu varie sans masquer la barre de titre. Journal `local/cache/free-visibility-test-57456.log`.
+
+Le [test de composition Windows](../tests/ui_smoke.hpp) sur mire mesure une erreur RGB nulle au point contrôlé pour 0 %, 50 % et 100 % d’opacité. Le témoin sans traitement est identique à la source jusqu’aux bords. Les tests de suivi et les 13 contrôles CTest de Release passent aussi. Journaux `local/cache/smoke-13972.log`, `window-test-38856.log` et `floating-ctest.log`.
+
+Exécutable local corrigé au même emplacement, vérifié avec `--direct`. Empreinte SHA-256 `5AE524800CD30DEA9BB5C3163736C534FD01FE19611201CEF3DDA9741E4A57D9`.
 
 ## Compilation et démarrage de la V1
 

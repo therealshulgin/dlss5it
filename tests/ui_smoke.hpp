@@ -37,15 +37,15 @@ struct Smoke {
         if (!ok) throw std::runtime_error(why);
     }
 
-    static int error(const Image& a,const Image& b,int margin=0) {
-        expect(a.width==b.width && a.height==b.height,"Image dimensions");
+    // The title bar is external to the render surface. Compare every RGB
+    // pixel, including the first and last rows and columns.
+    static int error(const Image& a,const Image& b) {
+        expect(a.width==b.width && a.height==b.height &&
+               a.rgba.size()==size_t(a.width)*a.height*4 && a.rgba.size()==b.rgba.size(),"Image dimensions");
         int worst=0;
-        for (int y=margin;y<int(a.height)-margin;++y)
-            for (int x=margin;x<int(a.width)-margin;++x)
-                for (int i=0;i<3;i++) {
-                    const auto k=4*(y*a.width+x)+i;
-                    worst=std::max(worst,std::abs(int(a.rgba[k])-int(b.rgba[k])));
-                }
+        for (size_t p=0;p<a.rgba.size();p+=4)
+            for (size_t k=p;k<p+3;++k)
+                worst=std::max(worst,std::abs(int(a.rgba[k])-int(b.rgba[k])));
         return worst;
     }
 
@@ -82,7 +82,8 @@ struct Smoke {
 
     // Before capture starts, verify that DWM really composites both primary
     // colours on the test window. No capture exclusions have been requested.
-    void verifyDisplay(HWND hwnd) {
+    void verifyDisplay(Overlay& lens) {
+        const auto hwnd=lens.handle();
         Gpu gpu(false);
         ShowWindow(hwnd,SW_SHOWNOACTIVATE);
         Presenter display(gpu,hwnd);
@@ -100,6 +101,29 @@ struct Smoke {
             auto actual=GetPixel(dc,center.x,center.y);
             ReleaseDC(nullptr,dc);
             expect(actual==color,"DWM display mismatch");
+        }
+        // Check the actual DWM blend of the last (blue) frame with the
+        // known RGB fixture underneath. Read only the test window's centre.
+        const auto i=4*(side/2*side+side/2);
+        const auto& bg=source.rgba;
+        for (const int percent : {0,50,100}) {
+            lens.setOpacity(percent);
+            display.present();
+            DwmFlush();
+            DwmFlush();
+            const auto hit=WindowFromPoint(center);
+            expect(hit==board || hit==hwnd,"Opacity fixture is obscured");
+            auto dc=GetDC(nullptr);
+            const auto sample=GetPixel(dc,center.x,center.y);
+            ReleaseDC(nullptr,dc);
+            const int a=(percent*255+50)/100;
+            int worst=0;
+            for (int c=0;c<3;++c) {
+                const int wanted=(bg[i+c]*(255-a)+(c==2 ? 255 : 0)*a+127)/255;
+                worst=std::max(worst,std::abs(int((sample>>(8*c))&255)-wanted));
+            }
+            log<<"DWM opacity "<<percent<<"% RGB error "<<worst<<'\n';
+            expect(sample!=CLR_INVALID && worst<=2,"Desktop transparency mismatch");
         }
         ShowWindow(hwnd,SW_HIDE);
         log<<"DWM display OK\n";
@@ -124,7 +148,7 @@ struct Smoke {
         expect(!p.lens.active() && !p.warning.empty(),"Missed hotkey conflict");
         log<<"Hotkey conflict caught\n";
         SetWindowPos(p.lens.handle(),HWND_TOPMOST,80,80,side,side,SWP_NOACTIVATE);
-        verifyDisplay(p.lens.handle());
+        verifyDisplay(p.lens);
         p.settings.effect=false;
         p.startLens();
         if (!p.warning.empty()) throw std::runtime_error(p.warning);
@@ -166,13 +190,13 @@ struct Smoke {
             break;
         case 1:
             if (!s.firstFrame || !s.image) return;
-            log<<"Witness RGB max error "<<error(*s.image,source,3)<<'\n';
-            expect(error(*s.image,source,3)==0,"Witness differs from source");
+            log<<"Witness RGB max error "<<error(*s.image,source)<<'\n';
+            expect(error(*s.image,source)==0,"Witness differs from source");
             p.settings.effect=true;
             ++phase;
             break;
         case 2:
-            if (s.ms<=0 || !s.image || error(*s.image,source,3)==0) return;
+            if (s.ms<=0 || !s.image || error(*s.image,source)==0) return;
             expect(s.livePasses==1,"Expected one live pass");
             live=s.image;
             log<<"NR "<<s.ms<<" ms\n";
@@ -204,7 +228,7 @@ struct Smoke {
             break;
         case 11:
             if (s.livePasses!=10 || s.passesDone || !s.image) return;
-            expect(error(*s.image,*live,3)>0,"Pass 10 identical to pass 1");
+            expect(error(*s.image,*live)>0,"Pass 10 identical to pass 1");
             liveTen=s.image;
             log<<"Live 10 passes "<<s.ms<<" ms\n";
             shortcut(714);
@@ -213,14 +237,14 @@ struct Smoke {
             break;
         case 12:
             if (s.livePasses!=11 || s.passesDone || !s.image) return;
-            expect(error(*s.image,*liveTen,3)>0,"Pass 11 identical to pass 10");
+            expect(error(*s.image,*liveTen)>0,"Pass 11 identical to pass 10");
             shortcut(715);
             expect(p.settings.livePasses==10,"PageDown did not decrement live passes");
             ++phase;
             break;
         case 13:
             if (s.livePasses!=10 || s.passesDone || !s.image) return;
-            expect(error(*s.image,*liveTen,3)==0,"Returning to pass 10 changed RGB");
+            expect(error(*s.image,*liveTen)==0,"Returning to pass 10 changed RGB");
             log<<"Live 1 -> 10 -> 11 -> 10 OK\n";
             shortcut(711);
             shortcut(714);
@@ -242,7 +266,7 @@ struct Smoke {
             break;
         case 19:
             if (s.livePasses!=maxLivePasses || s.passesDone || !s.image) return;
-            expect(error(*s.image,*liveTen,3)>0,"Pass 100 identical to pass 10");
+            expect(error(*s.image,*liveTen)>0,"Pass 100 identical to pass 10");
             log<<"Full 100-pass frame at 400x400, NR "<<s.ms<<" ms\n";
             p.settings.livePasses=10;
             shortcut(713);
@@ -251,9 +275,9 @@ struct Smoke {
         case 6:
             if (s.live || !s.original || !s.image || s.step!=1 || s.running) return;
             log<<"Frozen RGB max error "<<error(*s.original,source)
-               <<" | NR live vs lab "<<error(*s.image,*live,3)<<'\n';
+               <<" | NR live vs lab "<<error(*s.image,*live)<<'\n';
             expect(error(*s.original,source)==0,"Freeze mismatch");
-            expect(error(*s.image,*live,3)==0,"Live NR mismatch");
+            expect(error(*s.image,*live)==0,"Live NR mismatch");
             // T2 continues from the single pass just computed by Freeze.
             p.settings.count=10;
             p.settings.temporal=false;
@@ -263,7 +287,7 @@ struct Smoke {
             break;
         case 14: {
             if (s.running || s.step!=10 || !s.image) return;
-            const auto diff=error(*s.image,*liveTen,3);
+            const auto diff=error(*s.image,*liveTen);
             log<<"Pass 10 live vs lab T2 RGB max error "<<diff<<'\n';
             expect(diff==0,"Live NR mismatch at T2 pass 10");
             p.startLens();
@@ -277,7 +301,7 @@ struct Smoke {
             break;
         case 7:
             if (!s.firstFrame || s.livePasses!=1 || s.passesDone || !s.image) return;
-            expect(error(*s.image,*live,3)==0,"Returning to pass 1 changed RGB");
+            expect(error(*s.image,*live)==0,"Returning to pass 1 changed RGB");
             log<<"Live 10 -> 1 OK\n";
             p.settings.scale=.5f;
             ++phase;

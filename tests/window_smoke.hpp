@@ -152,8 +152,7 @@ struct WindowSmoke {
         }
         const auto& rgb=s.image->rgba;
         expect(rgb.size()==bgra.size()*4,"Invalid preview size");
-        // The free lens draws a solid two-pixel guide. Test the middle of
-        // each edge away from Windows' rounded corners.
+        // Check that no legacy guide leaks into any edge of the target.
         for (const auto i : {width/2,(height-1)*width+width/2,width*(height/2),width*(height/2+1)-1})
             expect(!(rgb[4*i]==255 && rgb[4*i+1]==145 && rgb[4*i+2]==92),"Unexpected orange guide");
         for (unsigned y=8;y<height-8;++y)

@@ -123,8 +123,6 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
         value = encodeSRGB(a + w * (b - a));
     }
     if (opaque != 0) value.a = 1.0;
-    if (!keep && opaque == 2 && (any(pixel < 2) || any(pixel + 2 >= dimensions)))
-        value = float4(1,0.57,0.36,1);
     [branch] if (!keep && badge != 0 && pixel.x < 74 && pixel.y < 40)
         value.rgb = drawBadge(value.rgb, pixel);
     // FP16 UAV writes may truncate. Match XMConvertFloatToHalf used for PNG
@@ -267,18 +265,18 @@ void Blend::mix(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst, float
 }
 
 void Blend::show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resource* dst,
-                 float gain, float split, bool guide, unsigned badge,
+                 float gain, float split, unsigned badge,
                  std::span<const HudRegion> protectedRegions) {
     if (badge > 100) throw std::invalid_argument("Pass badge must be in [0,100]");
-    impl_->dispatch(original, result, dst, gain, split, guide ? 2u : 1u, badge,
+    impl_->dispatch(original, result, dst, gain, split, 1u, badge,
                     nullptr, protectedRegions);
 }
 
 void Blend::recordShow(ID3D12GraphicsCommandList* batch, ID3D12Resource* original, ID3D12Resource* result,
-                       ID3D12Resource* dst, float gain, float split, bool guide, unsigned badge,
+                       ID3D12Resource* dst, float gain, float split, unsigned badge,
                        std::span<const HudRegion> protectedRegions) {
     if (!batch || badge>100) throw std::invalid_argument("Invalid presentation batch");
-    impl_->dispatch(original,result,dst,gain,split,guide ? 2u : 1u,badge,batch,protectedRegions);
+    impl_->dispatch(original,result,dst,gain,split,1u,badge,batch,protectedRegions);
 }
 
 } // namespace lens

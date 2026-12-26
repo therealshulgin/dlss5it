@@ -540,7 +540,7 @@ struct Studio::Worker {
         auto* target = output->target(w,h);
         auto* batch = gpu.begin();
         mixer.recordShow(batch,raw,result,target,config.effect ? config.gain : 0.f,
-                         config.compareLive ? config.split : 0.f,port.preview && !port.target && !port.full,
+                         config.compareLive ? config.split : 0.f,
                          badgeUntil > Clock::now() ? unsigned(passes) : 0u,config.regions());
         const auto video=host.measureClip_.load();
         if (video) {

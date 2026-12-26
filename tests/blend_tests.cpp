@@ -107,7 +107,7 @@ void passBadge(Gpu& gpu, Blend& blend) {
     const std::vector<uint8_t> plain(w * h * 4, 255);
     gpu.upload(src.Get(), plain);
     for (unsigned count : {1u, 10u, 100u}) {
-        blend.show(src.Get(), src.Get(), dst.Get(), 1.f, 0.f, false, count);
+        blend.show(src.Get(), src.Get(), dst.Get(), 1.f, 0.f, count);
         const auto frame = gpu.read(dst.Get());
         const unsigned digits = count == 100 ? 3 : count == 10 ? 2 : 1;
         const unsigned right = 12 + 32 + 10 * digits;
@@ -133,7 +133,7 @@ void passBadge(Gpu& gpu, Blend& blend) {
         blend.show(src.Get(), src.Get(), dst.Get(), 1.f, 0.f);
         require(gpu.read(dst.Get()) == plain, "Badge persisted into the next frame");
     }
-    reject([&] { blend.show(src.Get(), src.Get(), dst.Get(), 1.f, 0.f, false, 101); });
+    reject([&] { blend.show(src.Get(), src.Get(), dst.Get(), 1.f, 0.f, 101); });
 }
 
 void resizeAndSplit(Gpu& gpu, Blend& blend) {
@@ -186,13 +186,12 @@ void protectHud(Gpu& gpu, Blend& blend) {
         constexpr std::array regions{
             HudRegion{0,0,.25f,.5f}, HudRegion{.125f,.25f,.5f,.75f},
             HudRegion{.75f,.75f,1,1}, HudRegion{.5f,.5f,.75f,.875f}};
-        for (bool guide : {false,true}) {
-            const float gain = guide ? 2.f : 1.f, split = guide ? .2f : 0.f;
-            const unsigned badge = guide ? 100u : 0u;
-            blend.show(raw.Get(),result.Get(),dst.Get(),gain,split,guide,badge);
+        for (const unsigned badge : {0u,100u}) {
+            const float gain = badge ? 2.f : 1.f, split = badge ? .2f : 0.f;
+            blend.show(raw.Get(),result.Get(),dst.Get(),gain,split,badge);
             const auto baseline = gpu.read(dst.Get());
             auto* list = gpu.begin();
-            blend.recordShow(list,raw.Get(),result.Get(),dst.Get(),gain,split,guide,badge,regions);
+            blend.recordShow(list,raw.Get(),result.Get(),dst.Get(),gain,split,badge,regions);
             gpu.finish();
             const auto actual = gpu.read(dst.Get());
             require(actual!=baseline && actual!=original,"HUD control is not discriminating");
@@ -210,11 +209,11 @@ void protectHud(Gpu& gpu, Blend& blend) {
                         require(actual[p+c]==expected[p+c],"HUD boundary, gain, split or channel mismatch");
                 }
             }
-            blend.show(raw.Get(),result.Get(),dst.Get(),gain,split,guide,badge);
+            blend.show(raw.Get(),result.Get(),dst.Get(),gain,split,badge);
             require(gpu.read(dst.Get())==baseline,"HUD persisted after disabling protection");
         }
         const auto show = [&](std::span<const HudRegion> r) {
-            blend.show(raw.Get(),result.Get(),dst.Get(),1.f,0.f,false,0,r);
+            blend.show(raw.Get(),result.Get(),dst.Get(),1.f,0.f,0,r);
         };
         show(std::array{HudRegion{0,0,1,1}});
         require(gpu.read(dst.Get())==original,"Full HUD changed raw pixels");

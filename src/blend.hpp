@@ -38,14 +38,14 @@ public:
     // draws a pass count on this frame only. Zero hides it. Protected
     // regions show the raw input and never change either source texture.
     void show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resource* dst,
-              float gain, float split, bool guide = false, unsigned badge = 0,
+              float gain, float split, unsigned badge = 0,
               std::span<const HudRegion> protectedRegions = {});
 
     // Record presentation and copy in one submission. Caller must finish
     // the list before reusing this Blend's descriptors.
     void recordShow(ID3D12GraphicsCommandList*, ID3D12Resource* original,
                     ID3D12Resource* result, ID3D12Resource* dst,
-                    float gain, float split, bool guide, unsigned badge,
+                    float gain, float split, unsigned badge,
                     std::span<const HudRegion> protectedRegions = {});
 
 private:

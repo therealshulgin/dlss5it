@@ -10,11 +10,11 @@ Sur ce poste, ouvrir **`build/V1.1/Release/DLSS5IT.exe`** puis **Direct**. Comme
 
 | Pour… | Choisir | Puis… |
 |---|---|---|
-| Déplacer des photos, fenêtres ou vidéos sous une loupe fixe | **Cadre libre** | Ouvrir la lentille, la déplacer et tirer ses bords, puis **Verrouiller** pour laisser passer les clics |
+| Déplacer des photos, fenêtres ou vidéos sous une loupe fixe | **Fenêtre flottante** | Cliquer sur **Ouvrir la fenêtre**, la placer par la barre de titre et régler **Opacité**. **Verrouiller** masque la barre et laisse passer les clics. |
 | Suivre un jeu fenêtré | **Fenêtre suivie** | Choisir le jeu dans **Source**, cliquer sur **Suivre la fenêtre** puis **Jouer** |
 | Traiter tout le moniteur | **Plein écran** | Sur l’écran 4K de test, essayer 33 % pour un calcul 720p. Cliquer sur **Activer le plein écran** |
 
-**Ctrl + Alt + X** arrête la capture. **Ctrl + Alt + L** bascule le verrou du cadre libre ou affiche et masque le panneau dans les deux autres modes. **Ctrl + Alt + F** étend au moniteur et revient au mode précédent. **Ctrl + Alt + E** coupe ou réactive l’effet.
+**Ctrl + Alt + X** arrête la capture. **Ctrl + Alt + L** bascule le verrou de la fenêtre flottante ou affiche et masque le panneau dans les deux autres modes. **Ctrl + Alt + F** étend au moniteur et revient au mode précédent. **Ctrl + Alt + E** coupe ou réactive l’effet.
 
 Dans **Direct → Rendu**, commencer avec **Équilibré** pour le mouvement et **0,60** pour la stabilité. Activer **Protection du HUD** puis tracer sur l’aperçu les zones à garder intactes. **Terminer le tracé** ferme l’éditeur et laisse la protection active. [Guide des trois réglages](docs/STUDIO.md#effets).
 
@@ -53,7 +53,7 @@ Après la [configuration du banc](docs/BANC.md), lancer cette commande dans Powe
 
 ## Deux usages
 
-- **Direct** · Suivre une fenêtre de jeu ou traiter une zone du moniteur avec un cadre libre, déplaçable et extensible à tout l’écran.
+- **Direct** · Suivre une fenêtre de jeu ou traiter une zone du moniteur avec une fenêtre flottante transparente, déplaçable et extensible à tout l’écran.
 - **Laboratoire** · Figer une image, pousser les réglages, avancer passe par passe, comparer avec l’original et exporter le PNG sélectionné. En boucle continue, régler la part de la sortie précédente réinjectée à chaque étape. Le banc en ligne de commande permet d’exporter toute la séquence.
 
 ## Première mesure
