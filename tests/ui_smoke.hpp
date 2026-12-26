@@ -421,7 +421,27 @@ struct Smoke {
             break;
         case 23:
             p.renderer.screenshot(p.root/"local"/std::format("direct-{}.png",GetCurrentProcessId()));
-            log<<"PNG load, review and zoom OK\nPASS\n";
+            log<<"PNG load, review and zoom OK\n";
+            p.direct=false;
+            p.settings.hz=1;
+            p.request(Task::Loop);
+            ++phase;
+            break;
+        case 24:
+            if (!s.running || s.latest<101) return;
+            p.resetSettings();
+            ++phase;
+            break;
+        case 25:
+            if (s.running) return;
+            expect(s.latest>=101 && *s.original==source && p.settings.count==10 &&
+                   p.settings.feedback==1.f && p.zoomFactor==1.f,"Lab reset cleared the source or history");
+            p.request({Task::Review,5});
+            ++phase;
+            break;
+        case 26:
+            if (s.step!=5) return;
+            log<<"Lab reset paused the loop and preserved the original and pass history\nPASS\n";
             p.close=true;
             break;
         }

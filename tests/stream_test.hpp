@@ -8,7 +8,7 @@ struct StreamTest {
     };
     std::future<Comparison> witness;
     enum Phase { init, click, waitImage, sample, monitorSample, partial, restored, empty, resumed,
-                 french, english, stopped, tracked, full, finished };
+                 french, english, changed, reset, stopped, tracked, full, finished };
     Phase phase=init;
     ULONGLONG since=GetTickCount64();
     int clickFrame=0;
@@ -38,7 +38,7 @@ struct StreamTest {
         auto& io=ui::GetIO();
         io.ConfigInputTrickleEventQueue=false;
         io.ClearEventsQueue();
-        if (phase==click || phase==french || phase==english) {
+        if (phase==click || phase==french || phase==english || phase==reset) {
             io.AddMousePosEvent(point.x,point.y);
             io.AddMouseButtonEvent(0,++clickFrame==2);
         } else io.AddMousePosEvent(1,1);
@@ -336,6 +336,24 @@ struct StreamTest {
                 break;
             }
             log<<"EN -> FR -> EN, same live window and generation\n";
+            p.settings.livePasses=3;
+            p.settings.protectHud=p.editHud=p.settings.compareLive=true;
+            p.opacity=45;
+            advance(changed);
+            break;
+        case changed:
+            if (p.state.livePasses!=3 || elapsed<150) return;
+            point=p.resetPoint;
+            clickFrame=0;
+            advance(reset);
+            break;
+        case reset:
+            if (clickFrame<5 || p.state.livePasses!=1) return;
+            expect(p.settings.livePasses==1 && p.opacity==100 && !p.settings.protectHud &&
+                   !p.editHud && !p.settings.compareLive && p.lens.view().generation==previousGeneration,
+                   "Live reset failed or restarted capture");
+            checkImage(p);
+            log<<"Reset settings during capture: three passes to one, same video and window\n";
             SendMessageW(p.lens.shellHandle(),WM_CLOSE,0,0);
             advance(stopped);
             break;

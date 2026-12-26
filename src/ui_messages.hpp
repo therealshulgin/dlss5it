@@ -27,6 +27,7 @@ inline std::string uiMessage(std::string_view text, bool english) {
         {"Réinitialisation du moteur…","Resetting engine…"},
         {"Profil enregistré","Profile saved"},
         {"Profil chargé","Profile loaded"},
+        {"Réglages réinitialisés","Settings reset"},
         {"Préférences illisibles. Enregistrer un profil pour remplacer le fichier.",
          "Could not read preferences. Save a profile to replace the file."},
         {"Enregistrement impossible. Vérifier les droits sur le dossier local.",

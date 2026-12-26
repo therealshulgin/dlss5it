@@ -203,7 +203,7 @@ struct Panel {
 #ifdef LENS_UI_TEST
     fs::path testPreferencePath;
     ImVec2 featureToggles[3]{}, editorTop{}, editorBottom{};
-    ImVec2 openPoint{},languagePoints[2]{};
+    ImVec2 openPoint{},languagePoints[2]{},resetPoint{};
 #endif
     const char* tr(const char* english,const char* french) const {
         return prefs.english ? english : french;
@@ -1183,6 +1183,24 @@ struct Panel {
         ui::PopFont();
     }
 
+    void resetSettings() {
+        // Stop the series before changing the model. Task::Reset would also
+        // discard the Lab history, which belongs to the separate Clear action.
+        if (!direct && state.running) studio.send(Task::Stop);
+        settings=Settings{};
+        extreme=editHud=drawing=false;
+        hudIndex=0;
+        opacity=100;
+        showStats=true;
+        display=1;
+        zoomFactor=1;
+        offset={};
+        studio.update(settings,lens.view());
+        savePreferences(); // Current session only, never overwrite a named profile.
+        preferenceNotice="Réglages réinitialisés";
+        noticeUntil=GetTickCount64()+2200;
+    }
+
     void loadProfile() {
         const auto& profile=prefs.profiles[prefs.slot];
         settings=profile.settings;
@@ -1318,7 +1336,9 @@ struct Panel {
                 if (button(tr("+ 1 step","+ 1 étape"),third,0,30)) request(Task::StepLive);
                 ui::EndDisabled();
                 ui::SameLine();
-                if (button(tr("Reset","Réinitialiser"),-1,0,30)) request(Task::ResetLive);
+                if (button(tr("Reset loop","Réinitialiser"),-1,0,30)) request(Task::ResetLive);
+                if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Restart the loop from the source frame.",
+                                                                "Relancer la boucle depuis l’image source."));
                 ui::EndDisabled();
             }
             ui::EndDisabled();
@@ -1381,12 +1401,6 @@ struct Panel {
             caption(tr("Gain applies after the final pass.","Le gain agit après la dernière passe."));
             ui::PopFont();
             ui::EndDisabled();
-            space();
-            if (button(tr("Restore defaults","Réglages d’origine"),-1)) {
-                settings={};
-                extreme=editHud=drawing=false;
-                if (!direct) request(Task::Reset);
-            }
         }
         group(tr("LOCAL PROFILES","PROFILS LOCAUX"));
         profileControls();
@@ -1422,7 +1436,21 @@ struct Panel {
         ui::SameLine(0,u(18));
         ui::BeginChild("##settings",{0,h},ImGuiChildFlags_AlwaysUseWindowPadding|ImGuiChildFlags_Borders);
         ui::BeginDisabled(finishing);
+        // Keep reset reachable even when all live options are expanded.
+        ui::BeginChild("##options",{0,-u(46)},0,ImGuiWindowFlags_NoBackground);
         controls();
+        ui::EndChild();
+        ui::Separator();
+        if (button(tr("Reset settings","Réinitialiser les réglages"),-1,0,32)) resetSettings();
+#ifdef LENS_UI_TEST
+        const auto resetStart=ui::GetItemRectMin(),resetSize=ui::GetItemRectSize();
+        resetPoint={resetStart.x+resetSize.x*.5f,resetStart.y+resetSize.y*.5f};
+#endif
+        if (ui::IsItemHovered())
+            ui::SetTooltip("%s",tr("Restore rendering, model and display defaults. This pauses a running Lab series.\n"
+                                   "Keeps your capture mode, Lab history, language and saved profiles.",
+                                   "Rétablir les réglages de rendu, du modèle et de l’affichage. La série en cours se met en pause.\n"
+                                   "Le mode de capture, l’historique du labo, la langue et les profils sont conservés."));
         ui::EndDisabled();
         ui::EndChild();
         ui::Separator();

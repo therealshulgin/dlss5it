@@ -58,6 +58,9 @@ struct DesignTest {
         else if ((frame>=40 && frame<=42) || (frame>=50 && frame<=52)) {
             move(p.languagePoints[frame<50 ? 1 : 0]);
             io.AddMouseButtonEvent(0,frame==41 || frame==51);
+        } else if (frame>=61 && frame<=63) {
+            move(p.resetPoint);
+            io.AddMouseButtonEvent(0,frame==62);
         }
         else move({1,1});
     }
@@ -108,6 +111,29 @@ struct DesignTest {
         }
         if (frame==59) {
             p.renderer.screenshot(p.root/"local"/std::format("model-en-{}.png",GetCurrentProcessId()));
+            p.prefs.english=false;
+            p.prefs.slot=2;
+            p.loadProfile();
+            p.settings.effect=false;
+            p.settings.model.intensity=8.f;
+            p.settings.hudCount=2;
+            p.settings.hud[1]={.1f,.2f,.3f,.4f};
+            p.hudIndex=1;
+            p.editHud=true;
+            p.streaming=false;
+            p.showStats=false;
+        }
+        if (frame==65) {
+            const auto saved=Preferences::load(p.testPreferencePath);
+            Preferences expected;
+            expected.english=false;
+            expected.slot=2;
+            expected.mode=ViewMode::Track;
+            expected.manual=p.lens.manualRect();
+            if (saved.encode()!=expected.encode() || p.prefs.english || !p.modelPage || p.streaming ||
+                p.extreme || p.editHud || p.hudIndex || !s.effect || s.livePasses!=1 || !p.showStats)
+                throw std::runtime_error("Reset failed to restore defaults or modified profiles or language");
+            log<<"French Model reset with effect disabled, profile and capture mode preserved\n";
             p.persistence=false;
             log<<"PASS\n";
             p.close=true;
