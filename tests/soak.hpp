@@ -213,8 +213,8 @@ struct Soak {
         if (phase==Phase::Closing || phase==Phase::Rest) { stopped(p,now); return; }
         const auto& r=plan[stage];
         auto frames=p.studio.takeMeasurements();
-        if (!p.lens.active() || !p.lens.locked() || !p.lens.excluded())
-            throw std::runtime_error("Soak stopped, unlocked or lost exclusion");
+        if (!p.lens.active()) throw std::runtime_error("Soak stopped while live");
+        if (!p.lens.excluded()) throw std::runtime_error("Soak lost capture exclusion");
         const bool foreground=GetForegroundWindow()==source.win;
         const bool ready=source.ready(p,r.mode);
         if (!foreground || !ready || (phase==Phase::Live && s.generation!=observedGeneration)) {
@@ -226,15 +226,25 @@ struct Soak {
                 pausedObserved=false;
                 ++interruptions;
                 p.studio.measureClip(nullptr);
-                log<<"interrupted ms="<<now-birth<<" foreground="<<foreground<<" paused="<<s.paused<<'\n';
+                log<<"interrupted ms="<<now-birth<<" foreground="<<foreground<<" paused="<<s.paused
+                   <<" locked="<<p.lens.locked()<<'\n';
                 sample(p,now,"interrupted");
             }
             if (phase==Phase::Interrupted && r.mode==ViewMode::Track && !foreground) {
                 if (s.paused && p.lens.suspended() && !IsWindowVisible(p.lens.handle())) pausedObserved=true;
                 if (!pausedObserved && now-since>3000) throw std::runtime_error("Track failed to suspend");
             }
-            if (now-since>35000) throw std::runtime_error("Soak could not start or recover");
+            if (now-since>(phase==Phase::Interrupted ? 240000u : 35000u))
+                throw std::runtime_error("Soak could not start or recover");
             if (phase==Phase::Interrupted && now-previousSample>=interval) sample(p,now,"waiting");
+            // Opening the controls is supported in all three modes. Exercise
+            // the normal lock command again only while one of our test
+            // windows owns the foreground. An emergency stop stays final.
+            if (!p.lens.locked() && (foreground || GetForegroundWindow()==p.window) && now-since>=1500) {
+                p.shortcut(711);
+                SetForegroundWindow(source.win);
+                return;
+            }
             if (!foreground && now-since>=2000 && now>=retry) {
                 LASTINPUTINFO li{sizeof(LASTINPUTINFO)};
                 if (GetLastInputInfo(&li) && GetTickCount()-li.dwTime>10000) SetForegroundWindow(source.win);

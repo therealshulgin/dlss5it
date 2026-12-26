@@ -10,13 +10,15 @@ struct TestSource {
         if (!n || n>=128) throw std::runtime_error("Run tools/sources.ps1 for this test");
         return value;
     }
-    TestSource() : kind(variable(L"DLSS5IT_TEST_SOURCE")),
+    explicit TestSource(bool desktop=false) : kind(variable(L"DLSS5IT_TEST_SOURCE")),
         win(reinterpret_cast<HWND>(std::stoull(variable(L"DLSS5IT_TEST_HWND")))),
         pid(std::stoul(variable(L"DLSS5IT_TEST_PID"))) {
         validate();
         wchar_t cls[128]{};
         GetClassNameW(win,cls,128);
-        if (kind!=L"emulator" && std::wstring_view(cls)!=L"DLSS5IT.Source")
+        if (desktop) {
+            if (kind!=L"browser" && kind!=L"blender") throw std::runtime_error("Unexpected desktop source");
+        } else if (kind!=L"emulator" && std::wstring_view(cls)!=L"DLSS5IT.Source")
             throw std::runtime_error("Unexpected fixture");
     }
     void validate() const {
@@ -42,6 +44,14 @@ struct TestSource {
         auto box=client();
         if (mode==ViewMode::Free) {
             if (kind==L"photo") box.right=box.left+(box.right-box.left)/2;
+            if (kind==L"browser" || kind==L"blender") {
+                RECT visible{};
+                RECT screen{0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)};
+                if (!IntersectRect(&visible,&screen,&box) || visible.right-visible.left<512 ||
+                    visible.bottom-visible.top<384) throw std::runtime_error("Desktop fixture too small");
+                const auto x=(visible.right+visible.left)/2,y=(visible.bottom+visible.top)/2;
+                box={x-256,y-192,x+256,y+192};
+            }
             p.lens.restoreManual(box);
         }
         if (!p.selectWindow(mode==ViewMode::Track ? win : nullptr)) throw std::runtime_error("Selection failed");

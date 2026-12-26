@@ -114,7 +114,7 @@ Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 72
 
 - [x] Ajouter le [suivi d’une fenêtre](docs/STUDIO.md#suivi), gérer changement de premier plan, réduction et fermeture. Rétablir la dernière taille de lentille valide.
 - [x] Passer du direct au laboratoire sur une image figée puis reprendre avec un historique propre. Permettre la boucle réglable sur capture vivante.
-- [ ] Enregistrer localement les profils Direct, Laboratoire et Expérimental, avec retour rapide à l’original. Confirmer visuellement tout réglage hors plage.
+- [x] Enregistrer localement les profils Direct, Laboratoire et Expérimental, avec retour rapide à l’original. Confirmer visuellement tout réglage hors plage.
 - [x] Tester une photo, une vidéo locale non protégée, un jeu ancien ou émulateur en mode fenêtré et une application avec texte. Documenter les incompatibilités.
 - [ ] Repartir d’une compilation propre. Vérifier le démarrage sans DLL, la détection de la mauvaise variante, la gestion d’une perte de source et les instructions de récupération.
 
@@ -153,3 +153,4 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 | 2026-12-26 | J5 mesures B | `06fcb80` et reprise instrumentée | 36 fenêtres de 60 s vérifiées en 720p puis 1080p. `bench-65712-439291656`, `bench-69396-440556546`, `bench-45784-441643375`. Interruption au 12ᵉ essai 1080p, reprise au début de la chauffe du 12ᵉ. Aucun relevé partiel retenu. |
 | 2026-12-26 | J5 mesures C | `3683569` | `bench-16600-442138453`. Moniteur 4K à quatre échelles internes, 12 essais de 60 s. Une passe native à 59,98 codes vidéo distincts/s, 10,48 ms GPU en médiane et 64,50 ms entre les appels de présentation. |
 | 2026-12-26 | J5 | Essai de réinitialisation | `sources-20261226-141740-244-6976`, première passe RGB exacte après déplacement puis changement de scène pendant la pause d’une boucle vivante. [Mesures](docs/PERFORMANCES.md) et [limitations](docs/VALIDATION.md). |
+| 2026-12-26 | J6 profils | Panneau Release | `runs/profiles-63240-444399234`. Écriture et relecture des trois profils et des trois modes, contrôle visuel de l’avertissement « Forces > 1 » dans `extended.png`. Aucune activation automatique. |

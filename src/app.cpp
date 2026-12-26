@@ -186,10 +186,19 @@ struct Panel {
     explicit Panel(HWND panel, const fs::path& model = {}) : window(panel), root(projectRoot()), renderer(panel),
         lens(panel), studio(root,model.empty() ? root / "local/model/nvngx_dlssnr.dll" : model) {}
 
-    fs::path preferencePath() const { return root/"local/preferences-v1.txt"; }
+#ifdef LENS_UI_TEST
+    fs::path testPreferencePath;
+#endif
+    fs::path preferencePath() const {
+#ifdef LENS_UI_TEST
+        if (!testPreferencePath.empty()) return testPreferencePath;
+#endif
+        return root/"local/preferences-v1.txt";
+    }
 
     void restorePreferences() {
         persistence=true;
+        autoSave=false;
         try {
             prefs=Preferences::load(preferencePath());
             lastSaved=prefs.encode();
@@ -872,20 +881,21 @@ struct Panel {
         shortcuts();
     }
 
+    void loadProfile() {
+        const auto& profile=prefs.profiles[prefs.slot];
+        settings=profile.settings;
+        extreme=profile.extended;
+        warning.clear();
+        preferenceNotice="Profil chargé";
+        noticeUntil=GetTickCount64()+2200;
+    }
     void profileControls() {
         static constexpr const char* names[]{"Direct","Laboratoire","Expérimental"};
         ui::SetNextItemWidth(u(avail()-161));
         ui::Combo("##profil",&prefs.slot,names,int(std::size(names)));
         if (ui::IsItemHovered()) ui::SetTooltip("Choisir un profil à charger ou à enregistrer.");
         ui::SameLine();
-        if (button("Charger",76,0,30)) {
-            const auto& profile=prefs.profiles[prefs.slot];
-            settings=profile.settings;
-            extreme=profile.extended;
-            warning.clear();
-            preferenceNotice="Profil chargé";
-            noticeUntil=GetTickCount64()+2200;
-        }
+        if (button("Charger",76,0,30)) loadProfile();
         if (ui::IsItemHovered()) ui::SetTooltip("Appliquer les réglages du profil %s.",names[prefs.slot]);
         ui::SameLine();
         ui::BeginDisabled(!persistence);
@@ -1161,6 +1171,7 @@ HWND createPanel(HINSTANCE instance) {
 #include "source_test.hpp"
 #include "interaction_test.hpp"
 #include "failure_smoke.hpp"
+#include "profile_smoke.hpp"
 #include "soak.hpp"
 #endif
 
@@ -1197,8 +1208,11 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         std::unique_ptr<InteractionTest> interaction;
         if (mode==L"--interaction-test") interaction=std::make_unique<InteractionTest>(p);
         std::unique_ptr<FailureSmoke> failureTest;
+        std::unique_ptr<ProfileSmoke> profileTest;
+        if (mode==L"--profile-test") profileTest=std::make_unique<ProfileSmoke>(p);
         if (!testModel.empty()) failureTest=std::make_unique<FailureSmoke>(p,mode==L"--variant-test");
         if (mode==L"--source-test") sourceTest=std::make_unique<SourceTest>(p);
+        if (mode==L"--desktop-test") sourceTest=std::make_unique<SourceTest>(p,true);
         if (mode.starts_with(L"--benchmark")) bench=std::make_unique<Benchmark>(p,mode);
         if (mode==L"--peer-test") peerTest=std::make_unique<PeerSmoke>(p);
         if (mode==L"--window-test") windowTest=std::make_unique<WindowSmoke>(p);
@@ -1234,6 +1248,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 if (sourceTest) sourceTest->poll(p);
                 if (interaction) interaction->poll(p);
                 if (failureTest) failureTest->poll(p);
+                if (profileTest) profileTest->poll(p);
 #endif
                 if (visible) {
                     const auto hr=p.renderer.swap->Present(1,0);

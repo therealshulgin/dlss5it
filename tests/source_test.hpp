@@ -15,8 +15,12 @@ struct SourceTest {
     int cycles=0;
     RECT manual{}, lensBox{};
     bool video=source.kind==L"video";
+    bool desktop;
+    bool animated=source.kind==L"d3d" || source.kind==L"animated" || source.kind==L"browser";
+    std::vector<uint8_t> first;
+    size_t maxChanges=0;
     Picture reference;
-    explicit SourceTest(Panel& p): log(p.root/"local/ui-test.log") {
+    explicit SourceTest(Panel& p,bool extra=false): source(extra), log(p.root/"local/ui-test.log"),desktop(extra) {
         log<<std::unitbuf<<"Matrix "<<GetCurrentProcessId()<<" dpi="<<GetDpiForWindow(p.window)
            <<" source="<<fs::path(source.kind).string()<<" pid="<<source.pid<<'\n';
         p.direct=true;
@@ -44,6 +48,14 @@ struct SourceTest {
         const auto client=source.client();
         int rawMin=255,rawMax=0,maxDelta=0,originalError=0,leftError=0;
         uint64_t total=0;
+        if (animated) {
+            if (first.empty()) first=patch.original;
+            if (patch.original.size()!=first.size()) throw std::runtime_error("Changed test area");
+            size_t changes=0;
+            for (size_t i=0;i<first.size();i+=4)
+                if (std::memcmp(&first[i],&patch.original[i],3)) ++changes;
+            maxChanges=std::max(maxChanges,changes);
+        }
         for (unsigned y=0;y<patch.height;++y) for (unsigned x=0;x<patch.width;++x) {
             for (int c=0;c<3;++c) {
                 const auto i=4*(y*patch.width+x)+c;
@@ -118,6 +130,8 @@ struct SourceTest {
             manual=p.lens.manualRect();
             log<<"Mode "<<char('A'+int(mode))<<'\n';
             index=0;
+            first.clear();
+            maxChanges=0;
             go(awaitFirst);
             return;
         case awaitFirst:
@@ -162,6 +176,10 @@ struct SourceTest {
             if (patch->passes) { request(p); return; }
             log<<"Bypass";
             checkPixels(*patch);
+            if (animated) {
+                if (!maxChanges) throw std::runtime_error("No motion under the lens");
+                log<<"Changed pixels in animated patch "<<maxChanges<<'\n';
+            }
             p.shortcut(716);
             go(restore);
             return;
@@ -256,7 +274,7 @@ struct SourceTest {
             if (s.live || p.finishing) return;
             const auto box=p.lens.manualRect();
             if (!EqualRect(&box,&manual)) throw std::runtime_error("Free rectangle not restored");
-            if (mode==ViewMode::Monitor) { log<<"OK\n"; p.close=true; return; }
+            if (desktop || mode==ViewMode::Monitor) { log<<"OK\n"; p.close=true; return; }
             mode=mode==ViewMode::Free ? ViewMode::Track : ViewMode::Monitor;
             go(open);
             return;
