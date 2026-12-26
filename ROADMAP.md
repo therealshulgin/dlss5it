@@ -13,7 +13,7 @@
 | [J2](#j2) | Dix passes comparables, réglages isolés et exports | J1 | Validé |
 | [J3](#j3) | Laboratoire interactif, feedback et séries longues | J2 | Validé |
 | [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | En validation |
-| [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | Une passe sur mire |
+| [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | 1 à 100 passes, mesures sur mire |
 | [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Transition vers le labo disponible |
 
 La suite prioritaire consiste à tester J4 sur les autres échelles Windows puis à mesurer J5 sur un jeu fenêtré. Les essais J4 et J5 sur mire peuvent avancer en parallèle.
@@ -94,6 +94,7 @@ La suite prioritaire consiste à tester J4 sur les autres échelles Windows puis
 **Livrable** — La lentille traite une source animée et affiche son coût. [Protocole de mesure](docs/TECHNIQUE.md#mesures)
 
 - [x] Brancher le même adaptateur NR que le laboratoire. Comparer une capture figée et le résultat hors ligne avec le même état initial.
+- [x] Régler de 1 à 100 passes par image en direct, changer le nombre au clavier dans le cadre verrouillé et interrompre une série longue. [Essais 720p et comparaison avec T2](docs/STUDIO.md#multipasse).
 - [ ] Traiter d’abord une passe à mouvement nul. Ajouter l’estimation du mouvement sur les captures brutes et comparer les deux chemins sur translation, coupe et défilement d’un HUD.
 - [ ] Réinitialiser les historiques lors des discontinuités. Vérifier le retour à l’image propre après déplacement et changement de source.
 - [ ] Mesurer la capture seule, une passe puis deux et trois si le budget le permet. Pour chaque configuration, réaliser trois essais de 60 s après 10 s de chauffe, en 720p puis 1080p.
@@ -141,3 +142,4 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 | 2026-12-26 | J2 | `9f95c39` et `2988e7d` | [Six exécutions](docs/CORPUS.md) et `studio-gain-66512-432112703`. Corpus et gain validés. |
 | 2026-12-26 | J3 | `2988e7d` | RTX 4090, pilote 621.01. Références `j2-canal`, journaux `local/cache/studio-64092-*.log`, série 100 et inspection à 200 %. |
 | 2026-12-26 | J4 et J5 partiels | `2988e7d` | [Tests de capture et d’interface](docs/STUDIO.md), journaux `local/cache/studio-62172-*.log`. 250 %, 720p animé, gain 1 et mouvement nul. |
+| 2026-12-26 | J5 partiel | `1750b7b` | [Direct multipasse](docs/STUDIO.md#multipasse) sur RTX 4090, pilote 621.01. Journal `local/cache/studio-52708-*.log`, essai animé à 1, 3, 10 et 20 passes, image fixe à 100 passes et arrêt en cours de calcul. |

@@ -2,7 +2,7 @@
 
 [Accueil](../README.md) · [Feuille de route](../ROADMAP.md) · Révision initiale du 26 décembre 2026
 
-**État du 26 décembre 2026** — Le [banc D3D12](BANC.md) et le [laboratoire interactif](STUDIO.md) ont reproduit les séries sur RTX 4090 avec la DLL locale. La lentille fonctionne en direct sur mire avec une passe. Les sections suivantes décrivent la conception cible. La [feuille de route](../ROADMAP.md) distingue les essais effectués et les vérifications restantes.
+**État du 26 décembre 2026** — Le [banc D3D12](BANC.md) et le [laboratoire interactif](STUDIO.md) ont reproduit les séries sur RTX 4090 avec la DLL locale. La lentille permet de régler de 1 à 100 passes par capture. Les sections suivantes décrivent la conception cible. La [feuille de route](../ROADMAP.md) distingue les essais effectués et les vérifications restantes.
 
 [Expérience utilisateur](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Performances](#mesures) · [Risques](#risques)
 
@@ -193,7 +193,9 @@ Xₖ = F(Xₖ₋₁)       pour k allant de 1 à N
 
 Deux textures de travail A et B alternent en lecture et en écriture. L’original reste conservé séparément. Éviter de réencoder les images entre les passes. Pour la série de référence, remettre l’état temporel à zéro à chaque évaluation. Pour les essais à 10, 20, 50 ou 100 passes, soumettre le travail par petites unités afin de pouvoir arrêter entre deux passes.
 
-En direct, si chaque étage conserve un historique, l’étage k doit retrouver l’état du même étage à l’image précédente. Prévoir une instance par étage si nécessaire. Les deux textures de travail ne couvrent ni les historiques, ni les allocations internes du modèle.
+En direct, le fil GPU conserve le même recadrage pendant les N évaluations. La première convertit la source à la résolution de calcul. À partir de la deuxième, `Engine::step` échange les rôles des deux textures FP16 sans copie intermédiaire. Le gain, la comparaison et le compteur temporaire de passes s’appliquent après la dernière évaluation. Le nombre de textures de travail reste fixe. Le fil vérifie entre les passes les demandes d’arrêt et les modifications qui invalident le résultat. Il abandonne alors la série en cours sans présenter ses étapes intermédiaires.
+
+À une passe, l’option temporelle peut conserver l’historique d’une capture à la suivante. À partir de deux passes, chaque capture commence avec un historique vierge. L’option **Historique entre les passes** autorise la continuité uniquement au sein de cette capture, comme dans T4. Sinon chaque évaluation recommence avec un état vierge, comme dans T2. Un historique temporel indépendant par étage entre captures demanderait de conserver l’état de chaque étage sur plusieurs images. Cette variante reste à explorer.
 
 ### C. Boucle temporelle réglable
 

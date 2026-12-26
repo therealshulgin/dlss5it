@@ -2,11 +2,13 @@
 
 Une lentille Windows pour appliquer **DLSS 5 Neural Rendering** à une zone du bureau et observer comment l’image évolue quand le modèle retraite sa propre sortie.
 
-**Version locale du 26 décembre 2026** · Le laboratoire interactif et la lentille Windows fonctionnent sur RTX 4090. Le direct expérimental applique une passe par image. Pour enchaîner les passes sur la même image, figer la zone dans le labo. Le dépôt ne fournit ni modèle ni bibliothèque NVIDIA.
+**Version locale du 26 décembre 2026** · Le laboratoire interactif et la lentille Windows fonctionnent sur RTX 4090. Le direct permet de choisir **1 à 100 passes par image**. Le dépôt ne fournit ni modèle ni bibliothèque NVIDIA.
 
 ## Essayer la lentille
 
 Sur la machine de test déjà configurée, ouvrir `build/Release-ON/Release/DLSS5IT.exe`. Choisir **Lentille en jeu → Ouvrir la lentille**. Déplacer le cadre orange sur un jeu fenêtré ou sans bordure. **Ctrl + Alt + L** rend les clics au jeu. **Ctrl + Alt + X** coupe la capture et masque la lentille.
+
+Choisir **10×** dans **Passes par image** ou ajuster le curseur. Une fois le cadre verrouillé, **Ctrl + Alt + Page haut** ajoute une passe et **Ctrl + Alt + Page bas** en retire une. Chaque nouvelle capture amorce sa propre série.
 
 **Ctrl + Alt + C** envoie l’image brute au laboratoire. Choisir **Lancer** pour atteindre dix passes, puis glisser le séparateur. **Boucle** continue jusqu’à la pause. [Installation, raccourcis et limites](docs/STUDIO.md).
 

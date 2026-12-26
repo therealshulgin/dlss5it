@@ -1,13 +1,13 @@
-# DLSS5IT · Laboratoire et lentille
+# DLSS5IT · Guide d’utilisation
 
 [Accueil](../README.md) · [Résultats J2](CORPUS.md) · [Technique](TECHNIQUE.md#capture) · [Jalons](../ROADMAP.md#j3)
 
 ## Premier essai en jeu
 
-1. Lancer `build/Release-ON/Release/DLSS5IT.exe` depuis l’Explorateur. Le labo démarre sur la scène Canal, sans capture du bureau. Pour une démonstration automatique de dix passes sur cette scène, ajouter `--demo`.
+1. Lancer `build/Release-ON/Release/DLSS5IT.exe` depuis l’Explorateur. La fenêtre porte le titre **DLSS5IT**. Le labo démarre sur la scène Canal, sans capture du bureau. Ajouter `--demo` pour voir dix passes sur cette scène ou `--direct` pour accéder directement aux réglages de la lentille.
 2. Choisir un jeu fenêtré ou plein écran sans bordure sur un écran SDR. Ouvrir **Lentille en jeu** puis **Ouvrir la lentille**. Cette action met fin à la série de laboratoire et efface ses passes en mémoire. Exporter d’abord une image à conserver.
 3. Déplacer le cadre orange en le prenant au centre. Tirer un bord ou un coin pour le redimensionner. Le rendu peut rester figé pendant le glissement. Relâcher pour recalculer la zone. Le cadre initial fait 640 × 640 pixels physiques sur la machine de test.
-4. Activer **Comparer dans la lentille** pour garder l’original à gauche. Régler la séparation, puis verrouiller. Le panneau se réduit, le bord orange disparaît et la souris atteint le jeu. Au besoin, redonner le focus au jeu.
+4. Choisir le nombre de **Passes par image**. Activer **Comparer dans la lentille** pour garder l’original à gauche. Régler la séparation, puis verrouiller. Le panneau se réduit, le bord orange disparaît et la souris atteint le jeu. Au besoin, redonner le focus au jeu.
 5. Commencer sur une zone réduite. Si le jeu ralentit, passer l’échelle de 1 à 0,5 avant de tester le plein écran. Sur un écran 3840 × 2160, cela donne un calcul en 1920 × 1080. La surface affichée garde sa taille.
 
 | Raccourci global pendant la capture | Effet |
@@ -15,9 +15,21 @@
 | **Ctrl + Alt + X** | Arrêter la capture, masquer le cadre et rappeler le panneau |
 | **Ctrl + Alt + L** | Verrouiller ou revenir au réglage |
 | **Ctrl + Alt + F** | Couvrir le moniteur et verrouiller, ou revenir au cadre |
+| **Ctrl + Alt + Page haut** | Ajouter une passe, jusqu’à 100 |
+| **Ctrl + Alt + Page bas** | Retirer une passe, jusqu’à 1 |
 | **Ctrl + Alt + C** | Figer la dernière source brute et calculer la première passe au labo |
 
-Si un raccourci est déjà pris, la lentille reste fermée et le panneau indique la combinaison concernée. Restaurer le panneau depuis la barre des tâches permet aussi de quitter le verrouillage. Le panneau et la lentille sont exclus de la capture pendant le direct. Windows peut indiquer la capture par un contour distinct. En cas d’arrêt de la source ou de changement de configuration de l’écran, relancer la lentille.
+En cas de conflit sur Page haut ou Page bas, les deux commandes de passes restent disponibles dans le panneau via le curseur. Pour un conflit sur X, L, F ou C, la lentille reste fermée et le panneau indique la combinaison concernée. Restaurer le panneau depuis la barre des tâches permet aussi de quitter le verrouillage. Le panneau et la lentille sont exclus de la capture pendant le direct. Windows peut indiquer la capture par un contour distinct. En cas d’arrêt de la source ou de changement de configuration de l’écran, relancer la lentille.
+
+## Plusieurs passes en jeu
+
+Le direct démarre à **1 passe**. Choisir **1×, 3×, 5×, 10× ou 20×** pour un changement immédiat, ou utiliser le curseur de 1 à 100. Le nombre de passes du labo est indépendant. En mode verrouillé, le nouveau nombre apparaît brièvement dans le cadre dès qu’une image complète est prête.
+
+À 10 passes, la lentille capture une image puis la traite dix fois de suite. Chaque évaluation reprend la totalité du résultat précédent. Seul le résultat final est affiché. Le gain externe et le séparateur s’appliquent après les dix passes. La capture suivante commence une nouvelle série sur l’image la plus récente disponible. Le nombre de passes reste celui demandé même si la cadence baisse.
+
+L’historique temporel est désactivé au départ. À une passe, l’activer conserve l’état du modèle entre les images. À deux passes ou plus, **Historique entre les passes** conserve l’état à l’intérieur de la série et le réinitialise à chaque nouvelle capture.
+
+La barre du bas affiche le nombre de passes présenté ou la progression d’un calcul long. **NR total** additionne les temps GPU des évaluations de la dernière image terminée. Une modification du nombre de passes ou une demande d’arrêt interrompt le calcul entre deux évaluations. Si la latence devient gênante, réduire le nombre de passes ou l’échelle de calcul.
 
 ## Explorer une image
 
@@ -43,7 +55,7 @@ Le [gain externe](BANC.md#gain) agit sur l’affichage et l’export de 0 à 4. 
 
 ## Limites de cette version
 
-Le direct utilise **une passe par image**, des vecteurs de mouvement nuls et une profondeur constante à 0,5. Il n’a pas accès à la géométrie du jeu. L’historique temporel est désactivé au départ. En cas de traînées, le désactiver. Décocher **Activer le modèle** pour isoler la capture et la présentation. Le passage au labo repart du recadrage brut à sa résolution d’origine, indépendamment de l’échelle choisie pour le direct.
+Le direct utilise des vecteurs de mouvement nuls et une profondeur constante à 0,5. Il n’a pas accès à la géométrie du jeu. En cas de traînées, désactiver l’historique. Décocher **Activer le modèle** pour isoler la capture et la présentation. Le passage au labo repart du recadrage brut à sa résolution d’origine, indépendamment de l’échelle et du nombre de passes choisis pour le direct.
 
 La lentille reproduit la zone du bureau située sous elle avec un décalage temporel. Elle est attachée à une zone de l’écran. Le suivi automatique d’une application, le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé. Un autre programme passant sur la zone peut donc devenir visible dans la lentille.
 
@@ -90,3 +102,20 @@ Windows 11, RTX 4090, pilote 621.01, modèle 310.8.0.0, échelle Windows 250 %. 
 | Animation synthétique 1280 × 720, une passe | Après une seconde de chauffe, 201 présentations sur 5 s, soit 40,2 par seconde. Temps NR médian de 2,73 ms sur 198 échantillons, 628 Mio signalés en fin d’essai. Premier essai de 5 s à 39,2 présentations par seconde |
 
 Le test de clic interroge Windows avec `WindowFromPoint` puis envoie les messages de clic uniquement à la mire du test. Il ne déplace pas la souris de l’utilisateur. Le test de plein écran vérifie l’aller-retour de la géométrie sans traiter la totalité du bureau. Les essais courts ne mesurent ni la fluidité en jeu, ni les pertes d’images, ni la latence complète. La [validation J4/J5](../ROADMAP.md#j4) reste ouverte.
+
+<a id="multipasse"></a>
+
+### Direct de 1 à 100 passes
+
+Essai Release `1750b7b`, processus 52708, même machine. Le test `--smoke` utilise une mire animée 1280 × 720, échelle interne 1, lentille verrouillée, mouvement nul et historique désactivé. Chaque réglage est mesuré pendant 3 secondes après au moins 600 ms de chauffe. Les temps médians portent sur les images terminées échantillonnées par le panneau. Le débit compte les présentations de la lentille.
+
+| Passes par capture | Présentations en 3 s | Débit | Temps NR cumulé médian |
+|---:|---:|---:|---:|
+| 1 | 115 | 38,3 i/s | 2,73 ms |
+| 3 | 115 | 38,3 i/s | 8,56 ms |
+| 10 | 76 | 25,3 i/s | 29,69 ms |
+| 20 | 40 | 13,3 i/s | 59,23 ms |
+
+Un premier essai sur la version de travail (processus 35952) a donné respectivement 39,3, 38,7, 26,7 et 14,0 présentations par seconde. La cadence dépend aussi de la source, de la capture et de la présentation. Le jeu partagera le GPU avec la lentille.
+
+Sur mire fixe 400 × 400, le changement de 1 à 10, puis à 11 et de nouveau à 10, a reproduit la même image à 10 passes. L’écart RGB maximal avec le labo à la passe 10 de T2 était nul à l’intérieur du cadre. Une image complète à 100 passes a demandé 235,02 ms de calcul NR. Le test a aussi confirmé les raccourcis en mode verrouillé. En 720p, un arrêt demandé pendant la série de 100 passes à la progression 29/100 a masqué la fenêtre immédiatement. Le panneau a constaté l’arrêt au bout de 31 ms.
