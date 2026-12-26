@@ -40,7 +40,10 @@ struct Viewport {
     HMONITOR display = nullptr;
     RECT rect{};
     bool dragging = false;
-    bool guide = false;
+    bool preview = false;
+    HWND target = nullptr;
+    uint64_t generation = 0;
+    bool paused = false;
 };
 struct Status {
     Picture original, image;
@@ -53,6 +56,8 @@ struct Status {
     double ms = 0, fps = 0, age = 0;
     unsigned vram = 0;
     uint64_t frames = 0;
+    uint64_t generation = 0;
+    bool paused = false;
 };
 
 class Studio {

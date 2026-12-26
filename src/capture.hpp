@@ -10,11 +10,15 @@ namespace lens {
 class Capture {
 public:
     Capture(Gpu& gpu, HMONITOR monitor);
+    Capture(Gpu& gpu, HWND target);
     ~Capture();
 
-    // True for a new frame or a new crop of a stationary desktop. Submit all
-    // reads on gpu.queue(), returning the resource to COMMON before polling
-    // again. The borrowed pointer is valid until the next poll or destruction.
+    // For a monitor supply a crop inside it. For a window supply its complete
+    // client rectangle mapped to the screen, even if partially off-screen.
+    // True for a new frame or a valid change of placement. While a resize is
+    // pending, poll returns false, texture() is null and time100ns() is zero.
+    // Submit reads on gpu.queue() and return the resource to COMMON before
+    // polling again. The borrowed pointer expires on next poll or destruction.
     bool poll(RECT screenRect);
     ID3D12Resource* texture() const;
     int64_t time100ns() const;

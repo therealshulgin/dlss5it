@@ -1,4 +1,5 @@
 #include "overlay.hpp"
+#include "window_source.hpp"
 #ifdef LENS_UI_TEST
 #include "presenter.hpp"
 #endif
@@ -153,6 +154,9 @@ struct Panel {
     Studio studio;
     Settings settings;
     Status state;
+    WindowSource selectedWindow;
+    std::vector<WindowSource> choices;
+    WindowState location = WindowState::Ready;
     Visual before, after;
     bool direct=false, waiting=false, finishing=false, close=false, extreme=false;
     int display=1;
@@ -208,24 +212,49 @@ struct Panel {
         studio.update(settings,lens.view());
         studio.send(std::move(req));
     }
+    bool selectWindow(HWND win) {
+        if (lens.active() || finishing) return false;
+        auto candidate=win ? WindowSource::describe(win) : WindowSource{};
+        if (win && !candidate.handle) {
+            warning="Fenêtre indisponible. Rouvrir la liste des sources.";
+            return false;
+        }
+        selectedWindow=std::move(candidate);
+        location=WindowState::Ready;
+        warning.clear();
+        return true;
+    }
+
+    void follow() {
+        RECT box{};
+        location=selectedWindow.locate(window,box);
+        lens.track(box,location==WindowState::Ready);
+        if (lens.suspended()) launched=GetTickCount64();
+    }
+
     void startLens() {
         if (lens.active() || finishing) return;
         try {
-            lens.open();
+            if (selectedWindow.handle && !selectedWindow.exists())
+                throw std::runtime_error("Fenêtre fermée. Choisir une autre source.");
+            lens.open(selectedWindow.handle);
+            if (lens.following()) follow();
             direct=true;
             waiting=true;
             launched=GetTickCount64();
             request(Task::Live);
         } catch (const std::exception& e) { warning=e.what(); }
     }
-    void stopLens(bool freeze=false) {
+    void stopLens(bool freeze=false,bool activate=true) {
         if (!lens.active()) return;
         lens.hide();
         finishing = true;
         waiting=false;
         if (freeze) { direct=false; display=1; offset={}; zoomFactor=1; }
-        ShowWindow(window,SW_RESTORE);
-        SetForegroundWindow(window);
+        if (activate) {
+            ShowWindow(window,SW_RESTORE);
+            SetForegroundWindow(window);
+        } else if (IsIconic(window)) ShowWindow(window,SW_SHOWNOACTIVATE);
         request(freeze ? Task::Freeze : Task::CloseLive);
     }
     void shortcut(WPARAM key) {
@@ -234,7 +263,7 @@ struct Panel {
         case 0: stopLens(); break;
         case 1: lens.lock(!lens.locked()); break;
         case 2: lens.fullscreen(); break;
-        case 3: if (state.firstFrame) stopLens(true); break;
+        case 3: if (lens.current(state)) stopLens(true); break;
         case 4:
         case 5:
             if (settings.effect && lens.passKeys()) {
@@ -250,14 +279,22 @@ struct Panel {
         if (finishing && !state.live) finishing = false;
         if (lens.active()) {
             if (lens.locked() && !IsIconic(window)) lens.lock(false);
+            if (lens.following()) {
+                follow();
+                if (location==WindowState::Closed) {
+                    stopLens(false,false);
+                    warning="Fenêtre fermée. Suivi arrêté. Choisir une nouvelle source.";
+                    return;
+                }
+            }
             if (state.live) waiting=false;
-            if (state.passesDone) launched=GetTickCount64();
-            if (state.firstFrame && state.live && !IsWindowVisible(lens.handle())) {
+            if (state.passesDone || lens.current(state)) launched=GetTickCount64();
+            if (lens.current(state) && !IsWindowVisible(lens.handle())) {
                 lens.show();
                 request(Task::Refresh);
             }
             if ((!state.live && (!waiting || !state.error.empty())) ||
-                  (!state.firstFrame && GetTickCount64() - launched > 20000)) {
+                  (!lens.suspended() && !lens.current(state) && GetTickCount64() - launched > 20000)) {
                 const auto msg = state.error;
                 stopLens();
                 warning = msg.empty() ? "Aucune image reçue. Vérifier la source et relancer." : msg;
@@ -450,40 +487,102 @@ struct Panel {
         caption("Molette pour zoomer   ·   Clic droit pour déplacer   ·   Glisser pour comparer");
     }
 
+    void chooseSource() {
+        const char* manual="Cadre libre   ·   Zone du bureau";
+        ui::AlignTextToFramePadding();
+        ui::TextUnformatted("Source");
+        ui::SameLine(u(75));
+        ui::SetNextItemWidth(-1);
+        ui::BeginDisabled(lens.active() || finishing);
+        const char* label=selectedWindow.handle ? selectedWindow.label.c_str() : manual;
+        if (ui::BeginCombo("##source",label,ImGuiComboFlags_HeightLarge)) {
+            if (ui::IsWindowAppearing()) choices=WindowSource::list();
+            if (ui::Selectable(manual,!selectedWindow.handle)) selectWindow(nullptr);
+            ui::Separator();
+            heading("Suivre une fenêtre");
+            if (choices.empty()) caption("Aucune fenêtre disponible");
+            for (const auto& choice : choices) {
+                ui::PushID(choice.handle);
+                const bool current=choice.handle==selectedWindow.handle;
+                const auto entry=IsIconic(choice.handle) ? "Réduite   ·   "+choice.label : choice.label;
+                if (ui::Selectable(entry.c_str(),current)) {
+                    if (choice.exists()) selectWindow(choice.handle);
+                    else warning="La fenêtre a été fermée. Rouvrir la liste des sources.";
+                }
+                if (ui::IsItemHovered())
+                    ui::SetTooltip("%s\nPID %lu",choice.label.c_str(),choice.process);
+                if (current) ui::SetItemDefaultFocus();
+                ui::PopID();
+            }
+            ui::EndCombo();
+        }
+        ui::EndDisabled();
+        if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ui::SetTooltip("%s",lens.active() ? "Arrêter la lentille pour changer de source." :
+                           "Choisir un jeu dans les fenêtres ouvertes. La liste s’actualise à chaque ouverture.");
+    }
+
+    const char* followStatus() const {
+        switch (location) {
+        case WindowState::Minimized: return "Fenêtre réduite. Restaurer le jeu pour reprendre.";
+        case WindowState::Hidden: return "Fenêtre masquée. Suivi en pause.";
+        case WindowState::TooSmall: return "Agrandir la fenêtre pour reprendre.";
+        case WindowState::Background: return "Suivi en pause. Revenir au jeu pour reprendre.";
+        case WindowState::Closed: return "Fenêtre fermée. Choisir une nouvelle source.";
+        default: return "Ajustement à la fenêtre…";
+        }
+    }
+
     void live() {
         const bool active=lens.active();
-        const bool ready=active && state.firstFrame;
+        const bool ready=lens.current(state);
+        const bool tracking=selectedWindow.handle!=nullptr;
         ui::PushFont(title);
-        ui::TextUnformatted(active ? "Retour de la lentille" : "Placer la lentille sur le jeu");
+        ui::TextUnformatted(tracking ? "Suivi de fenêtre" : active ? "Retour de la lentille" : "Choisir la zone à traiter");
         ui::PopFont();
+        chooseSource();
         space();
-        if (ready) canvas(ui::GetContentRegionAvail().y-u(218));
+        const float h=ui::GetContentRegionAvail().y-u(tracking ? 193.f : 218.f);
+        if (ready) canvas(h);
         else {
-            ui::BeginChild("##how",{0,ui::GetContentRegionAvail().y-u(218)},ImGuiChildFlags_AlwaysUseWindowPadding);
-            heading(active ? "Connexion en cours…" : "Jeu fenêtré ou plein écran sans bordure");
+            ui::BeginChild("##how",{0,h},ImGuiChildFlags_AlwaysUseWindowPadding);
+            if (active && tracking) {
+                ui::TextColored(accent,"Suivi de fenêtre");
+                ui::TextWrapped("%s",followStatus());
+            } else heading(active ? "Connexion en cours…" : "Jeu fenêtré ou plein écran sans bordure");
             space();
-            ui::TextWrapped("1. Ouvrir la lentille. Déplacer le cadre orange sur le jeu et tirer ses bords pour choisir la zone.");
+            if (tracking) {
+                ui::TextWrapped("La lentille épouse la zone de jeu, sans barre de titre. Elle suit les déplacements et les changements de taille. Les clics atteignent directement le jeu.");
+                space();
+                ui::TextWrapped("Le bouton Jouer réduit ce panneau. Ctrl + Alt + L le rappelle. Le suivi se suspend si le jeu est réduit ou si une autre application prend le premier plan.");
+            } else {
+                ui::TextWrapped("Pour suivre un jeu automatiquement, choisir sa fenêtre dans Source.");
+                space();
+                ui::TextWrapped("En cadre libre, déplacer le cadre orange et tirer ses bords pour choisir la zone. Verrouiller avec Ctrl + Alt + L pour rendre la souris au jeu.");
+            }
             space();
-            ui::TextWrapped("2. Verrouiller le cadre pour rendre la souris au jeu. Le panneau se réduit. Appuyer à nouveau sur Ctrl + Alt + L pour le retrouver.");
+            ui::TextWrapped("Choisir de 1 à 100 passes par image. Chaque passe reprend le résultat précédent. La capture suivante repart de zéro.");
             space();
-            ui::TextWrapped("3. Choisir de 1 à 100 passes par image. Chaque passe reprend le résultat précédent. La capture suivante repart de zéro.");
+            ui::TextWrapped("Réduire l’échelle de calcul si le jeu ralentit.");
             space();
-            ui::TextWrapped("Pour tester 10 passes, commencer sur un petit cadre. Réduire l’échelle si le jeu ralentit.");
-            space();
-            ui::TextWrapped("Ouvrir la lentille efface les passes du labo et lance la capture. Aucun enregistrement automatique.");
+            if (!active) ui::TextWrapped("L’ouverture efface les passes du labo et lance la capture. Aucun enregistrement automatique.");
             ui::EndChild();
         }
         ui::BeginDisabled(finishing);
-        if (button(active ? "Arrêter la lentille" : "Ouvrir la lentille",-1,1,39)) {
+        if (button(active ? "Arrêter la lentille" : tracking ? "Suivre la fenêtre" : "Ouvrir la lentille",-1,1,39)) {
             if (active) stopLens(); else startLens();
         }
         ui::EndDisabled();
-        const float w=(avail()-16)/3;
+        const float w=tracking ? (avail()-8)/2 : (avail()-16)/3;
+        ui::BeginDisabled(!ready && !(tracking && active));
+        if (button(tracking ? "Jouer" : "Verrouiller",w)) lens.lock(true);
+        if (!tracking) {
+            ui::SameLine();
+            if (button("Plein écran",w)) lens.fullscreen();
+        }
+        ui::EndDisabled();
+        ui::SameLine();
         ui::BeginDisabled(!ready);
-        if (button("Verrouiller",w)) lens.lock(true);
-        ui::SameLine();
-        if (button("Plein écran",w)) lens.fullscreen();
-        ui::SameLine();
         if (button("Figer au labo",-1)) stopLens(true);
         ui::EndDisabled();
         space();
@@ -492,8 +591,8 @@ struct Panel {
             ui::SameLine(u(176));
             ui::TextUnformatted(desc);
         };
-        key("L","Verrouiller ou déplacer");
-        key("F","Plein écran ou retour au cadre");
+        key("L",tracking ? "Jouer ou rappeler le panneau" : "Verrouiller ou déplacer");
+        if (!tracking) key("F","Plein écran ou retour au cadre");
         if (active && !lens.passKeys())
             ui::TextColored(accent,"Touches de passes déjà prises. Utiliser le curseur.");
         else key("Pg↑ / Pg↓","Ajouter ou retirer une passe");
@@ -689,9 +788,15 @@ HWND createPanel(HINSTANCE instance) {
 
 #ifdef LENS_UI_TEST
 #include "ui_smoke.hpp"
+#include "window_smoke.hpp"
+#include "peer_smoke.hpp"
+#include "peer_fixture.hpp"
 #endif
 
 int run(HINSTANCE instance, std::wstring_view mode) {
+#ifdef LENS_UI_TEST
+    if (mode==L"--peer-fixture") return runPeerFixture(instance);
+#endif
     auto hwnd=createPanel(instance);
     IMGUI_CHECKVERSION();
     ui::CreateContext();
@@ -706,6 +811,10 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         if (mode==L"--direct") p.direct=true;
 #ifdef LENS_UI_TEST
         std::unique_ptr<Smoke> test;
+        std::unique_ptr<WindowSmoke> windowTest;
+        std::unique_ptr<PeerSmoke> peerTest;
+        if (mode==L"--peer-test") peerTest=std::make_unique<PeerSmoke>(p);
+        if (mode==L"--window-test") windowTest=std::make_unique<WindowSmoke>(p);
         if (mode==L"--smoke" || mode==L"--preview-test") test=std::make_unique<Smoke>(p,mode==L"--smoke");
 #else
         (void)mode;
@@ -731,6 +840,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 }
 #ifdef LENS_UI_TEST
                 if (test) test->poll(p);
+                if (windowTest) windowTest->poll(p);
+                if (peerTest) peerTest->poll(p);
 #endif
                 if (visible) {
                     const auto hr=p.renderer.swap->Present(1,0);

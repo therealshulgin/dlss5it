@@ -63,6 +63,8 @@ struct Studio::Worker {
     std::unique_ptr<Capture> grab;
     std::unique_ptr<Presenter> output;
     HMONITOR display = nullptr;
+    HWND targetWindow = nullptr;
+    uint64_t generation = 0;
     RECT last{};
     Texture input, review, preview, monitor, still;
     Picture src;
@@ -70,7 +72,7 @@ struct Studio::Worker {
     struct Record { std::vector<uint8_t> pixels; double ms; };
     std::deque<Record> history;
     size_t maxHistory = 1;
-    bool resetLive = true, redraw = false;
+    bool resetLive = true, redraw = false, previewPending = false;
     int64_t lastTime = 0;
     Clock::time_point next{}, stats{}, mini{}, badgeUntil{};
     unsigned sampled = 0;
@@ -205,11 +207,14 @@ struct Studio::Worker {
         grab.reset();
         output.reset();
         display = nullptr;
+        targetWindow = nullptr;
+        generation = 0;
         monitor.Reset();
         still.Reset();
         resetLive = true;
         lastTime = 0;
         badgeUntil = {};
+        previewPending = false;
         if (s.live) rewind();
     }
 
@@ -232,7 +237,8 @@ struct Studio::Worker {
         const auto& pending = host.settings_;
         const auto& view = host.viewport_;
         return host.quit_ || view.dragging || view.window != port.window || view.display != port.display
-            || !EqualRect(&view.rect,&port.rect) || pending.livePasses != config.livePasses
+            || view.target != port.target || view.paused || view.generation != port.generation
+            || (!port.target && !EqualRect(&view.rect,&port.rect)) || pending.livePasses != config.livePasses
             || pending.scale != config.scale || pending.effect != config.effect || different(pending,config)
             || std::any_of(host.requests_.begin(),host.requests_.end(),[](const Request& r) {
                 return r.task == Task::CloseLive || r.task == Task::Freeze || r.task == Task::Live;
@@ -267,14 +273,54 @@ struct Studio::Worker {
         return true;
     }
 
+    void readPreview(unsigned w,unsigned h) {
+        const float scale = std::min({1.f, 640.f / float(w), 420.f / float(h)});
+        resizeTexture(gpu,monitor,std::max(1u,unsigned(w*scale)),std::max(1u,unsigned(h*scale)),rgba);
+        auto* target=output->target(w,h);
+        mixer.mix(target,target,monitor.Get(),0.f);
+        s.image=pixels(monitor.Get());
+        mini=Clock::now()+250ms;
+        previewPending=false;
+    }
+
     void capture() {
-        if (!port.window || !port.display || port.dragging) { resetLive = true; return; }
-        if (display != port.display) {
+        if (!port.window || port.dragging) { resetLive = true; return; }
+        if (port.paused) {
+            if (!s.paused) {
+                grab.reset();
+                resetLive=true;
+                lastTime=0;
+                s.paused=true;
+                s.firstFrame=false;
+                s.image.reset();
+                s.fps=s.age=s.ms=0;
+                s.livePasses=s.passesDone=s.passesTarget=0;
+                s.message="Suivi en pause";
+                log << "window capture paused\n";
+                publish();
+            }
+            return;
+        }
+        if (!port.target && !port.display) return;
+        if (!grab || display != port.display || targetWindow != port.target || generation != port.generation) {
             grab.reset();
-            grab = std::make_unique<Capture>(gpu, port.display);
+            if (port.target) grab = std::make_unique<Capture>(gpu,port.target);
+            else grab = std::make_unique<Capture>(gpu,port.display);
             display = port.display;
+            targetWindow = port.target;
+            generation = port.generation;
+            s.paused = false;
+            s.firstFrame = false;
+            s.image.reset();
+            s.fps = 0;
+            stats = Clock::now();
+            sampled = 0;
+            last = {};
+            previewPending=false;
             resetLive = true;
             lastTime = 0;
+            if (targetWindow) log << "window capture " << port.rect.right-port.rect.left
+                                  << 'x' << port.rect.bottom-port.rect.top << " generation=" << generation << '\n';
         }
         const RECT box = port.rect;
         const auto w = unsigned(box.right - box.left), h = unsigned(box.bottom - box.top);
@@ -282,14 +328,24 @@ struct Studio::Worker {
         const bool changed = !EqualRect(&box, &last);
         const int passes = config.effect ? std::clamp(config.livePasses,1,maxLivePasses) : 0;
         const bool countChanged = passes != s.livePasses;
-        if (changed || countChanged || config.scale != prevScale || different(config,used) || config.effect != used.effect)
+        if ((changed && !port.target) || countChanged || config.scale != prevScale ||
+            different(config,used) || config.effect != used.effect)
             resetLive = true;
-        if (badgeUntil != Clock::time_point{} && (Clock::now() >= badgeUntil || port.guide || !passes)) {
+        if (badgeUntil != Clock::time_point{} && (Clock::now() >= badgeUntil || port.preview || !passes)) {
             badgeUntil = {};
             redraw = true;
         }
         const bool fresh = grab->poll(box);
-        if (!fresh && (!lastTime || changed || !(redraw || resetLive))) return;
+        if (!fresh && (!lastTime || changed || !(redraw || resetLive))) {
+            // A static game may only deliver one frame after a change. Flush
+            // the last pending preview even if no more WGC frames arrive.
+            if (previewPending && port.preview && !changed && !resetLive &&
+                Clock::now()>=mini && output && s.firstFrame) {
+                readPreview(w,h);
+                publish();
+            }
+            return;
+        }
         auto* raw = grab->texture();
         if (!raw || raw->GetDesc().Width != w || raw->GetDesc().Height != h) return;
         const int64_t stamp = grab->time100ns();
@@ -319,18 +375,20 @@ struct Studio::Worker {
             stats = Clock::now();
             sampled = 0;
             s.fps = 0;
-            if (passes && s.firstFrame && !port.guide) badgeUntil = Clock::now() + 1400ms;
+            if (passes && s.firstFrame && !port.preview) badgeUntil = Clock::now() + 1400ms;
         }
+        if (port.target && interrupted()) { resetLive=true; return; }
         if (!output) output = std::make_unique<Presenter>(gpu, port.window);
         auto* target = output->target(w,h);
         mixer.show(raw,result,target,config.effect ? config.gain : 0.f,
-                   config.compareLive ? config.split : 0.f,port.guide,
+                   config.compareLive ? config.split : 0.f,port.preview && !port.target,
                    badgeUntil > Clock::now() ? unsigned(passes) : 0u);
         s.age = ageMs(stamp);
         const bool updatePreview = resetLive || redraw;
         output->present();
         resetLive = redraw = false;
         s.firstFrame = true;
+        s.generation = generation;
         s.livePasses = passes;
         s.message = config.effect ? "Direct · DLSS 5" : "Direct · Témoin";
         ++s.frames;
@@ -342,13 +400,8 @@ struct Studio::Worker {
             sampled = 0;
             s.vram = unsigned(gpu.memoryUsed() >> 20);
         }
-        if (port.guide && (now >= mini || updatePreview)) {
-            const float scale = std::min({1.f, 640.f / float(w), 420.f / float(h)});
-            resizeTexture(gpu,monitor,std::max(1u,unsigned(w*scale)),std::max(1u,unsigned(h*scale)),rgba);
-            mixer.mix(target,target,monitor.Get(),0.f);
-            s.image = pixels(monitor.Get());
-            mini = now + 250ms;
-        }
+        previewPending=port.preview;
+        if (previewPending && (now >= mini || updatePreview)) readPreview(w,h);
     }
 
     void command(const Request& r) {
@@ -419,14 +472,16 @@ struct Studio::Worker {
             {
                 std::unique_lock lock(host.mutex_);
                 auto ready = [&] { return host.quit_ || !host.requests_.empty()
+                    || (s.live && port.paused && !host.viewport_.paused)
                     || (!s.live && s.step && config.gain != host.settings_.gain); };
-                if (s.live) host.changed_.wait_for(lock,1ms,ready);
+                if (s.live && port.paused) host.changed_.wait(lock,ready);
+                else if (s.live) host.changed_.wait_for(lock,1ms,ready);
                 else if (s.running) host.changed_.wait_until(lock,next,ready);
                 else host.changed_.wait(lock,ready);
                 if (host.quit_) break;
                 todo.swap(host.requests_);
                 if (s.live && (config.gain != host.settings_.gain || config.split != host.settings_.split ||
-                    config.compareLive != host.settings_.compareLive || port.guide != host.viewport_.guide))
+                    config.compareLive != host.settings_.compareLive || port.preview != host.viewport_.preview))
                     redraw = true;
                 config = host.settings_;
                 port = host.viewport_;

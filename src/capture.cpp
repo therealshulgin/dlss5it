@@ -1,6 +1,7 @@
 #include "capture.hpp"
 
 #include <d3d11_4.h>
+#include <dwmapi.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.h>
 #include <winrt/Windows.Graphics.Capture.h>
@@ -15,17 +16,56 @@
 namespace lens {
 namespace {
 using Microsoft::WRL::ComPtr;
+using winrt::Windows::Graphics::SizeInt32;
 namespace wgc = winrt::Windows::Graphics::Capture;
 namespace dx = winrt::Windows::Graphics::DirectX;
 using SurfaceAccess = ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
 constexpr int poolSize = 3;
 constexpr auto format = DXGI_FORMAT_B8G8R8A8_UNORM;
+constexpr auto pixelFormat = dx::DirectXPixelFormat::B8G8R8A8UIntNormalized;
 
 RECT bounds(HMONITOR monitor) {
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     if (!GetMonitorInfoW(monitor, &info)) throw std::runtime_error("Capture monitor unavailable");
     return info.rcMonitor;
+}
+
+bool fits(RECT rect, SizeInt32 size) {
+    return rect.right - rect.left == size.Width && rect.bottom - rect.top == size.Height;
+}
+
+// DWM reports physical pixels. Read both User32 rectangles in the same units,
+// including when the game itself runs in a DPI-virtualized process.
+struct PhysicalPixels {
+    DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    ~PhysicalPixels() { if (previous) SetThreadDpiAwarenessContext(previous); }
+};
+
+bool clientRect(HWND target, RECT& rect) {
+    if (IsIconic(target) || !IsWindowVisible(target) || !GetClientRect(target, &rect) || IsRectEmpty(&rect))
+        return false;
+    SetLastError(ERROR_SUCCESS);
+    return MapWindowPoints(target, nullptr, reinterpret_cast<POINT*>(&rect), 2) ||
+           GetLastError() == ERROR_SUCCESS;
+}
+
+// WGC normally excludes the invisible resize margins, but some windows
+// deliver their entire User32 frame. Accept only an exact size match on
+// both axes. Never estimate an inset from the DPI or clip to a monitor.
+bool clientBox(HWND target, SizeInt32 size, RECT client, RECT& box) {
+    RECT frame{};
+    if (FAILED(DwmGetWindowAttribute(target, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame))) ||
+        !fits(frame, size)) {
+        if (!GetWindowRect(target, &frame) || !fits(frame, size)) return false;
+    }
+    RECT checked{};
+    if (!clientRect(target, checked) || !EqualRect(&client, &checked) ||
+        client.left < frame.left || client.top < frame.top ||
+        client.right > frame.right || client.bottom > frame.bottom) return false;
+    box = client;
+    OffsetRect(&box, -frame.left, -frame.top);
+    return true;
 }
 
 void check(HRESULT hr, const char* stage) {
@@ -43,7 +83,9 @@ std::runtime_error captureError(const winrt::hresult_error& e) {
 struct Capture::Impl {
     Gpu& gpu;
     const HMONITOR monitor;
+    const HWND target;
     const RECT desktop;
+    SizeInt32 extent{};
     ComPtr<ID3D11Device5> device;
     ComPtr<ID3D11DeviceContext4> context;
     ComPtr<ID3D11Texture2D> cached, crop11;
@@ -52,7 +94,8 @@ struct Capture::Impl {
     ComPtr<ID3D12Fence> sync12;
     uint64_t serial = 0;
     int64_t timestamp = 0;
-    RECT last{};
+    RECT last{}, lastBox{};
+    bool available = false;
 
     dx::Direct3D11::IDirect3DDevice captureDevice{nullptr};
     wgc::GraphicsCaptureItem item{nullptr};
@@ -96,18 +139,24 @@ struct Capture::Impl {
         captureDevice = inspectable.as<dx::Direct3D11::IDirect3DDevice>();
     }
 
-    Impl(Gpu& owner, HMONITOR screen) : gpu(owner), monitor(screen), desktop(bounds(screen)) {
+    Impl(Gpu& owner, HMONITOR screen, HWND window)
+        : gpu(owner), monitor(screen), target(window), desktop(screen ? bounds(screen) : RECT{}) {
+        if (!monitor && !IsWindow(target)) throw std::invalid_argument("Invalid capture target");
         if (!wgc::GraphicsCaptureSession::IsSupported())
             throw std::runtime_error("Windows Graphics Capture unavailable");
         createDevice();
         auto factory = winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
-        check(factory->CreateForMonitor(monitor, winrt::guid_of<wgc::IGraphicsCaptureItem>(),
-              winrt::put_abi(item)), "CreateForMonitor");
-        const auto size = item.Size();
-        if (size.Width != desktop.right - desktop.left || size.Height != desktop.bottom - desktop.top)
+        const auto iid = winrt::guid_of<wgc::IGraphicsCaptureItem>();
+        if (target)
+            check(factory->CreateForWindow(target, iid, winrt::put_abi(item)), "CreateForWindow");
+        else
+            check(factory->CreateForMonitor(monitor, iid, winrt::put_abi(item)), "CreateForMonitor");
+        extent = item.Size();
+        if (monitor && !fits(desktop, extent))
             throw std::runtime_error("Capture monitor and physical desktop have different dimensions");
-        pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(
-            captureDevice, dx::DirectXPixelFormat::B8G8R8A8UIntNormalized, poolSize, size);
+        if (extent.Width <= 0 || extent.Height <= 0)
+            throw std::runtime_error("Capture target is empty");
+        pool = wgc::Direct3D11CaptureFramePool::CreateFreeThreaded(captureDevice, pixelFormat, poolSize, extent);
         session = pool.CreateCaptureSession(item);
         session.IsCursorCaptureEnabled(false);
         // Do not request new permissions. Windows may retain the capture indicator.
@@ -146,15 +195,20 @@ struct Capture::Impl {
         crop12 = std::move(texture);
     }
 
-    void cache(const wgc::Direct3D11CaptureFrame& frame) {
+    static ComPtr<ID3D11Texture2D> source(const wgc::Direct3D11CaptureFrame& frame) {
         auto surface = frame.Surface().as<SurfaceAccess>();
         ComPtr<ID3D11Texture2D> src;
         check(surface->GetInterface(IID_PPV_ARGS(&src)), "capture surface");
+        return src;
+    }
+
+    void cache(const wgc::Direct3D11CaptureFrame& frame) {
+        auto src = source(frame);
         D3D11_TEXTURE2D_DESC desc{};
         src->GetDesc(&desc);
         const auto size = frame.ContentSize();
-        if (size.Width != desktop.right - desktop.left || size.Height != desktop.bottom - desktop.top ||
-            UINT(size.Width) > desc.Width || UINT(size.Height) > desc.Height || desc.Format != format)
+        if (!fits(desktop, size) || UINT(size.Width) > desc.Width ||
+            UINT(size.Height) > desc.Height || desc.Format != format)
             throw std::runtime_error("Capture surface changed, restart the monitor session");
         // WGC stops delivering frames on an idle desktop. Keep an owned GPU
         // snapshot so moving the lens can still update the crop immediately.
@@ -170,17 +224,8 @@ struct Capture::Impl {
         timestamp = frame.SystemRelativeTime().count();
     }
 
-    bool poll(RECT rect) {
-        const auto current = bounds(monitor);
-        if (closed->load() || !EqualRect(&current, &desktop))
-            throw std::runtime_error("Capture ended or monitor layout changed");
-        RECT clipped{};
-        if (!IntersectRect(&clipped, &rect, &desktop) || !EqualRect(&rect, &clipped))
-            throw std::invalid_argument("Capture rectangle must be inside one monitor");
-        check(device->GetDeviceRemovedReason(), "D3D11 device status");
-
-        // Drop queued older frames. Bound the drain even when the monitor
-        // produces frames faster than the consumer.
+    wgc::Direct3D11CaptureFrame nextFrame() {
+        // Bound the drain even when the source outruns the consumer.
         wgc::Direct3D11CaptureFrame latest{nullptr};
         for (int i = 0; i < poolSize; ++i) {
             auto next = pool.TryGetNextFrame();
@@ -188,28 +233,122 @@ struct Capture::Impl {
             if (latest) latest.Close();
             latest = std::move(next);
         }
-        if (!latest && (!cached || EqualRect(&rect, &last))) return false;
-        const UINT w = UINT(rect.right - rect.left), h = UINT(rect.bottom - rect.top);
+        return latest;
+    }
+
+    void publish(ID3D11Texture2D* src, RECT region) {
+        const UINT w = UINT(region.right - region.left), h = UINT(region.bottom - region.top);
         if (!crop12 || crop12->GetDesc().Width != w || crop12->GetDesc().Height != h) resize(w, h);
-        if (latest) cache(latest);
-        const UINT x = UINT(rect.left - desktop.left), y = UINT(rect.top - desktop.top);
-        const D3D11_BOX box{x, y, 0, x + w, y + h, 1};
+        const D3D11_BOX box{UINT(region.left), UINT(region.top), 0, UINT(region.right), UINT(region.bottom), 1};
 
         // One monotonically ordered GPU timeline: D3D12 has finished reading
         // the old crop, D3D11 writes the new one, then D3D12 can sample it.
         check(gpu.queue()->Signal(sync12.Get(), ++serial), "release crop");
         check(context->Wait(sync11.Get(), serial), "wait for release");
-        context->CopySubresourceRegion(crop11.Get(), 0, 0, 0, 0, cached.Get(), 0, &box);
+        context->CopySubresourceRegion(crop11.Get(), 0, 0, 0, 0, src, 0, &box);
         check(context->Signal(sync11.Get(), ++serial), "publish crop");
         context->Flush();
-        if (latest) latest.Close();
         check(gpu.queue()->Wait(sync12.Get(), serial), "wait for crop");
+        available = true;
+    }
+
+    bool pollWindow(RECT rect) {
+        PhysicalPixels dpi;
+        if (!dpi.previous) throw std::runtime_error("Physical capture coordinates unavailable");
+        RECT current{};
+        const bool visible = clientRect(target, current);
+        // Preserve a stationary game's texture across a pure translation,
+        // but never make it available for a changed client size.
+        if (!visible || current.right - current.left != last.right - last.left ||
+            current.bottom - current.top != last.bottom - last.top) lastBox = {};
+        if (!visible || !EqualRect(&current, &rect)) {
+            available = false;
+            return false;
+        }
+
+        auto frame = nextFrame();
+        if (!frame && available && EqualRect(&last, &rect)) return false;
+        available = false;
+        if (!frame && IsRectEmpty(&lastBox)) return false;
+        if (frame) {
+            const auto size = frame.ContentSize();
+            if (size.Width != extent.Width || size.Height != extent.Height) {
+                // This surface can still have the old allocation. Discard it,
+                // release all borrowed frames and wait for a complete one.
+                frame.Close();
+                frame = nullptr;
+                lastBox = {};
+                if (size.Width > 0 && size.Height > 0) {
+                    pool.Recreate(captureDevice, pixelFormat, poolSize, size);
+                    extent = size;
+                }
+                return false;
+            }
+        }
+
+        RECT box{};
+        // During a move DWM can still report the old frame origin. A pure
+        // translation cannot change the client inset within that frame.
+        if (!clientBox(target, extent, rect, box) ||
+            (!IsRectEmpty(&lastBox) && !EqualRect(&rect, &last) && !EqualRect(&box, &lastBox))) {
+            if (frame) frame.Close();
+            return false;
+        }
+        if (!frame) {
+            // WGC need not emit a new frame when just the HWND position changes.
+            if (!EqualRect(&lastBox, &box)) return false;
+            available = true;
+        } else {
+            auto src = source(frame);
+            D3D11_TEXTURE2D_DESC desc{};
+            src->GetDesc(&desc);
+            if (desc.Format != format) throw std::runtime_error("Unexpected WGC window pixel format");
+            if (desc.Width < UINT(extent.Width) || desc.Height < UINT(extent.Height)) {
+                src.Reset();
+                frame.Close();
+                lastBox = {};
+                return false;
+            }
+            // Unlike monitor mode, no separate desktop snapshot is needed.
+            publish(src.Get(), box);
+            src.Reset();
+            timestamp = frame.SystemRelativeTime().count();
+            frame.Close();
+        }
+        lastBox = box;
+        last = rect;
+        return true;
+    }
+
+    bool poll(RECT rect) {
+        if (closed->load() || (target && !IsWindow(target)))
+            throw std::runtime_error("Capture target closed");
+        check(device->GetDeviceRemovedReason(), "D3D11 device status");
+        if (target) return pollWindow(rect);
+
+        const auto current = bounds(monitor);
+        if (!EqualRect(&current, &desktop))
+            throw std::runtime_error("Capture ended or monitor layout changed");
+        RECT clipped{};
+        if (!IntersectRect(&clipped, &rect, &desktop) || !EqualRect(&rect, &clipped))
+            throw std::invalid_argument("Capture rectangle must be inside one monitor");
+        auto latest = nextFrame();
+        if (!latest && (!cached || EqualRect(&rect, &last))) return false;
+        if (latest) cache(latest);
+        OffsetRect(&clipped, -desktop.left, -desktop.top);
+        publish(cached.Get(), clipped);
+        if (latest) latest.Close();
         last = rect;
         return true;
     }
 };
 
-Capture::Capture(Gpu& gpu, HMONITOR monitor) try : impl_(std::make_unique<Impl>(gpu, monitor)) {}
+Capture::Capture(Gpu& gpu, HMONITOR monitor) try : impl_(std::make_unique<Impl>(gpu, monitor, nullptr)) {}
+catch (const winrt::hresult_error& e) {
+    throw captureError(e);
+}
+
+Capture::Capture(Gpu& gpu, HWND target) try : impl_(std::make_unique<Impl>(gpu, nullptr, target)) {}
 catch (const winrt::hresult_error& e) {
     throw captureError(e);
 }
@@ -222,7 +361,7 @@ bool Capture::poll(RECT screenRect) try {
     throw captureError(e);
 }
 
-ID3D12Resource* Capture::texture() const { return impl_->crop12.Get(); }
-int64_t Capture::time100ns() const { return impl_->timestamp; }
+ID3D12Resource* Capture::texture() const { return impl_->available ? impl_->crop12.Get() : nullptr; }
+int64_t Capture::time100ns() const { return impl_->available ? impl_->timestamp : 0; }
 
 } // namespace lens

@@ -8,7 +8,12 @@ namespace lens {
 class Overlay {
     HWND panel = nullptr;
     HWND hwnd = nullptr;
+    HWND target = nullptr;
     RECT restored{};
+    RECT tracked{};
+    bool paused = false;
+    uint64_t generation = 0;
+    ULONGLONG settle = 0;
     bool dragging = false;
     bool active_ = false, locked_ = false, full_ = false;
     bool passKeys_ = false;
@@ -45,11 +50,11 @@ class Overlay {
             break;
         case WM_GETMINMAXINFO: {
             auto* m = reinterpret_cast<MINMAXINFO*>(l);
-            m->ptMinTrackSize = {192,144};
+            m->ptMinTrackSize = p->target ? POINT{64,64} : POINT{192,144};
             return 0;
         }
         case WM_NCHITTEST: {
-            if (p->locked_) return HTTRANSPARENT;
+            if (p->locked_ || p->target) return HTTRANSPARENT;
             RECT r{};
             GetWindowRect(window,&r);
             const int x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
@@ -107,9 +112,14 @@ public:
     bool locked() const { return locked_; }
     bool full() const { return full_; }
     bool passKeys() const { return passKeys_; }
+    bool following() const { return target != nullptr; }
+    bool suspended() const { return paused; }
+    bool current(const Status& s) const {
+        return active_ && !paused && s.live && s.firstFrame && !s.paused && (!target || generation==s.generation);
+    }
     HWND handle() const { return hwnd; }
 
-    void open() {
+    void open(HWND follow=nullptr) {
         if (active_) return;
         const UINT mods = MOD_CONTROL|MOD_ALT|MOD_NOREPEAT;
         auto reserve = [&](int id, UINT code, const char* name) {
@@ -119,7 +129,7 @@ public:
         };
         reserve(stopKey,'X',"X");
         reserve(lockKey,'L',"L");
-        reserve(fullKey,'F',"F");
+        if (!follow) reserve(fullKey,'F',"F");
         reserve(freezeKey,'C',"C");
         // These shortcuts are optional. A conflict must not block opening
         // the lens or prevent use of the panel slider.
@@ -131,16 +141,58 @@ public:
             throw std::runtime_error("Windows n’a pas confirmé l’exclusion de capture.");
         }
         active_ = true;
-        fit();
+        if (!follow) { fit(); return; }
+        GetWindowRect(hwnd,&restored);
+        target=follow;
+        tracked={};
+        paused=true;
+        ++generation;
+        settle=0;
+        SetWindowLongPtrW(hwnd,GWL_EXSTYLE,GetWindowLongPtrW(hwnd,GWL_EXSTYLE)|WS_EX_TRANSPARENT);
+        SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED);
+    }
+
+    // Position changes need no new texture. During a resize, follow the
+    // geometry immediately but wait for a stable size and a matching frame
+    // before showing the overlay. Never stretch an old frame over a new area.
+    void track(const RECT& box,bool ready) {
+        if (!target) return;
+        const auto now=GetTickCount64();
+        const bool resized=ready && (box.right-box.left!=tracked.right-tracked.left ||
+                                     box.bottom-box.top!=tracked.bottom-tracked.top);
+        if (!ready || resized) {
+            if (!paused) ++generation;
+            paused=true;
+            if (IsWindowVisible(hwnd)) {
+                ShowWindow(hwnd,SW_HIDE);
+                if (!ready && !locked_) SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,
+                    SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+            }
+            if (!ready) return;
+            if (!IsRectEmpty(&tracked)) settle=now+100;
+        }
+        if (!EqualRect(&box,&tracked)) {
+            if (!SetWindowPos(hwnd,nullptr,box.left,box.top,box.right-box.left,box.bottom-box.top,
+                              SWP_NOACTIVATE|SWP_NOZORDER)) {
+                paused=true;
+                ++generation;
+                ShowWindow(hwnd,SW_HIDE);
+                return;
+            }
+            tracked=box;
+        }
+        if (now>=settle) paused=false;
     }
     void show() {
-        if (!active_ || IsWindowVisible(hwnd)) return;
+        if (!active_ || paused || IsWindowVisible(hwnd)) return;
         ShowWindow(hwnd,SW_SHOWNOACTIVATE);
         if (!locked_) SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     }
     void hide() {
         ShowWindow(hwnd,SW_HIDE);
-        if (full_) position(restored);
+        if (full_ || target) position(restored);
+        target=nullptr;
+        paused=false;
         full_ = locked_ = active_ = dragging = false;
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,GetWindowLongPtrW(hwnd,GWL_EXSTYLE) & ~WS_EX_TRANSPARENT);
         SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
@@ -151,11 +203,17 @@ public:
     void lock(bool enabled) {
         if (!active_) return;
         LONG_PTR flags = GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
-        flags = enabled ? flags|WS_EX_TRANSPARENT : flags & ~WS_EX_TRANSPARENT;
+        flags = enabled || target ? flags|WS_EX_TRANSPARENT : flags & ~WS_EX_TRANSPARENT;
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,flags);
         SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED);
         locked_ = enabled;
-        if (enabled) ShowWindow(panel,SW_MINIMIZE);
+        if (enabled) {
+            if (target) {
+                if (IsIconic(target)) ShowWindowAsync(target,SW_RESTORE);
+                SetForegroundWindow(target);
+            }
+            ShowWindow(panel,target ? SW_SHOWMINNOACTIVE : SW_MINIMIZE);
+        }
         else {
             if (full_) { full_ = false; position(restored); }
             ShowWindow(panel,SW_RESTORE);
@@ -163,7 +221,7 @@ public:
         }
     }
     void fullscreen() {
-        if (!active_) return;
+        if (!active_ || target) return;
         if (full_) { lock(false); return; }
         GetWindowRect(hwnd,&restored);
         position(monitorRect(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST)));
@@ -172,6 +230,7 @@ public:
     }
     Viewport view() const {
         if (!active_) return {};
+        if (target) return {hwnd,nullptr,tracked,false,!locked_,target,generation,paused};
         auto screen = MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
         RECT rect{};
         GetClientRect(hwnd,&rect);
