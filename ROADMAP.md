@@ -2,7 +2,7 @@
 
 [Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État du 26 décembre 2026
 
-**J1 à J4 validés sur RTX 4090.** [Utiliser la lentille](docs/STUDIO.md) · [Plan de validation](docs/PLAN-V1.md) · [Dérives jusqu’à 200 passes](docs/DERIVES.md) · [Mouvement](docs/MOUVEMENT.md). La validation sur les [applications externes](docs/SOURCES.md) est en cours.
+**J1 à J5 validés sur RTX 4090.** [Utiliser la lentille](docs/STUDIO.md) · [Plan de validation](docs/PLAN-V1.md) · [Dérives jusqu’à 200 passes](docs/DERIVES.md) · [Mouvement](docs/MOUVEMENT.md). La validation sur les [applications externes](docs/SOURCES.md) est en cours.
 
 ## Vue d’ensemble
 
@@ -13,7 +13,7 @@
 | [J2](#j2) | Dix passes comparables, réglages isolés et exports | J1 | Validé |
 | [J3](#j3) | Laboratoire interactif, feedback et séries longues | J2 | Validé |
 | [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | Validé en SDR sur un écran |
-| [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | 1 à 100 passes, mesures sur mire |
+| [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | Validé, 1 à 100 passes et 48 essais longs |
 | [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Suivi et transition vers le labo disponibles |
 
 Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 720p et 1080p avec le plein écran à quatre échelles. Les tests de compatibilité et d’endurance utilisent les mêmes exécutables avec des sources contrôlées.
@@ -96,7 +96,7 @@ Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 72
 - [x] Brancher le même adaptateur NR que le laboratoire. Comparer une capture figée et le résultat hors ligne avec le même état initial.
 - [x] Régler de 1 à 100 passes par image en direct, changer le nombre au clavier dans le cadre verrouillé et interrompre une série longue. [Essais 720p et comparaison avec T2](docs/STUDIO.md#multipasse).
 - [x] Traiter d’abord une passe à mouvement nul. Ajouter l’estimation du mouvement sur les captures brutes et comparer les deux chemins sur translation, coupe et défilement d’un HUD. [Mesures, mouvement et contrôle visuel](docs/MOUVEMENT.md).
-- [ ] Réinitialiser les historiques lors des discontinuités. Vérifier le retour à l’image propre après déplacement et changement de source.
+- [x] Réinitialiser les historiques lors des discontinuités. Vérifier le retour à l’image propre après déplacement et changement de source.
 - [x] Mesurer la capture seule, une passe puis deux et trois si le budget le permet. Pour chaque configuration, réaliser trois essais de 60 s après 10 s de chauffe, en 720p puis 1080p.
 - [x] Afficher temps GPU, débit utile, images abandonnées, âge de la capture et consommation mémoire. Permettre de réduire la résolution interne sans modifier la taille de la lentille.
 
@@ -152,3 +152,4 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 | 2026-12-26 | J5 et J6 partiels | Série de développement de `06fcb80` | `sources-20261226-125425-110-48616`, 126 combinaisons dont Snes9x et vidéo D3D11. `sources-20261226-125707-044-52508`, cadre libre et boucle. `studio-suite-130709.log`, références J2 et reprise. `soak-12988-439093796`, répétition de 48 s actives après correction des ressources. |
 | 2026-12-26 | J5 mesures B | `06fcb80` et reprise instrumentée | 36 fenêtres de 60 s vérifiées en 720p puis 1080p. `bench-65712-439291656`, `bench-69396-440556546`, `bench-45784-441643375`. Interruption au 12ᵉ essai 1080p, reprise au début de la chauffe du 12ᵉ. Aucun relevé partiel retenu. |
 | 2026-12-26 | J5 mesures C | `3683569` | `bench-16600-442138453`. Moniteur 4K à quatre échelles internes, 12 essais de 60 s. Une passe native à 59,98 codes vidéo distincts/s, 10,48 ms GPU en médiane et 64,50 ms entre les appels de présentation. |
+| 2026-12-26 | J5 | Essai de réinitialisation | `sources-20261226-141740-244-6976`, première passe RGB exacte après déplacement puis changement de scène pendant la pause d’une boucle vivante. [Mesures](docs/PERFORMANCES.md) et [limitations](docs/VALIDATION.md). |

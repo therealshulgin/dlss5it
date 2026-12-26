@@ -34,6 +34,9 @@ public:
     // Submit reads on gpu.queue() and return the resource to COMMON before
     // polling again. The borrowed pointer expires on next poll or destruction.
     bool poll(RECT screenRect);
+    // Keep at most one recent WGC frame pending without replacing the
+    // frozen source texture being compared in a paused live loop.
+    void refreshPending();
     ID3D12Resource* texture() const;
     int64_t time100ns() const;
     uint64_t dropped() const;

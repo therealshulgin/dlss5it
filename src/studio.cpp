@@ -404,11 +404,11 @@ struct Studio::Worker {
         if (!loop) s.loopPaused=single=false;
         const auto start=Clock::now();
         const bool advance=loop && (single || (!s.loopPaused && start>=nextLoop));
-        // During pause, keep BOTH textures intact for comparison and freeze.
-        // Consume the newest WGC frame only at the next experimental tick.
+        // Keep both textures intact during pause. Continue draining the
+        // WGC pool so a single step sees a new scene even after a long hold.
         const bool pollNow=!loop || advance || resetLive || changed;
         bool fresh=false;
-        if (pollNow) {
+        {
             DWORD affinity=0;
             if (!GetWindowDisplayAffinity(port.window,&affinity) || affinity!=WDA_EXCLUDEFROMCAPTURE)
                 throw std::runtime_error("Exclusion de la lentille perdue. Capture arrêtée.");
@@ -416,7 +416,8 @@ struct Studio::Worker {
 #ifdef LENS_STUDIO_PROBES
                 if (host.interrupt_.exchange(false)) throw std::runtime_error("Simulated WGC interruption");
 #endif
-                fresh = grab->poll(box);
+                if (pollNow) fresh = grab->poll(box);
+                else grab->refreshPending();
             }
             catch (const std::exception& e) {
                 if (!recover(e)) throw;

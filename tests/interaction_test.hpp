@@ -5,15 +5,17 @@ struct InteractionTest {
     TestDisplay keepAwake;
     std::ofstream log;
     Image photo, pattern=makeScene(400,400,2);
-    HWND board=nullptr;
+    HWND board=nullptr,copy=nullptr;
     enum Phase { open, place, checkPhoto, moved, movedLens, cover, uncovered, edges, returnFrame,
-        reference, seed, advance, exact, loop, pause, zero, extreme, loseDevice, resetDevice, again, close };
+        reference, seed, advance, exact, loop, pause, resetMove, changeSource, cut, clean, prepareZero, zero,
+        extreme, loseDevice, resetDevice, again, close };
     Phase phase=open;
     ULONGLONG since=GetTickCount64();
     uint64_t generation=0, step=0;
     int corner=0;
     RECT box{},originalWindow{};
-    std::shared_ptr<const TestProbe> ten,one;
+    std::shared_ptr<const TestProbe> ten,one,afterCut;
+    uint64_t previousCuts=0;
     static constexpr int side=400;
     explicit InteractionTest(Panel& p): log(p.root/"local/ui-test.log"),
         photo(loadPng(p.root/"local/corpus/curiosity.png")) {
@@ -21,7 +23,10 @@ struct InteractionTest {
         p.direct=true;
         log<<std::unitbuf<<"Interaction "<<GetCurrentProcessId()<<" dpi="<<GetDpiForWindow(p.window)<<'\n';
     }
-    ~InteractionTest() { if (board) DestroyWindow(board); }
+    ~InteractionTest() {
+        if (board) DestroyWindow(board);
+        if (copy) DestroyWindow(copy);
+    }
     static void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
     static LRESULT CALLBACK paint(HWND win,UINT msg,WPARAM wp,LPARAM lp) {
         if (msg!=WM_PAINT) return DefWindowProcW(win,msg,wp,lp);
@@ -109,6 +114,10 @@ struct InteractionTest {
                 0,0,side,side,nullptr,nullptr,cls.hInstance,nullptr);
             require(board!=nullptr,"Interaction fixture");
             SetWindowLongPtrW(board,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(this));
+            copy=CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,cls.lpszClassName,L"Mire jumelle",WS_POPUP,
+                800,160,side,side,nullptr,nullptr,cls.hInstance,nullptr);
+            require(copy!=nullptr,"Second fixture");
+            SetWindowLongPtrW(copy,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(this));
             require(GetWindowRect(source.win,&originalWindow)!=FALSE,"Photo placement");
             auto photoBox=source.client();
             box=square(photoBox.left+120,photoBox.top+150);
@@ -192,6 +201,9 @@ struct InteractionTest {
             // avoid the count badge by using the unlocked preview.
             moveLens(p,square(100,160),true);
             p.shortcut(711);
+            require(SetWindowPos(copy,HWND_TOPMOST,800,160,side,side,SWP_NOACTIVATE|SWP_SHOWWINDOW)!=FALSE,
+                    "Second fixture placement");
+            UpdateWindow(copy);
             p.settings.livePasses=10;
             sample(p);
             go(seed);
@@ -238,6 +250,50 @@ struct InteractionTest {
             if (elapsed<350) return;
             require(step==s.iterations,"Pause advanced loop");
             log<<"Live loop paused at "<<step<<" iterations\n";
+            // Same pixels at a different location. A cut detector cannot
+            // reset the drift here, only invalidation of the old crop can.
+            moveLens(p,square(800,160),false);
+            p.shortcut(711);
+            go(resetMove);
+            return;
+        case resetMove:
+            if (!matching(true) || !s.loopPaused || s.iterations!=1) return;
+            require(patch->displayed==one->displayed,"Position change leaked previous history");
+            log<<"Moved after drift, fresh first pass RGB exact\n";
+            // Keep the frame still. Change only the content behind it.
+            previousCuts=s.cuts;
+            pattern=makeScene(side,side,0);
+            InvalidateRect(copy,nullptr,FALSE);
+            UpdateWindow(copy);
+            DwmFlush();
+            go(changeSource);
+            return;
+        case changeSource:
+            if (elapsed<300) return;
+            p.request(Task::StepLive);
+            sample(p);
+            go(cut);
+            return;
+        case cut:
+            if (!matching(true)) return;
+            if (!s.loopPaused || s.cuts<=previousCuts || s.iterations!=1) return;
+            afterCut=patch;
+            p.request(Task::ResetLive);
+            sample(p);
+            go(clean);
+            return;
+        case clean:
+            if (!matching(true) || elapsed<200) return;
+            require(afterCut->displayed==patch->displayed,"Scene change leaked previous feedback");
+            log<<"Scene cut in paused loop, clean first pass RGB exact\n";
+            pattern=makeScene(side,side,2);
+            InvalidateRect(copy,nullptr,FALSE);
+            UpdateWindow(copy);
+            DwmFlush();
+            go(prepareZero);
+            return;
+        case prepareZero:
+            if (elapsed<300) return;
             p.settings.liveBeta=0;
             p.request(Task::ResetLive);
             p.request(Task::StepLive);

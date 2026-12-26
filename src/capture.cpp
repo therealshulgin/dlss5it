@@ -12,6 +12,7 @@
 #include <atomic>
 #include <format>
 #include <stdexcept>
+#include <utility>
 
 namespace lens {
 namespace {
@@ -192,6 +193,7 @@ struct Capture::Impl {
 
     wgc::GraphicsCaptureItem item{nullptr};
     wgc::Direct3D11CaptureFramePool pool{nullptr};
+    wgc::Direct3D11CaptureFrame pending{nullptr};
     wgc::GraphicsCaptureSession session{nullptr};
     std::shared_ptr<std::atomic_bool> closed = std::make_shared<std::atomic_bool>(false);
     winrt::event_token closedToken{};
@@ -237,6 +239,7 @@ struct Capture::Impl {
         if (item && closedToken.value) try { item.Closed(closedToken); } catch (const winrt::hresult_error&) {}
         if (session) try { session.Close(); } catch (const winrt::hresult_error&) {}
         session=nullptr;
+        if (pending) try { pending.Close(); } catch (const winrt::hresult_error&) {}
         if (pool) try { pool.Close(); } catch (const winrt::hresult_error&) {}
         crop11.Reset();
         cached.Reset();
@@ -296,7 +299,7 @@ struct Capture::Impl {
 
     wgc::Direct3D11CaptureFrame nextFrame() {
         // Bound the drain even when the source outruns the consumer.
-        wgc::Direct3D11CaptureFrame latest{nullptr};
+        auto latest=std::exchange(pending,nullptr);
         for (int i = 0; i < poolSize; ++i) {
             auto next = pool.TryGetNextFrame();
             if (!next) break;
@@ -447,6 +450,13 @@ catch (const winrt::hresult_error& e) {
 }
 
 Capture::~Capture() = default;
+
+void Capture::refreshPending() try {
+    if (impl_->closed->load()) throw std::runtime_error("Capture target closed");
+    impl_->pending=impl_->nextFrame();
+} catch (const winrt::hresult_error& e) {
+    throw captureError(e);
+}
 
 bool Capture::poll(RECT screenRect) try {
     return impl_->poll(screenRect);
