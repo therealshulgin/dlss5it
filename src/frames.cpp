@@ -48,13 +48,16 @@ Frame readFrame(Gpu& gpu, ID3D12Resource* tex) {
     if (desc.Format != colorFormat) throw std::invalid_argument("Expected RGBA16F");
     Image image{static_cast<uint32_t>(desc.Width), desc.Height, {}};
     auto data = gpu.read(tex);
+    size_t clipped = 0;
     image.rgba.resize(data.size() / 2);
     for (size_t i = 0; i < image.rgba.size(); ++i) {
         const float v = sample(data, i);
         if (!std::isfinite(v)) throw std::runtime_error("Non-finite or unwritten RGBA16F output");
+        if (i % 4 != 3 && (v < 0.f || v > 1.f)) ++clipped;
         image.rgba[i] = static_cast<uint8_t>(std::lround(255.0f * std::clamp(v, 0.f, 1.f)));
     }
-    return {std::move(image), std::move(data)};
+    const double ratio = clipped / (3.0 * image.width * image.height);
+    return {std::move(image), std::move(data), ratio};
 }
 
 Difference compare(const Frame& a, const Frame& b) {

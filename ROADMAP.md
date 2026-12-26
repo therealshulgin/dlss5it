@@ -2,7 +2,7 @@
 
 [Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État initial du 26 décembre 2026
 
-**J1 validé sur RTX 4090** — [Mesures et commandes](docs/BANC.md). La prochaine expérience compare la dérive sur dix générations contrôlées. La fluidité en jeu constitue une seconde validation indépendante.
+**J1 validé sur RTX 4090** — [Mesures et commandes](docs/BANC.md). Les quatre séries de dix passes et une série récursive de cent passes ont été exécutées sur images synthétiques. [Résultats et limites](docs/BANC.md#laboratoire). La fluidité en jeu constitue une seconde validation indépendante.
 
 ## Vue d’ensemble
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | J0 | Conception, inventaire et protocole | — | Documenté |
 | [J1](#j1) | Une image traitée par le modèle, avec preuve d’exécution | J0 | Validé |
-| [J2](#j2) | Dix passes comparables, réglages isolés et exports | J1 | À faire |
+| [J2](#j2) | Dix passes comparables, réglages isolés et exports | J1 | En cours |
 | [J3](#j3) | Laboratoire interactif, feedback et séries longues | J2 | À faire |
 | [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | Indépendant de J1 |
 | [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | À faire |
@@ -47,11 +47,11 @@ L’ordre conseillé pour une personne est J1 → J2 → J3 → J4 → J5 → J6
 
 **Livrable** — Une série rejouable, lisible sans interface graphique. [Protocole T0 à T4](docs/TECHNIQUE.md#protocole)
 
-- [ ] Conserver l’original intact, alterner deux textures de travail et prendre en charge les historiques réinitialisé et conservé.
+- [x] Conserver l’original intact, alterner deux textures de travail et prendre en charge les historiques réinitialisé et conservé.
 - [ ] Lancer les quatre séries de dix évaluations sur une photo, une scène de jeu et une mire. Exporter le manifeste, les images numérotées et les mesures.
-- [ ] Tester une force à la fois sur 0–1, puis hors plage par paliers. Relever les erreurs, plateaux et saturations. Comparer les styles et les masques.
+- [x] Tester une force à la fois sur 0–1, puis hors plage par paliers. Relever les erreurs, plateaux et saturations. Comparer les styles et les masques.
 - [ ] Vérifier les identités du gain externe à 0 et à 1. Réserver l’amplification au-delà de 1 à une série étiquetée.
-- [ ] Annoter les premières altérations visibles ou leur absence, avec une zone et une passe précises.
+- [ ] Annoter les premières altérations visibles ou leur absence, avec une zone et une passe précises. [Repères sur le canal](docs/BANC.md#laboratoire), seuil fin à préciser sur le corpus élargi.
 
 **Pour passer à J3 et J5**, chaque série T1 à T4 contient 11 images par source, original inclus, et 10 évaluations tracées. Les premières passes concordent à la tolérance établie sur les témoins. Une répétition à configuration identique doit pouvoir être comparée et toute divergence significative expliquée. Une absence de dérive est un résultat valide.
 
@@ -128,4 +128,5 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 | Date | Jalon | Révision ou repère | Résultat et preuve |
 |---|---|---|---|
 | 2026-12-26 | J0 | `d820f88` | Inventaire statique, architecture et protocole consignés. [Empreintes et limites](docs/TECHNIQUE.md#inventaire). Aucun essai d’inférence. |
-| 2026-12-26 | J1 | Banc initial | [Essais J1](docs/BANC.md) sur RTX 4090, pilote 621.01. Debug et Release testés, modèle 310.8.0.0. Rejeu du lac identique dans un processus neuf. |
+| 2026-12-26 | J1 | `9c58736` | [Essais J1](docs/BANC.md) sur RTX 4090, pilote 621.01. Debug et Release testés, modèle 310.8.0.0. Rejeu du lac identique dans un processus neuf. |
+| 2026-12-26 | J2 partiel | Laboratoire hors ligne | `j2-canal`, `j2-lake`, `j2-chart`, `j2-canal-long` et `j2-canal-max`. Séries T1 à T4, comparaison HTML et mesures contrôlées. Restent les images réelles, les annotations et le gain externe. |

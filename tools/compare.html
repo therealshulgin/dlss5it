@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>DLSS5IT / Laboratoire</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #111317; --panel: #1c1f24; --line: #32363d; --label: #acb2bd;
+  --paper: #f5f4ee; --accent: #ff956f; --ratio: 1;
+  --height: clamp(380px, 100svh - 238px, 900px);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: 0; background: var(--bg); color: var(--paper);
+  font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
+}
+button, input { font: inherit; color: inherit; cursor: pointer; margin: 0 }
+button {
+  background: transparent; padding: 0; border: 0; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 36px; touch-action: manipulation;
+}
+button:disabled, input:disabled { opacity: .35; cursor: default }
+button:enabled:hover { background-color: #ffffff10; color: white }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+main { margin: auto; width: min(94%, 1430px, max(860px, calc(var(--height) * var(--ratio) + 360px))); padding: 22px 0 }
+header, h1, .toolbar, .transport, .meta, .row, .segments, .pass { display: flex; align-items: center }
+header, .toolbar, .row { justify-content: space-between }
+header { border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 22px }
+h1 { font-size: 19px; margin: 0; font-weight: 450; letter-spacing: -.025em; gap: 12px }
+h1 b { font-size: 18px; letter-spacing: -.04em }
+h1 i { color: #656a73; font-style: normal }
+h1 svg { width: 29px; height: 29px; color: var(--accent) }
+.meta { gap: 8px; color: var(--label); font-size: 13px }
+.layout { display: grid; grid-template-columns: minmax(0,1fr) 316px; gap: 36px }
+.toolbar { min-height: 44px; margin-bottom: 12px; gap: 12px }
+.small, h2 { font-size: 11px; font-weight: 650; color: var(--label); text-transform: uppercase; letter-spacing: .13em; margin: 0 }
+#resolution { font: 12px Consolas, monospace; color: var(--label); white-space: nowrap }
+.segments { border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; background: #17191d }
+.segments button { flex: 1; padding-inline: 13px; font-size: 13px; font-weight: 550; color: #c1c6ce; gap: 7px }
+.segments button[aria-pressed=true] { background: #343840; color: white; box-shadow: 0 1px 3px #0004 }
+.segments svg { width: 16px; height: 16px }
+.mat { background: #090a0d; border-radius: 11px; overflow: hidden; display: grid; place-items: center; min-height: min(240px, 45vw) }
+#stage {
+  --cut: 50%; width: min(100%, calc(var(--height) * var(--ratio))); aspect-ratio: var(--ratio);
+  position: relative; overflow: hidden; user-select: none; isolation: isolate;
+}
+#stage img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+#stage[data-view=compare] #after { clip-path: inset(0 0 0 var(--cut)) }
+#stage[data-view=before] #after, #stage[data-view=before] .right,
+#stage[data-view=after] .left, #stage:not([data-view=compare]) #split { display: none }
+.tag { position: absolute; top: 12px; background: #101216c9; border-radius: 5px; padding: 4px 10px; font-size: 12px; pointer-events: none }
+.left { left: 12px }
+.right { right: 12px }
+#split { position: absolute; inset: 0; touch-action: pan-y; cursor: ew-resize; outline-offset: -3px }
+#split::before { content: ""; position: absolute; inset: 0 auto 0 var(--cut); width: 2px; margin-left: -1px; background: white; box-shadow: 0 0 5px #0008 }
+.grip {
+  position: absolute; top: 50%; left: var(--cut); transform: translate(-50%,-50%);
+  width: 40px; height: 40px; border-radius: 50%; background: #fff; color: #17191c;
+  display: grid; place-items: center; box-shadow: 0 3px 16px #0005;
+}
+.transport { gap: 5px; margin-top: 15px }
+.transport button { width: 38px; min-height: 40px; flex: none }
+#play { width: 41px; background: var(--accent); color: #25150f; border-radius: 50% }
+#play:enabled:hover { background: #ffb096 }
+#play svg { fill: currentColor; stroke: none }
+#track {
+  appearance: none; flex: 1; min-width: 24px; height: 40px; margin: 0 12px;
+  background: linear-gradient(to right, var(--accent) var(--progress,0%), #383e47 0) center / 100% 4px no-repeat;
+}
+#track::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--accent) }
+#track::-moz-range-thumb { width: 15px; height: 15px; border: 0; background: var(--accent) }
+.pass { gap: 5px; font-size: 13px; color: var(--label); white-space: nowrap }
+#step { width: 3.4em; height: 34px; padding: 0 3px; text-align: center; color: var(--paper); border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: text; appearance: textfield }
+#step::-webkit-inner-spin-button { appearance: none }
+aside { padding-top: 12px }
+aside section + section { margin-top: 25px; padding-top: 22px; border-top: 1px solid var(--line) }
+#series { margin: 19px 0 14px }
+#series button { min-height: 39px; font-size: 15px }
+#series [aria-pressed=true] { color: var(--accent); background: #422d28 }
+h3, p, dl, dd { margin: 0 }
+h3 { font-size: 21px; font-weight: 550; letter-spacing: -.02em }
+p { color: var(--label); font-size: 14px; margin-top: 4px }
+dl { margin-top: 14px }
+.row { padding: 8px 0; font-size: 14px; gap: 8px }
+dt { color: #c1c6ce }
+dd { font-weight: 600 }
+#gpu { color: var(--accent) }
+.note { font-size: 12px; margin-top: 12px; line-height: 1.6 }
+.keys { display: flex; flex-wrap: wrap; font-size: 12px; color: var(--label); gap: 12px 18px }
+kbd { display: inline-block; font: inherit; min-width: 20px; padding: 1px 5px; text-align: center; border: 1px solid var(--line); border-radius: 5px; color: var(--paper); background: var(--panel) }
+@media (max-width: 900px) {
+  main { width: 95% }
+  .layout { grid-template-columns: minmax(0,1fr) 260px; gap: 24px }
+  .pass label { display: none }
+}
+@media (max-width: 740px) {
+  :root { --height: 64svh }
+  main { width: min(94%, 600px); padding: 15px 0 32px }
+  header { padding-bottom: 13px; margin-bottom: 10px }
+  h1 { font-size: 16px; gap: 8px }
+  h1 b { font-size: 16px }
+  h1 svg { width: 24px }
+  .meta, .keys { display: none }
+  .layout { display: block }
+  .toolbar { margin-bottom: 10px; gap: 5px }
+  .segments button { padding-inline: 8px; min-height: 38px }
+  .segments svg { display: none }
+  .transport { gap: 1px; margin-top: 9px }
+  #track { margin-inline: 7px }
+  #step { width: 2.6em; font-size: 16px }
+  #resolution { font-size: 11px }
+  aside { padding-top: 23px }
+  #series { margin: 9px 0 12px }
+  aside section + section { margin-top: 18px; padding-top: 16px }
+  .row { padding: 6px 0 }
+  .grip { width: 35px; height: 35px }
+}
+@media (max-width: 360px) {
+  #resolution { display: none }
+  #modes { width: 100% }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="5" width="26" height="22" rx="5"/><path d="M16 2v28M21 11v10M25 14v4"/></svg>
+      <b>DLSS5IT</b> <i>/</i> Laboratoire
+    </h1>
+    <span class="meta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13l2-8h12l2 8v5H4zM4 13h16M8 16h1"/></svg> Hors ligne</span>
+  </header>
+  <div class="layout">
+    <section aria-label="Comparateur">
+      <div class="toolbar">
+        <div id="modes" class="segments" role="group" aria-label="Affichage">
+          <button data-view="before" title="Original (A)">Avant</button>
+          <button data-view="compare" title="Glissière (C)" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M8 5H3v14h5M16 5h5v14h-5"/></svg>Comparer</button>
+          <button data-view="after" title="Passe sélectionnée (B)">Après</button>
+        </div>
+        <span id="resolution"></span>
+      </div>
+      <div class="mat">
+        <div id="stage" data-view="compare">
+          <img id="before" alt="Image originale" draggable="false">
+          <img id="after" alt="Passe sélectionnée" draggable="false">
+          <span class="tag left">Original</span><span class="tag right" id="caption"></span>
+          <div id="split" role="slider" tabindex="0" aria-label="Part d’image originale" aria-valuenow="50" aria-valuemin="0" aria-valuemax="100">
+            <span class="grip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-4 4 4 4m8-8 4 4-4 4"/></svg></span>
+          </div>
+        </div>
+      </div>
+      <div class="transport">
+        <button id="prev" title="Passe précédente (←)" aria-label="Passe précédente"><svg viewBox="0 0 24 24"><path d="M6 6v12M18 5l-9 7 9 7z"/></svg></button>
+        <button id="play" aria-label="Lecture à 3 images par seconde" title="Lecture à 3 images par seconde (Espace)"><svg viewBox="0 0 24 24"><path id="playIcon" d="M6 3l15 9-15 9z"/></svg></button>
+        <button id="next" title="Passe suivante (→)" aria-label="Passe suivante"><svg viewBox="0 0 24 24"><path d="M18 6v12M6 5l9 7-9 7z"/></svg></button>
+        <input id="track" type="range" min="0" step="1" aria-label="Parcourir les passes">
+        <div class="pass"><label for="step">Passe</label><input id="step" type="number" inputmode="numeric" min="0" step="1" aria-label="Numéro de passe"> / <span id="count"></span></div>
+      </div>
+    </section>
+    <aside>
+      <section>
+        <h2>Série</h2>
+        <div id="series" class="segments" role="group" aria-label="Choisir la série"></div>
+        <h3 id="condition"></h3>
+        <p id="history"></p>
+      </section>
+      <section>
+        <h2 id="measureTitle">Mesures</h2>
+        <dl>
+          <div class="row"><dt>Temps GPU</dt><dd id="gpu"></dd></div>
+          <div class="row"><dt>Écart à l’original</dt><dd id="source"></dd></div>
+          <div class="row"><dt>Écart à la passe précédente</dt><dd id="previous"></dd></div>
+          <div class="row"><dt>Composantes écrêtées</dt><dd id="clipped"></dd></div>
+        </dl>
+        <p class="note">Les écarts indiquent la différence absolue moyenne des canaux RVB avant écrêtage. Une variation de couleur peut suffire à les augmenter.</p>
+      </section>
+      <section class="keys" aria-label="Raccourcis">
+        <span><kbd>←</kbd> <kbd>→</kbd> Parcourir</span><span><kbd>Espace</kbd> Lecture</span>
+        <span><kbd>A</kbd> Avant</span><span><kbd>C</kbd> Comparer</span><span><kbd>B</kbd> Après</span>
+      </section>
+    </aside>
+  </div>
+</main>
+<script>
+"use strict";
+const run = [/*__DLSS5IT_RUN__*/][0];
+const id = key => document.getElementById(key);
+if (!run) {
+  document.querySelector(".layout").textContent = "Générez le comparateur avec tools/compare.ps1 et ouvrez le fichier obtenu.";
+} else {
+  const stage = id("stage"), split = id("split"), track = id("track"), step = id("step");
+  const series = Object.keys(run.series);
+  const url = i => "data:image/png;base64," + run.images[i];
+  const conditions = {
+    T1: ["Original répété", "Historique réinitialisé à chaque passe."],
+    T2: ["Réinjection", "Historique réinitialisé à chaque passe."],
+    T3: ["Original répété", "Historique conservé entre les passes."],
+    T4: ["Réinjection", "Historique conservé entre les passes."]
+  };
+  const ms = new Intl.NumberFormat("fr-FR", {minimumFractionDigits: 2, maximumFractionDigits: 3});
+  const pct = new Intl.NumberFormat("fr-FR", {style: "percent", maximumFractionDigits: 3});
+  let selected, current = 0, last = 0, timer = null, cut = 50;
+
+  function show(n) {
+    current = Math.max(0, Math.min(last, Math.round(n)));
+    const frame = run.series[selected][current];
+    id("after").src = url(frame.image);
+    id("caption").textContent = selected + " · Passe " + current;
+    track.value = step.value = current;
+    track.style.setProperty("--progress", (last ? current / last * 100 : 0) + "%");
+    id("prev").disabled = current === 0;
+    id("next").disabled = current === last;
+    id("measureTitle").textContent = "Mesures · Passe " + current;
+    const m = frame.measures || {};
+    for (const key of ["gpu", "source", "previous", "clipped"]) {
+      const value = m[key];
+      id(key).textContent = !Number.isFinite(value) ? "—"
+        : key === "gpu" ? ms.format(value) + " ms" : pct.format(value);
+    }
+  }
+
+  function playback(active) {
+    clearInterval(timer);
+    timer = null;
+    if (active && last > 0) {
+      if (current === last) show(0);
+      timer = setInterval(() => show((current + 1) % (last + 1)), 1000 / 3);
+    }
+    id("playIcon").setAttribute("d", timer ? "M5 4h5v16H5zM14 4h5v16h-5z" : "M6 3l15 9-15 9z");
+    const label = timer ? "Pause" : "Lecture à 3 images par seconde";
+    id("play").setAttribute("aria-label", label);
+    id("play").title = label + " (Espace)";
+  }
+
+  function choose(name, initial = false) {
+    playback(false);
+    selected = name;
+    last = run.series[name].length - 1;
+    id("count").textContent = step.max = track.max = last;
+    track.disabled = step.disabled = id("play").disabled = !last;
+    id("condition").textContent = conditions[name][0];
+    id("history").textContent = conditions[name][1];
+    for (const button of id("series").children) {
+      button.setAttribute("aria-pressed", button.textContent === name);
+    }
+    show(initial ? last : current);
+  }
+
+  function view(mode) {
+    stage.dataset.view = mode;
+    for (const button of id("modes").children) {
+      button.setAttribute("aria-pressed", button.dataset.view === mode);
+    }
+  }
+
+  function move(value) {
+    cut = Math.max(0, Math.min(100, value));
+    stage.style.setProperty("--cut", cut + "%");
+    split.setAttribute("aria-valuenow", Math.round(cut));
+    split.setAttribute("aria-valuetext", Math.round(cut) + " % d’original");
+  }
+  function drag(event) {
+    const rect = stage.getBoundingClientRect();
+    move((event.clientX - rect.left) * 100 / rect.width);
+  }
+  split.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    split.setPointerCapture(event.pointerId);
+    drag(event);
+  };
+  split.onpointermove = event => {
+    if (split.hasPointerCapture(event.pointerId)) drag(event);
+  };
+  split.ondblclick = () => move(50);
+  for (const button of id("modes").children) button.onclick = () => view(button.dataset.view);
+  for (const name of series) {
+    const button = document.createElement("button");
+    button.textContent = name;
+    button.title = conditions[name].join(" · ");
+    button.onclick = () => choose(name);
+    id("series").append(button);
+  }
+
+  function seek(n) { playback(false); show(n); }
+  id("prev").onclick = () => seek(current - 1);
+  id("next").onclick = () => seek(current + 1);
+  id("play").onclick = () => playback(!timer);
+  track.oninput = () => seek(track.valueAsNumber);
+  step.onfocus = () => { playback(false); step.select(); };
+  step.onchange = () => seek(Number.isFinite(step.valueAsNumber) ? step.valueAsNumber : current);
+  step.onkeydown = event => { if (event.key === "Enter") step.blur(); };
+  document.addEventListener("visibilitychange", () => { if (document.hidden) playback(false); });
+  document.addEventListener("keydown", event => {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.target === step) return;
+    const key = event.key.toLowerCase();
+    if (key === " " && event.target instanceof HTMLButtonElement) return;
+    const mode = {a:"before", b:"after", c:"compare"}[key];
+    if (mode) view(mode);
+    else if (key === " ") { if (!event.repeat) playback(!timer); }
+    else if (["arrowleft", "arrowright", "home", "end"].includes(key)) {
+      const slider = event.target === split;
+      const offset = key === "arrowleft" ? -1 : 1;
+      if (slider) move(key === "home" ? 0 : key === "end" ? 100 : cut + 2 * offset);
+      else seek(key === "home" ? 0 : key === "end" ? last : current + offset);
+    } else return;
+    event.preventDefault();
+  });
+
+  id("before").onload = function() {
+    const w = this.naturalWidth, h = this.naturalHeight;
+    document.documentElement.style.setProperty("--ratio", w / h);
+    id("resolution").textContent = w + " × " + h;
+  };
+  id("before").src = url(0);
+  view("compare");
+  choose(series.includes("T2") ? "T2" : series[0], true);
+}
+</script>
+</body>
+</html>

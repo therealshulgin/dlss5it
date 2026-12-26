@@ -136,16 +136,22 @@ public:
         log << "creation gpu_ms=" << ms << '\n';
     }
 
-    double apply(ID3D12Resource* src, ID3D12Resource* dst, ID3D12Resource* mv, ID3D12Resource* depth) {
+    double apply(ID3D12Resource* src, ID3D12Resource* dst, ID3D12Resource* mv, ID3D12Resource* depth,
+                 const Experiment& e, bool reset) {
         bindTexture(*params, "DLSSNR.Color", src);
         bindTexture(*params, "DLSSNR.Output", dst);
         bindTexture(*params, "DLSSNR.MVec", mv);
         bindTexture(*params, "DLSSNR.Depth", depth);
-        for (auto k : {"DLSSNR.Intensity", "DLSSNR.LocalStructureStrength", "DLSSNR.LocalToneStrength",
-                       "DLSSNR.MVecScaleX", "DLSSNR.MVecScaleY"}) params->Set(k, 1.f);
-        for (auto k : {"DLSSNR.Enabled", "DLSSNR.Reset", "DLSSNR.UseAutoMask", "DLSSNR.DepthInverted"})
-            params->Set(k, 1);
-        params->Set("DLSSNR.Style", 0);
+        params->Set("DLSSNR.MVecScaleX", 1.f);
+        params->Set("DLSSNR.MVecScaleY", 1.f);
+        params->Set("DLSSNR.Intensity", e.intensity);
+        params->Set("DLSSNR.LocalStructureStrength", e.structure);
+        params->Set("DLSSNR.LocalToneStrength", e.tone);
+        params->Set("DLSSNR.Enabled", 1);
+        params->Set("DLSSNR.DepthInverted", 1);
+        params->Set("DLSSNR.Reset", int(reset));
+        params->Set("DLSSNR.UseAutoMask", e.mask);
+        params->Set("DLSSNR.Style", e.style);
         params->Set("DLSSNR.UICorrection", 0);
         auto* list = gpu.begin();
         for (auto* tex : {src, mv, depth}) transition(list, tex, idle, reading);
@@ -159,7 +165,7 @@ public:
 } // namespace
 
 void runModel(Gpu& gpu, const ModelFile& file, const fs::path& out,
-              ID3D12Resource* source, const Frame& control, std::ostream& log) {
+              ID3D12Resource* source, const Frame& control, std::ostream& log, const Experiment& e) {
     const auto w = control.png.width;
     const auto h = control.png.height;
     const auto n = static_cast<size_t>(w) * h;
@@ -169,7 +175,8 @@ void runModel(Gpu& gpu, const ModelFile& file, const fs::path& out,
     gpu.upload(motion.Get(), std::vector<uint8_t>(n * 4, 0));
     std::vector<float> z(n, 0.5f);
     gpu.upload(depth.Get(), {reinterpret_cast<const uint8_t*>(z.data()), n * sizeof(float)});
-    log << "style=0 mask=1 tone=1 structure=1 intensity=1 mv=0 depth=0.5 reset=1\n";
+    log << std::format("style={} mask={} tone={} structure={} intensity={} mv=0 depth=0.5 passes={} series={}\n",
+                       e.style, e.mask, e.tone, e.structure, e.intensity, e.passes, e.series);
     log << "DXGI local bytes before NR=" << gpu.memoryUsed() << '\n';
     Session session(gpu, log);
     const auto start = Clock::now();
@@ -179,11 +186,54 @@ void runModel(Gpu& gpu, const ModelFile& file, const fs::path& out,
 
     Frame first;
     std::vector<uint8_t> sentinel(8*n, 0xff); // quiet NaNs catch untouched pixels
+    if (e.passes) {
+        auto other = gpu.make(w, h, colorFormat, true);
+        std::ofstream csv(out / "mesures.csv");
+        csv.exceptions(std::ios::badbit | std::ios::failbit);
+        csv << "series,pass,gpu_ms,mae_source,mae_previous,clipped_fraction,reset,local_bytes\n";
+        for (int id = 1; id <= 4; ++id) {
+            if (e.series && e.series != id) continue;
+            const auto tag = std::format("T{}", id);
+            const auto dir = out / tag;
+            if (!fs::create_directory(dir)) throw std::runtime_error("Series directory already exists");
+            savePng(control.png, dir / "pass-000.png");
+            const bool recursive = id == 2 || id == 4;
+            const bool temporal = id >= 3;
+            Frame previous;
+            auto* input = source;
+            auto* target = output.Get();
+            for (unsigned k = 1; k <= e.passes; ++k) {
+                const bool reset = k == 1 || !temporal;
+                gpu.upload(target, sentinel);
+                const auto ms = session.apply(input, target, motion.Get(), depth.Get(), e, reset);
+                Frame current = readFrame(gpu, target);
+                const auto fromBase = compare(current, control).mae;
+                const auto fromLast = k == 1 ? fromBase : compare(current, previous).mae;
+                if (k == 1) {
+                    if (first.half.empty()) first = current;
+                    else if (compare(first, current).mae > 1e-6)
+                        throw std::runtime_error("First pass differs between series after history reset");
+                }
+                savePng(current.png, dir / std::format("pass-{:03}.png", k));
+                csv << std::format("{},{},{},{},{},{},{},{}\n", tag, k, ms, fromBase, fromLast,
+                                   current.clipped, int(reset), gpu.memoryUsed()) << std::flush;
+                log << std::format("{} {}/{} gpu_ms={:.4f} mae={:.6f}\n", tag, k, e.passes, ms, fromBase);
+                previous = std::move(current);
+                // Keep the original and both recursion buffers on the GPU. PNG
+                // quantization is confined to the observation branch.
+                if (recursive) input = target;
+                target = target == output.Get() ? other.Get() : output.Get();
+            }
+        }
+        csv.close();
+        if (!session.close()) throw std::runtime_error("NGX cleanup failed");
+        return;
+    }
     std::array<double,5> timings{};
     double signal = 0, noise = 0;
     for (size_t t = 0; t <= timings.size(); ++t) {
         gpu.upload(output.Get(), sentinel);
-        const auto ms = session.apply(source, output.Get(), motion.Get(), depth.Get());
+        const auto ms = session.apply(source, output.Get(), motion.Get(), depth.Get(), e, true);
         log << "iteration=" << t << " gpu_ms=" << ms << " local bytes=" << gpu.memoryUsed() << '\n';
         auto result = readFrame(gpu, output.Get());
         if (!t) {

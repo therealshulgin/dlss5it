@@ -6,5 +6,7 @@
 *.cmake text eol=lf
 CMakeLists.txt text eol=lf
 *.json text eol=lf
+*.ps1 text eol=lf
+*.html text eol=lf
 *.png binary
 *.dll binary

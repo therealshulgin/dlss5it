@@ -1,5 +1,7 @@
 #include "nr.hpp"
 #include <fstream>
+#include <cmath>
+#include <charconv>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
@@ -13,11 +15,28 @@ struct Options {
     fs::path out, input, model;
     unsigned scene = 1;
     bool debug = false;
+    Experiment experiment;
 };
+
+template<class T>
+T parseNumber(std::wstring_view value, T low, T high) {
+    std::string text;
+    for (const wchar_t c : value) {
+        if (c > 127) throw std::invalid_argument("Use ASCII numbers with a decimal point");
+        text.push_back(static_cast<char>(c));
+    }
+    T result{};
+    const auto end = text.data() + text.size();
+    auto [p, ec] = std::from_chars(text.data(), end, result);
+    if (ec != std::errc{} || p != end || !std::isfinite(result) || result < low || result > high)
+        throw std::invalid_argument("Invalid or out-of-range value: " + text);
+    return result;
+}
 
 Options parse(int argc, wchar_t** argv) {
     Options opts;
     bool generated = false;
+    bool custom = false;
     for (int i = 1; i < argc; ++i) {
         const std::wstring_view arg = argv[i];
         if (arg == L"--debug") { opts.debug = true; continue; }
@@ -32,8 +51,26 @@ Options parse(int argc, wchar_t** argv) {
             else if (value == L"lake") opts.scene = 1;
             else if (value == L"canal") opts.scene = 2;
             else throw std::invalid_argument("Unknown scene");
-        } else throw std::invalid_argument("Unknown option");
+        } else {
+            auto& e = opts.experiment;
+            custom = true;
+            if (arg == L"--passes") e.passes = parseNumber(value, 1u, 100u);
+            else if (arg == L"--series" && value == L"all") e.series = 0;
+            else if (arg == L"--series") {
+                if (value.size() != 2 || value[0] != L'T' || value[1] < L'1' || value[1] > L'4')
+                    throw std::invalid_argument("Unknown series. Choose all, T1, T2, T3 or T4");
+                e.series = value[1] - L'0';
+            }
+            else if (arg == L"--intensity") e.intensity = parseNumber(value, -10.f, 10.f);
+            else if (arg == L"--tone") e.tone = parseNumber(value, -10.f, 10.f);
+            else if (arg == L"--structure") e.structure = parseNumber(value, -10.f, 10.f);
+            else if (arg == L"--style") e.style = parseNumber(value, 0, 2);
+            else if (arg == L"--mask") e.mask = parseNumber(value, 0, 1);
+            else throw std::invalid_argument("Unknown option");
+        }
     }
+    if (custom && (!opts.experiment.passes || opts.model.empty()))
+        throw std::invalid_argument("Experiments require --model and --passes");
     if (opts.out.empty()) throw std::invalid_argument("--out must name a new directory");
     if (generated && !opts.input.empty()) throw std::invalid_argument("Choose --scene or --input");
     opts.out = fs::absolute(opts.out);
@@ -49,7 +86,7 @@ struct ComApartment {
 
 void run(const Options& o, std::ostream& log) {
     ComApartment apartment;
-    log << "DLSS5IT J1 | MSVC " << _MSC_FULL_VER << " | Windows SDK " << WIN_SDK_VERSION << '\n';
+    log << "DLSS5IT | MSVC " << _MSC_FULL_VER << " | Windows SDK " << WIN_SDK_VERSION << '\n';
     std::optional<ModelFile> file;
     if (!o.model.empty()) {
 #ifndef LENS_NGX
@@ -75,7 +112,7 @@ void run(const Options& o, std::ostream& log) {
         return;
     }
 #ifdef LENS_NGX
-    runModel(gpu, *file, o.out, color.Get(), control, log);
+    runModel(gpu, *file, o.out, color.Get(), control, log, o.experiment);
     log << "DXGI local bytes after release=" << gpu.memoryUsed() << '\n';
 #endif
 }
@@ -85,6 +122,8 @@ int wmain(int argc, wchar_t** argv) {
     if (argc == 1 || (argc == 2 && std::wstring_view(argv[1]) == L"--help")) {
         std::cout << "lens-bench --out NEW_DIR [--scene chart|lake|canal | --input FILE.png]\n"
                   << "           [--debug] [--model PATH_TO_nvngx_dlssnr.dll]\n"
+                  << "           [--passes 1..100 [--series all|T1|T2|T3|T4] [--style 0..2] [--mask 0|1]\n"
+                  << "            [--intensity N] [--tone N] [--structure N]] (strengths -10..10)\n"
                   << "Default: controls only. --model explicitly opts into the pinned modified RTX 40 DLL.\n";
         return argc == 1 ? 2 : 0;
     }

@@ -8,6 +8,7 @@ inline constexpr DXGI_FORMAT colorFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 struct Frame {
     Image png;
     std::vector<uint8_t> half;
+    double clipped = 0;
 };
 struct Difference {
     Image heatmap;

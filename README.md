@@ -12,7 +12,17 @@ Une lentille Windows pour appliquer **DLSS 5 Neural Rendering** à une zone du b
 | Comparer dix passes dans des conditions reproductibles | [Protocole expérimental](docs/TECHNIQUE.md#protocole) |
 | Consulter le détail du premier jalon | [Premier lot de travail](ROADMAP.md#premier-lot) |
 
-## Deux usages
+## Lancer une série locale
+
+Après la [configuration du banc](docs/BANC.md), lancer cette commande dans PowerShell 7, puis ouvrir le fichier `comparaison.html` indiqué à la fin.
+
+```powershell
+.\tools\lab.ps1 -Scene canal -Passes 10
+```
+
+[Explorer 100 passes, ajuster la force ou utiliser son propre PNG](docs/BANC.md#laboratoire).
+
+## Deux usages visés
 
 - **Direct** · Poser la lentille sur une photo, un film ou un jeu fenêtré. Déplacer le cadre, le verrouiller pour laisser passer les clics ou étendre l’effet à tout l’écran.
 - **Laboratoire** · Figer une image, pousser les réglages, avancer passe par passe, comparer avec l’original et exporter la séquence. En boucle continue, régler la part de la sortie précédente réinjectée à chaque étape.
