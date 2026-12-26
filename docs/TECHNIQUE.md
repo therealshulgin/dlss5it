@@ -4,7 +4,7 @@
 
 **DLSS5IT traite les pixels que Windows autorise à capturer.** La fenêtre flottante restitue une image opaque au même emplacement que la source. Une fois verrouillée, elle laisse passer les clics. L’impression de transparence dépend de l’alignement spatial et du délai entre la capture et la présentation. Le modèle reçoit l’image finale avec son texte et son interface. Il n’a pas accès à la scène 3D du jeu.
 
-Ce dossier décrit les chemins présents dans le code. Les [jalons](../ROADMAP.md) et le [plan d’essais](PLAN-V1.md) distinguent l’implémentation, les contrôles exécutés et les validations encore ouvertes.
+Ce dossier décrit les chemins présents dans le code de la V1. Le [plan d’essais](PLAN-V1.md) fixe le périmètre. Les [jalons](../ROADMAP.md) et le [rapport de validation](VALIDATION.md) précisent les contrôles exécutés et leurs limites.
 
 [Modes](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Mesures](#mesures) · [Limites et reprise](#risques)
 
@@ -293,7 +293,7 @@ Le [lecteur de test](SOURCES.md) affiche un fichier YUV4MPEG2 local de 480 image
 
 Le [banc vidéo](../tests/benchmark.hpp) prévoit **trois essais de 60 s chacun après 10 s de chauffe par essai et par configuration**. Le mode court de 3,5 s après 1,2 s de chauffe vérifie l’instrumentation. Il est exclu des résultats du protocole.
 
-| Mode | Configurations prévues |
+| Mode | Configurations des [48 essais réalisés](PERFORMANCES.md) |
 |---|---|
 | B · Fenêtre de 1 280 × 720 puis 1 920 × 1 080 | Capture seule, 1, 2 et 3 passes sans historique. Puis 1 passe avec historique à vecteurs nuls et 1 passe avec estimation. |
 | C · Moniteur entier | 1 passe, hauteur interne de 720, 1 080 et 1 440 px dans les limites du moniteur, puis résolution native sans doublon. |
@@ -320,7 +320,7 @@ La cible actuelle est un bureau SDR avec composition Windows et une RTX 4090. Un
 
 Avec `BUILD_TESTING=ON`, les définitions `LENS_STUDIO_PROBES` et `LENS_UI_TEST` activent les [sondes de pixels](../tests/worker_checks.hpp) et les scénarios d’interface. Après `Present`, une sonde peut comparer deux extraits superposables de 512 × 512 px au maximum, issus de la capture et de la texture composée. Ce contrôle vérifie les pixels envoyés à DXGI. Une observation à l’écran reste nécessaire pour apprécier la présentation finale. Une perte de périphérique simulée exerce le chemin d’erreur logiciel. Elle ne démontre pas à elle seule une reprise après panne matérielle.
 
-Le [scénario d’endurance](../tests/soak.hpp) prévoit quatre cycles de six séquences de 75,1 s actives, soit un peu plus de 30 min hors interruptions. Il alterne les trois modes, plusieurs charges, la boucle vivante et le retour du laboratoire. Le [rapport d’endurance](../tools/report-soak.py) sert à contrôler les transitions, la mémoire et les ressources Windows. L’existence de ces scénarios ne préjuge pas de leur résultat. Les essais synthétiques, les essais sur applications et les sessions de jeu réel sont à consigner séparément.
+Le [scénario d’endurance](../tests/soak.hpp) alterne les trois modes, plusieurs charges, la boucle vivante et le retour du laboratoire. Ses quatre cycles de six séquences ont cumulé 1 802,625 s de traitement actif hors interruptions. Les [résultats](VALIDATION.md) détaillent les transitions, la mémoire et les ressources Windows relevées par le [script d’analyse](../tools/report-soak.py). La [matrice](COMPATIBILITE.md) distingue les mires, les applications et le programme de test exécuté sous Snes9x. Aucune partie sur un jeu commercial n’a été mesurée.
 
 Les archives, DLL, données personnelles et résultats bruts restent hors Git. Une éventuelle distribution requiert un examen distinct des licences et des dépendances.
 

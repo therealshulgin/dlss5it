@@ -4,12 +4,12 @@
 
 ## Premier essai en une minute
 
-Ouvrir `build/Release-ON/Release/DLSS5IT.exe` depuis l’Explorateur. Au premier lancement, **Direct** est sélectionné. Les lancements suivants restaurent les derniers réglages sans démarrer la capture. L’option `--direct` force l’onglet Direct et `--demo` calcule dix passes sur Canal dans le labo.
+Ouvrir `build/V1/Release/DLSS5IT.exe` depuis l’Explorateur. Au premier lancement, **Direct** est sélectionné. Les lancements suivants restaurent les derniers réglages sans démarrer la capture. L’option `--direct` force l’onglet Direct et `--demo` calcule dix passes sur Canal dans le labo.
 
 1. Ouvrir une photo bien détaillée. Dans **Direct → Cadre libre**, cliquer sur le plan du moniteur pour placer le cadre. Choisir **1×** et une échelle de **100 %**.
 2. Cliquer sur **Ouvrir la lentille**, placer le cadre sur la moitié de la photo puis **Verrouiller**. Le cadre devient traversant. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
-3. Appuyer sur **Ctrl + Alt + E** pour alterner entre la source et le résultat. Essayer ensuite **Ctrl + Alt + Page haut**. La nouvelle valeur s’affiche brièvement après le calcul.
-4. Appuyer sur **Ctrl + Alt + C** pour envoyer l’original au labo. Choisir dix passes, puis **Lancer**. Déplacer le séparateur et utiliser la molette pour examiner les détails. **Retour au direct** redémarre la capture avec un historique propre.
+3. Appuyer sur **Ctrl + Alt + E** pour voir la source, puis une seconde fois pour réactiver l’effet. Essayer ensuite **Ctrl + Alt + Page haut**. La nouvelle valeur s’affiche brièvement après le calcul.
+4. Appuyer sur **Ctrl + Alt + C** pour envoyer l’original au labo et calculer la première passe. Choisir dix passes, puis **Reprendre**. Déplacer le séparateur et utiliser la molette pour examiner les détails. **Retour au direct** redémarre la capture avec un historique propre.
 
 **Ctrl + Alt + X arrête immédiatement la capture et rappelle le panneau.** Les commandes de traitement s’interrompent entre deux évaluations GPU. L’arrêt de la surcouche est indépendant du temps de calcul.
 
@@ -33,7 +33,7 @@ Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. 
 | **Ctrl + Alt + L** | Verrouiller ou déverrouiller le cadre libre. Dans les deux autres modes, rappeler ou réduire le panneau |
 | **Ctrl + Alt + F** | Étendre au moniteur ou revenir au mode précédent |
 | **Ctrl + Alt + E** | Désactiver ou réactiver le traitement sans perdre les réglages |
-| **Ctrl + Alt + Page haut / Page bas** | Ajouter ou retirer une passe dans les limites de 1 à 100 |
+| **Ctrl + Alt + Page haut / Page bas** | Quand l’effet est actif, ajouter ou retirer une passe dans les limites de 1 à 100 |
 | **Ctrl + Alt + C** | Figer la dernière source brute et calculer la première passe au labo |
 
 Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si E ou les touches de pages sont indisponibles, utiliser **Activer le modèle** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
@@ -58,7 +58,7 @@ Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures d
 
 Glisser un PNG sur le panneau, utiliser **Ouvrir PNG**, ou choisir une scène. Les images Wesnoth et Curiosity apparaissent dans **Scènes** quand leurs [PNG locaux](CORPUS.md) sont présents. Utiliser de préférence un PNG SDR opaque de 64 à 8192 pixels par côté, dans la limite de 16 mégapixels. La DLL peut refuser certains formats.
 
-- **Lancer** poursuit jusqu’au nombre demandé, de 1 à 100. Si la série est déjà terminée, elle repart de l’original. **Relancer** repart toujours du début. La cadence est une limite, le calcul et la lecture GPU prennent aussi du temps.
+- **Lancer** démarre une série de 1 à 100 passes. **Reprendre** poursuit une série en cours jusqu’au nombre demandé. Si la série est déjà terminée, elle repart de l’original. **Relancer** repart toujours du début. La cadence est une limite, le calcul et la lecture GPU prennent aussi du temps.
 - **Boucle** continue jusqu’à **Pause** ou **Effacer**. **+ 1 passe** prolonge la dernière étape calculée. **Effacer** revient à l’original sans modifier les réglages.
 - **Comparer** affiche deux images au même zoom. Glisser le séparateur, utiliser la molette pour zoomer et le bouton droit pour déplacer l’image. Cliquer sur le pourcentage pour recadrer.
 - En pause, déplacer le curseur **Passe**. Le bouton **0** montre la source. La consultation ne crée pas de branche dans le calcul. Les résultats FP16 récents sont conservés dans la limite de 100 passes et de 384 Mio. Pour une grande image, seules les dernières passes et l’original restent accessibles.
@@ -90,6 +90,8 @@ La capture vers le laboratoire reprend le recadrage brut à sa résolution d’o
 - **Périphérique graphique indisponible** · Utiliser **Réinitialiser le moteur** si le panneau le propose. La reprise conserve l’original du laboratoire et vide l’historique. Si le panneau lui-même a perdu le périphérique, rouvrir l’application.
 
 ## Compiler et vérifier
+
+L’exécutable de la V1 locale dans `build/V1/Release` est une compilation sans sondes de validation. Les commandes ci-dessous créent la version de développement et les exécutables de test dans un autre dossier. Le [rapport de validation](VALIDATION.md) décrit aussi la compilation sans sondes.
 
 Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester). Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
 

@@ -2,7 +2,7 @@
 
 [Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État du 26 décembre 2026
 
-**J1 à J5 validés sur RTX 4090.** [Utiliser la lentille](docs/STUDIO.md) · [Plan de validation](docs/PLAN-V1.md) · [Dérives jusqu’à 200 passes](docs/DERIVES.md) · [Mouvement](docs/MOUVEMENT.md). La validation sur les [applications externes](docs/SOURCES.md) est en cours.
+**V1 locale livrée. J1 à J6 validés sur RTX 4090, sous Windows 11 avec un moniteur SDR.** Ouvrir `build/V1/Release/DLSS5IT.exe`. [Guide](docs/STUDIO.md) · [Validation et limites](docs/VALIDATION.md) · [Compatibilité](docs/COMPATIBILITE.md) · [Dérives jusqu’à 200 passes](docs/DERIVES.md) · [Mouvement](docs/MOUVEMENT.md).
 
 ## Vue d’ensemble
 
@@ -14,9 +14,9 @@
 | [J3](#j3) | Laboratoire interactif, feedback et séries longues | J2 | Validé |
 | [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | Validé en SDR sur un écran |
 | [J5](#j5) | Lentille en direct, une passe puis plusieurs | J2 + J4 | Validé, 1 à 100 passes et 48 essais longs |
-| [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Suivi et transition vers le labo disponibles |
+| [J6](#j6) | Modes réunis, suivi de fenêtre et version locale utilisable | J3 + J5 | Validé, 168 combinaisons et 30 min de traitement actif |
 
-Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 720p et 1080p avec le plein écran à quatre échelles. Les tests de compatibilité et d’endurance utilisent les mêmes exécutables avec des sources contrôlées.
+Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 720p et 1080p avec le plein écran à quatre échelles. Les tests de compatibilité et d’endurance utilisent la version instrumentée avec des [sources contrôlées](docs/SOURCES.md). La compilation de livraison sans sondes a été démarrée séparément.
 
 **Règle de validation** — Cocher une tâche après exécution du test associé. À la fin d’un jalon, consigner dans ce fichier la date, la révision Git, la configuration, le résultat et l’identifiant du dossier de mesures local. Garder hors de Git les captures et bibliothèques. Un essai partiel ou interrompu reste signalé comme tel.
 
@@ -116,9 +116,11 @@ Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 72
 - [x] Passer du direct au laboratoire sur une image figée puis reprendre avec un historique propre. Permettre la boucle réglable sur capture vivante.
 - [x] Enregistrer localement les profils Direct, Laboratoire et Expérimental, avec retour rapide à l’original. Confirmer visuellement tout réglage hors plage.
 - [x] Tester une photo, une vidéo locale non protégée, un jeu ancien ou émulateur en mode fenêtré et une application avec texte. Documenter les incompatibilités.
-- [ ] Repartir d’une compilation propre. Vérifier le démarrage sans DLL, la détection de la mauvaise variante, la gestion d’une perte de source et les instructions de récupération.
+- [x] Repartir d’une compilation propre. Vérifier le démarrage sans DLL, la détection de la mauvaise variante, la gestion d’une perte de source et les instructions de récupération.
 
 **Pour valider**, effectuer une session de 30 min avec au moins dix changements de source ou de mode. Vérifier le raccourci d’arrêt, l’absence de fenêtre orpheline et l’absence de croissance continue de la mémoire après retour au même état. Joindre un bilan local des réglages testés et de leurs limites. Aucun binaire tiers ne rejoint l’historique Git.
+
+**J6 validé le 26 décembre 2026.** Les trois modes ont traité les huit sources à sept réglages chacun. Le cadre libre a aussi traité Chrome et Blender. L’essai sur émulateur a utilisé un programme de test original. Les 24 séquences d’[endurance](docs/VALIDATION.md) ont alterné les trois modes dans le même processus, avec 20 arrêts et quatre gels au laboratoire. Aucune fenêtre orpheline ni hausse continue de mémoire observée aux points de repos.
 
 ## Après la première version
 
@@ -155,3 +157,5 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 | 2026-12-26 | J5 | Essai de réinitialisation | `sources-20261226-141740-244-6976`, première passe RGB exacte après déplacement puis changement de scène pendant la pause d’une boucle vivante. [Mesures](docs/PERFORMANCES.md) et [limitations](docs/VALIDATION.md). |
 | 2026-12-26 | J6 profils | Panneau Release | `runs/profiles-63240-444399234`. Écriture et relecture des trois profils et des trois modes, contrôle visuel de l’avertissement « Forces > 1 » dans `extended.png`. Aucune activation automatique. |
 | 2026-12-26 | J6 compatibilité | `0e79b0b` et sources de test | `sources-20261226-143346-140-29076`, [168 combinaisons vérifiées](docs/COMPATIBILITE.md). Huit sources, trois modes, sept réglages de 1 à 100 passes. Snes9x x64 et programme de test sans sauvegarde. |
+| 2026-12-26 | J6 endurance | `0e79b0b` | `soak-15972-444500015`, 1 802,625 s actives, deux interruptions récupérées, 24 restaurations. De 1 264 à 1 264 handles au repos. |
+| 2026-12-26 | J6 et livraison | `b2b735c` et banc complémentaire | RTX 4090, pilote 621.01. `extra-sources-20261226-150641-562-47324`, 14 essais en cadre libre. 9/9 en Debug et Release, `v1-suite.log`. Démarrages de la V1 sans sondes, processus 19780 et 46920. [Compte rendu](docs/VALIDATION.md). |

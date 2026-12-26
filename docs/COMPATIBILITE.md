@@ -6,7 +6,7 @@
 
 ## Résultat par source
 
-Les dimensions du premier tableau correspondent à la présentation physique. Les numéros entre parenthèses identifient le processus source puis le processus DLSS5IT. Un succès exige le nombre de passes demandé, un temps d’inférence positif, des pixels bruts non uniformes et un changement RGB mesurable dans la sortie. À la fin de chaque série, le banc vérifie aussi le séparateur, la restitution exacte de l’original après désactivation, le passage au laboratoire à la taille de la capture, la reprise et l’arrêt. Les images du bureau ne sont pas enregistrées.
+Quatorze essais supplémentaires vérifient également le cadre libre dans Google Chrome et Blender 5.2. Les dimensions du premier tableau correspondent à la présentation physique. Les numéros entre parenthèses identifient le processus source puis le processus DLSS5IT. Un succès exige le nombre de passes demandé, un temps d’inférence positif, des pixels bruts non uniformes et un changement RGB mesurable dans la sortie. À la fin de chaque série, le banc vérifie aussi le séparateur, la restitution exacte de l’original après désactivation, le passage au laboratoire à la taille de la capture, la reprise et l’arrêt. Les images du bureau ne sont pas enregistrées.
 
 | Source et processus de test | A · Cadre libre | B · Suivi | C · Moniteur |
 |---|---|---|---|
@@ -18,6 +18,8 @@ Les dimensions du premier tableau correspondent à la présentation physique. Le
 | Lecteur Y4M (52056 → 33600) | 7/7 · 1280 × 720 | 7/7 · 1280 × 720 | 7/7 · 3840 × 2160 |
 | Scène D3D11 (60664 → 45636) | 7/7 · 1280 × 720 | 7/7 · 1280 × 720 | 7/7 · 3840 × 2160 |
 | Snes9x (28396 → 39780) | 7/7 · 936 × 696 | 7/7 · 936 × 696 | 7/7 · 3840 × 2160 |
+| Navigateur (38476 → 57540) | 7/7 · 512 × 384 | Non testé | Non testé |
+| Blender (40456 → 43424) | 7/7 · 512 × 384 | Non testé | Non testé |
 
 ### Réactivité et coût d’une image
 
@@ -33,6 +35,8 @@ Chaque ligne provient de sept commandes isolées, observées une fois par charge
 | A · Lecteur Y4M | 1280x720 | 640x360 | 2,72 | 8,84 | 14,62 | 28,31 | 43,27 | 110,38 | 218,41 | 79 / 281 |
 | A · Scène D3D11 | 1280x720 | 640x360 | 2,72 | 9,25 | 14,50 | 28,74 | 43,50 | 109,45 | 219,87 | 47 / 266 |
 | A · Snes9x | 936x696 | 468x348 | 2,53 | 8,58 | 13,00 | 25,94 | 42,20 | 106,75 | 212,51 | 47 / 266 |
+| A · Navigateur | 512x384 | 256x192 | 2,20 | 7,16 | 11,38 | 23,44 | 41,82 | 105,45 | 216,57 | 62 / 281 |
+| A · Blender | 512x384 | 256x192 | 2,20 | 7,04 | 11,75 | 22,91 | 42,01 | 104,65 | 206,28 | 78 / 313 |
 | B · Mire fixe | 512x512 | 256x256 | 2,13 | 6,36 | 10,81 | 22,05 | 41,38 | 109,96 | 209,03 | 62 / 281 |
 | B · Mire GDI animée | 512x512 | 256x256 | 2,13 | 6,34 | 10,61 | 21,96 | 42,47 | 105,26 | 210,50 | 32 / 265 |
 | B · Curiosity | 1024x930 | 512x465 | 3,09 | 8,30 | 14,05 | 27,72 | 43,88 | 109,40 | 216,72 | 47 / 281 |
@@ -62,6 +66,8 @@ Chaque ligne provient de sept commandes isolées, observées une fois par charge
 | Lecteur D3D11 et fichier local | Pause aux indices 272, 377 et 377. Accès à l’indice 240 en pause et recalcul à trois passes. Reprise confirmée aux indices 260, 260 et 259. |
 | Application 3D | Scène orbitale calculée par Direct3D 11 indépendamment de la vidéo. Jusqu’à 39 921, 39 909 et 39 836 pixels ont changé dans la zone contrôlée. Un [second programme sans bordure](VALIDATION.md) vérifie redimensionnement, déplacement et fermeture brutale. |
 | Snes9x x64 1.63 | Exécutable local copié en environnement isolé. Programme original Diamond Grid sans mémoire de sauvegarde. Fenêtre de 936 × 696. Vérification du routage et envoi de messages de clic à la cible dans les trois modes. Les jeux et sauvegardes personnels restent intacts. |
+| Google Chrome | Page HTML locale avec motif CSS animé, profil temporaire. Sur les 40 960 pixels du témoin, jusqu’à 40 960 différents au cours de l’essai. |
+| Blender 5.2 | Scène d’usine, configuration temporaire, hors ligne, sans fichier personnel ouvert. Cadre libre sur la fenêtre de création. |
 
 Les contrôles de couleur portent sur un rectangle de 256 × 160 pixels dans l’intersection avec la fenêtre, à l’intérieur des bords standard. Pour les sources fixes de référence, chaque pixel est comparé au PNG ou au motif généré. Pour les sources dynamiques, les deux extraits correspondent à la même présentation. Le séparateur est placé au milieu de l’extrait, y compris si la cible est décentrée dans le moniteur. Sa moitié gauche reste identique à l’original. Le reste de la surface est vérifié par la géométrie de sortie, le cycle de présentation et les [contrôles d’alignement](VALIDATION.md).
 
@@ -81,7 +87,8 @@ Le dossier local de référence est `runs/sources-20261226-143346-140-29076`. Se
 ```powershell
 $app = (Resolve-Path .\build\Release-ON\Release\DLSS5IT.exe).Path
 .\tools\sources.ps1 -App $app -Source chart,animated,photo,text,win32,video,d3d,emulator -VideoWidth 1280 -Argument '--source-test'
-python -B tools/report-matrix.py runs/sources-20261226-143346-140-29076 -o runs/table-v1.md
+.\tools\extra-sources.ps1 -App $app
+python -B tools/report-matrix.py runs/sources-20261226-143346-140-29076 runs/extra-sources-20261226-150641-562-47324 -o runs/table-v1.md
 ```
 
 La commande Python régénère les tableaux de cette exécution depuis les journaux archivés. Pour un nouvel essai, remplacer le nom du dossier par celui affiché par le pilote. Voir aussi la [préparation des sources et les contrôles du premier plan](SOURCES.md).

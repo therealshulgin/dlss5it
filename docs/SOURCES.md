@@ -37,6 +37,14 @@ Les paramètres `-VideoWidth 1280` et `-VideoWidth 1920` règlent la zone client
 
 Après une interruption de premier plan du protocole long, compter uniquement les essais entièrement validés avant l’interruption dans le journal. Par exemple, après onze essais terminés, la reprise utilise `-Argument '--benchmark=11'` et la même largeur. En plein écran, utiliser `--benchmark-full=11`. Le nombre après le signe égal est le nombre total d’essais déjà acquis dans la série. La reprise crée un dossier neuf et recommence la chauffe. Dans [report-bench.py](../tools/report-bench.py), fournir le premier dossier parmi les dossiers habituels et ajouter `--resume dossier-initial dossier-suite`. En cas de reprises multiples, répéter cette option avec le même dossier initial et les suites dans l’ordre chronologique. Les journaux, les configurations et la continuité des indices d’essais sont contrôlés avant agrégation.
 
+## Navigateur et outil de création
+
+Le [banc complémentaire](../tools/extra-sources.ps1) lance une nouvelle instance isolée de Chrome ou Edge, puis de Blender. La page de test contient une animation CSS locale. Blender charge la scène d’usine hors ligne, avec des dossiers utilisateur temporaires. Aucun projet ou profil personnel n’est utilisé. Le test du cadre libre cible un rectangle de 512 × 384 px au centre de chaque zone cliente. Le script vérifie les processus et les identifiants de fenêtres avant fermeture.
+
+```powershell
+.\tools\extra-sources.ps1 -App (Resolve-Path .\build\Release-ON\Release\DLSS5IT.exe).Path
+```
+
 ## Ce qui produit l’image
 
 | Option | Application et contenu | Limite de l’essai |

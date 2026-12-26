@@ -2,11 +2,11 @@
 
 Une lentille Windows pour appliquer **DLSS 5 Neural Rendering** à une zone du bureau et observer comment l’image évolue quand le modèle retraite sa propre sortie.
 
-**Version locale du 26 décembre 2026** · Le laboratoire interactif et la lentille Windows fonctionnent sur RTX 4090. Le direct permet de choisir **1 à 100 passes par image**. Le dépôt ne fournit ni modèle ni bibliothèque NVIDIA.
+**V1 locale du 26 décembre 2026** · Les trois modes et le laboratoire sont validés sur la RTX 4090 de ce poste. Le direct permet de choisir **1 à 100 passes par image**. Le dépôt ne fournit ni modèle ni bibliothèque NVIDIA.
 
 ## Essayer la lentille
 
-Sur ce poste, ouvrir `build/Release-ON/Release/DLSS5IT.exe` puis **Direct**. Commencer à **1×**. La capture démarre uniquement à la demande.
+Sur ce poste, ouvrir **`build/V1/Release/DLSS5IT.exe`** puis **Direct**. Commencer à **1×**. La capture démarre uniquement à la demande. Laisser l’exécutable dans le projet à côté de son adaptateur `lens-nvngx.dll`. Le modèle privé est chargé depuis `local/model/`.
 
 | Pour… | Choisir | Puis… |
 |---|---|---|
@@ -14,11 +14,11 @@ Sur ce poste, ouvrir `build/Release-ON/Release/DLSS5IT.exe` puis **Direct**. Com
 | Suivre un jeu fenêtré | **Fenêtre suivie** | Choisir le jeu dans **Source**, cliquer sur **Suivre la fenêtre** puis **Jouer** |
 | Traiter tout le moniteur | **Plein écran** | Sur l’écran 4K de test, essayer 33 % pour un calcul 720p. Cliquer sur **Activer le plein écran** |
 
-**Ctrl + Alt + X** arrête la capture. **Ctrl + Alt + L** rappelle le panneau. **Ctrl + Alt + F** étend au moniteur et revient au mode précédent. **Ctrl + Alt + E** coupe ou réactive l’effet.
+**Ctrl + Alt + X** arrête la capture. **Ctrl + Alt + L** bascule le verrou du cadre libre ou affiche et masque le panneau dans les deux autres modes. **Ctrl + Alt + F** étend au moniteur et revient au mode précédent. **Ctrl + Alt + E** coupe ou réactive l’effet.
 
 Pour faire varier la force, régler les paramètres du modèle dans le panneau. Pour réinjecter le résultat, choisir **10×** ou ajuster le nombre de passes. **Ctrl + Alt + Page haut** ajoute une passe et **Ctrl + Alt + Page bas** en retire une. Chaque nouvelle capture amorce sa propre série, sauf si l’on active volontairement la boucle.
 
-**Ctrl + Alt + C** envoie l’image brute au laboratoire. Choisir **Lancer** pour atteindre dix passes, puis glisser le séparateur. **Boucle** continue jusqu’à la pause. **Retour au direct** reprend la capture.
+**Ctrl + Alt + C** envoie l’image brute au laboratoire et calcule la première passe. Choisir dix passes puis **Reprendre**, et glisser le séparateur. **Boucle** continue jusqu’à la pause. **Retour au direct** reprend la capture.
 
 ## Documentation
 

@@ -10,6 +10,30 @@ La validation distingue les pixels reçus par Windows Graphics Capture, les pixe
 
 Les raccourcis sont réservés auprès de Windows. Le banc les actionne via les messages du panneau ou la même fonction de commande. Pour les clics, il interroge `WindowFromPoint`, vérifie le processus de destination avant d’envoyer des messages à la seule fenêtre de test. Un changement de premier plan reproduit la suspension attendue lors d’Alt+Tab. Les limites de cette vérification concernent notamment la souris physique, les entrées brutes de jeux et les raccourcis interceptés par un autre logiciel.
 
+Pour amorcer la matrice, le [lanceur](SOURCES.md) a effectué un clic Windows au centre de la première mire, avant le test de la lentille. Le journal `runs/sources-20261226-143346-140-29076/1-chart/pointer.log` confirme les deux événements. Les contrôles traversants sont restés synthétiques.
+
+## Compilation et démarrage de la V1
+
+Le code applicatif de `b2b735c` a été compilé depuis un dossier neuf, avec les dépendances locales du [banc](BANC.md#compiler-et-tester). Depuis la racine et avec CMake dans le chemin de recherche, reproduire la compilation ainsi.
+
+```powershell
+cmake -S . -B build/V1 -G "Visual Studio 17 2022" -A x64 -DLENS_NGX=ON -DLENS_STUDIO=ON -DBUILD_TESTING=OFF
+cmake --build build/V1 --config Release --target DLSS5IT --parallel 1
+```
+
+Cette version sans sondes se trouve dans `build/V1/Release/`. Le modèle privé reste dans `local/model/`. Les empreintes SHA-256 identifient les deux fichiers issus de cette compilation, consignée dans `local/cache/build-V1.log`.
+
+| Fichier | SHA-256 |
+|---|---|
+| DLSS5IT.exe | `58B0610613EFCC8A60A7D9D6D907374A7522A7FAEFD3F9F1EBC9C40366D83F8E` |
+| lens-nvngx.dll | `4B5CA6E8946778B27F700D892FE0A8188F5935A46BC70EFDE93D845D567A3DBE` |
+
+Deux lancements de cet exécutable ont affiché le titre DLSS5IT et se sont terminés avec le code 0. En mode `--demo`, le modèle a effectué dix passes avant libération des ressources. Avec `--direct`, le panneau a démarré sans activer de capture. Voir `local/cache/studio-19780-446508781.log` et `local/cache/studio-46920-446514296.log`.
+
+Les contrôles automatisés utilisent la compilation distincte avec `BUILD_TESTING=ON`. Après recompilation, les neuf tests CTest ont réussi en Release et en Debug. Le test du laboratoire a revérifié les références de J2, les gains et la reprise après perte simulée du périphérique. Voir `local/cache/v1-suite.log` et `runs/studio-gain-9812-446449437`.
+
+En Release instrumentée, le dernier contrôle du cadre libre a interrompu une série à 32/100 en 31 ms, après une série complète de 100 passes et dix cycles de verrouillage. Le suivi a réussi les redimensionnements, la suspension, le rétablissement du premier plan, les passages au plein écran et au laboratoire puis la fermeture de la cible. Voir `local/cache/smoke-67780.log` et `local/cache/window-test-59880.log`.
+
 ## Géométrie, exclusion et raccourcis
 
 | Épreuve | Observation | Preuve locale |
@@ -44,3 +68,83 @@ La mire DPI contient un motif dépendant des coordonnées et une bande animée. 
 | La réutilisation d’un même pool pour une autre session a renvoyé `0x8000FFFF`. Une piste conservant les fabriques au-delà de l’appartement WinRT a échoué à la fermeture. | Ces deux variantes ont été écartées. Le nouveau test crée 32 sessions distinctes en alternant moniteur et fenêtre. 608 handles après huit ouvertures et 608 à la fin. Voir `local/cache/capture-lifecycle-130358.log`. La répétition courte après correction, `runs/soak-12988-439093796`, donne 1 270 puis 1 264 au repos. |
 | Premier chronométrage perturbé par les requêtes synchrones au lecteur. Une autre série s’est arrêtée après 14 relevés suite à la perte de premier plan. | Passage à un tableau d’horodatages partagé et exclusion des séries incomplètes. Les mesures de chaque série officielle repartent d’une chauffe complète. |
 | Une première avance après une coupe survenue pendant la pause réutilisait une trame déjà en attente. | Le moteur vide maintenant le pool tout en préservant les deux textures figées. Dans `runs/sources-20261226-141740-244-6976/1-photo`, après 110 itérations, déplacer le cadre sur une seconde mire identique redonne exactement la première passe. Changer la mire sans déplacer le cadre provoque une coupe, et la première sortie concorde en RGB avec un recalcul à historique vierge. |
+
+## Endurance sur les trois modes
+
+**30 min 02,625 s de traitement actif dans un même processus.** Les 24 séquences ont alterné la capture de la fenêtre du lecteur et celle du moniteur, en totalité ou en partie. Le film local contient deux mires distinctes avec coupe toutes les quatre secondes. Le même lecteur est resté ouvert pendant toute la session. Le changement entre applications distinctes est couvert séparément par la [matrice de compatibilité](COMPATIBILITE.md).
+
+Deux interruptions de premier plan de 26,797 s et 15,656 s ont suspendu le suivi. L’affichage a repris avec une nouvelle génération de capture. Ces temps et les transitions sont exclus des 30 min. Une lecture du marqueur a été invalide en B à trois passes. Les changements valides ont continué. Le comptage du débit de cette session mesure les codes observés en activité, y compris les paliers volontairement limités à 12 étapes/s.
+
+Deux tentatives préalables, `soak-58000-442983453` puis `soak-66240-443634046`, ont été interrompues à la suite d’une perte de premier plan et de l’ouverture du panneau. L’ouverture des réglages n’annule plus tout le contrôle. Le banc suspend le compteur et attend que la source ou le panneau de test revienne au premier plan. La sortie d’urgence ou la perte d’exclusion reste éliminatoire. Chaque essai d’endurance est reparti de zéro.
+
+Le nombre de handles au repos est identique aux cycles 1 et 4. La mémoire vidéo au repos est restée à 645,19 Mio. La mémoire privée a reculé de 1,18 Mio et le jeu de travail a augmenté de 1,38 Mio au terme du dernier cycle. Un objet USER supplémentaire est compté. Aucune croissance continue sur les quatre mesures comparables. Ces résultats portent sur la durée de l’essai.
+
+Pour refaire le test puis régénérer le rapport de la session archivée, utiliser les commandes suivantes.
+
+```powershell
+.\tools\sources.ps1 -App (Resolve-Path .\build\Release-ON\Release\DLSS5IT.exe).Path -Source video -VideoWidth 1280 -Timeout 2200 -Argument '--soak'
+python -B tools/report-soak.py runs/soak-15972-444500015 -o runs/endurance-v1.md
+```
+
+Dossier soak-15972-444500015, journal runs/sources-20261226-143521-910-51392/1-video/ui-test.log. Clip 1280x720, 240 ppp.
+
+4 cycles de 6 étapes dans le même processus, 983 relevés. Durée active de **1802,625 s** sur 1869,016 s écoulées. Deux interruptions suivies d’une reprise, 42,453 s exclues au total, maximum 26797 ms. 81 024 progressions du marqueur.
+
+Entre le premier et le dernier relevé, charge moyenne CPU de 0,34 % et GPU de 47,0 %. CPU du processus pondéré par le temps sur 32 processeurs logiques. GPU global selon la moyenne des relevés NVML. Les données indisponibles sont exclues.
+
+### Arrêts et gels
+
+24 restaurations du rectangle et du panneau, aucune fenêtre de superposition orpheline aux contrôles. Le panneau conserve une fenêtre de rendu masquée. Les délais vont de l’envoi de WM_HOTKEY au premier constat de masquage puis au retour complet, première passe du gel incluse.
+
+| Action | Nombre | Masquage médian (ms) | Max (ms) | Retour médian (ms) | Max (ms) |
+| --- | --- | --- | --- | --- | --- |
+| Arrêt Ctrl+Alt+X | 20 | 16,0 | 31 | 31,0 | 47 |
+| Gel Ctrl+Alt+C | 4 | 7,5 | 15 | 78,0 | 109 |
+
+### Charge par étape
+
+Les quatre répétitions sont réunies. Le débit compte les changements du marqueur vidéo par seconde active. Les pics de mémoire sont exprimés en Mio. A désigne la zone libre, B le suivi et C le plein écran. Les étapes 1 et 4 activent l’historique et le mouvement. La quatrième ajoute la boucle à 50 %.
+
+| Étape | Interne | Actif (s) | Clip/s | Marqueurs invalides | CPU % | GPU % | Pic RAM | Pic privée | Pic VRAM |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 · B ×1 | 1280×720 | 300,439 | 60,0 | 0 | 0,25 | 23,5 | 625,0 | 1015,0 | 589,1 |
+| 2 · B ×3 | 960×540 | 300,438 | 59,9 | 1 | 0,34 | 47,9 | 647,7 | 1065,4 | 540,6 |
+| 3 · C ×5 | 1280×720 | 300,437 | 59,2 | 0 | 0,44 | 85,8 | 640,6 | 1135,3 | 780,2 |
+| 4 · A ×10 | 640×360 | 300,437 | 11,8 | 0 | 0,20 | 32,7 | 631,0 | 1056,5 | 579,8 |
+| 5 · B ×20 | 640×360 | 300,438 | 18,8 | 0 | 0,43 | 85,7 | 490,1 | 835,2 | 488,2 |
+| 6 · A ×1 | 1280×720 | 300,436 | 59,9 | 0 | 0,24 | 25,0 | 631,2 | 1073,5 | 664,0 |
+
+### Ressources et recherche de fuites
+
+RAM résidente, mémoire privée engagée et mémoire vidéo locale DXGI en Mio. Les maxima indépendants couvrent tous les relevés. Les références comparent la fin du direct A ×1 à sa sortie, au même point de chaque cycle.
+
+| Relevé | RAM | Privée | VRAM | Handles | GDI | USER |
+| --- | --- | --- | --- | --- | --- | --- |
+| Maximum | 647,72 | 1135,29 | 780,25 | 1293 | 13 | 33 |
+| Cycle 1 · direct | 486,73 | 921,82 | 663,94 | 1285 | 13 | 29 |
+| Cycle 1 · repos | 486,70 | 921,77 | 645,19 | 1264 | 13 | 27 |
+| Cycle 2 · direct | 481,73 | 915,47 | 663,94 | 1280 | 13 | 30 |
+| Cycle 2 · repos | 481,70 | 915,42 | 645,19 | 1259 | 13 | 28 |
+| Cycle 3 · direct | 484,45 | 918,69 | 663,94 | 1279 | 13 | 30 |
+| Cycle 3 · repos | 484,42 | 918,64 | 645,19 | 1258 | 13 | 28 |
+| Cycle 4 · direct | 488,11 | 920,64 | 663,94 | 1283 | 13 | 30 |
+| Cycle 4 · repos | 488,08 | 920,59 | 645,19 | 1264 | 13 | 28 |
+
+#### Variations entre les cycles 1 et 4
+
+Chaque écart compare le même point de l’étape. La dernière colonne signale les compteurs qui augmentent strictement sur les trois intervalles successifs. Quatre cycles ne suffisent pas à confirmer ou exclure une fuite. Une croissance persistante au repos mérite un suivi.
+
+| Étape et état | RAM | Privée | VRAM | Handles | GDI | USER | Hausse continue |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 · direct | 1,63 | 54,65 | 37,36 | 3 | 0 | 1 | — |
+| 1 · gel | -1,06 | 62,07 | 18,56 | -4 | 0 | 1 | — |
+| 2 · direct | -4,56 | 29,03 | 0,00 | -2 | 0 | 0 | — |
+| 2 · repos | -4,61 | 29,03 | -13,31 | -3 | 0 | 0 | — |
+| 3 · direct | -5,25 | 30,57 | 0,00 | -10 | 0 | 0 | — |
+| 3 · repos | -5,25 | 30,57 | 0,00 | -10 | 0 | 0 | — |
+| 4 · direct | -3,61 | 2,48 | 0,00 | -9 | 0 | 1 | — |
+| 4 · repos | -3,62 | 2,48 | 0,00 | -9 | 0 | 1 | — |
+| 5 · direct | -1,82 | 2,48 | 0,00 | -8 | 0 | 1 | — |
+| 5 · repos | -1,83 | 2,46 | 0,00 | -8 | 0 | 1 | — |
+| 6 · direct | 1,38 | -1,18 | 0,00 | -2 | 0 | 1 | — |
+| 6 · repos | 1,38 | -1,18 | 0,00 | 0 | 0 | 1 | — |
