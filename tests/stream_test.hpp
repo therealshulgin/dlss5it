@@ -7,13 +7,13 @@ struct StreamTest {
         int exact=0, maxError=0, differentFromRaw=0;
     };
     std::future<Comparison> witness;
-    enum Phase { init, click, waitImage, sample, monitorSample, partial, restored, empty, resumed,
+    enum Phase { init, click, waitImage, sample, monitorSample, translated, partial, restored, empty, resumed,
                  french, english, changed, reset, stopped, tracked, full, finished };
     Phase phase=init;
     ULONGLONG since=GetTickCount64();
     int clickFrame=0;
-    bool moved=false;
-    RECT box{}, patch{}, savedVideo{};
+    bool moved=false, covered=false;
+    RECT box{}, patch{}, savedVideo{}, originalPanel{};
     uint64_t previousGeneration=0;
     ImVec2 point{};
 
@@ -114,18 +114,28 @@ struct StreamTest {
         SendMessageW(shell,WM_EXITSIZEMOVE,0,0);
         expect(ok!=FALSE,"Cannot translate floating window");
     }
+    void coverWithPanel(const Panel& p,bool cover) {
+        if (cover) {
+            previousGeneration=p.lens.view().generation;
+            expect(GetWindowRect(p.window,&originalPanel),"Panel position missing");
+        }
+        expect(SetWindowPos(p.window,HWND_TOP,cover ? box.left-32 : originalPanel.left,
+                            originalPanel.top,0,0,SWP_NOSIZE)!=FALSE,"Cannot move panel across the lens");
+        covered=cover;
+    }
     void shiftVideo(const Panel& p,bool restore) {
         const auto client=source.client();
         LONG dx=0;
         if (!restore) {
-            expect(GetWindowRect(source.win,&savedVideo),"Cannot locate test video");
             // Leave just over half the 496 px crop on the video. Its center
             // must still target the verified client, even during the move.
             dx=(box.left+box.right)/2-8-client.left;
             expect(dx>0,"Test video cannot shift right");
         }
         previousGeneration=p.lens.view().generation;
-        expect(SetWindowPos(source.win,nullptr,savedVideo.left+dx,savedVideo.top,0,0,
+        RECT before{};
+        expect(GetWindowRect(source.win,&before),"Cannot locate test video");
+        expect(SetWindowPos(source.win,nullptr,restore ? savedVideo.left : before.left+dx,savedVideo.top,0,0,
                             SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSIZE)!=FALSE,"Cannot shift test video");
         RECT current{};
         const auto shifted=source.client();
@@ -137,8 +147,10 @@ struct StreamTest {
         visible(p.lens.handle());
         const auto view=p.lens.view();
         RECT r{},panel{},overlap{},frame{},expected{},client{};
-        expect(GetWindowRect(p.window,&panel) && !IntersectRect(&overlap,&box,&panel),
-               "Test lens overlaps the controls");
+        expect(GetWindowRect(p.window,&panel),"Panel position missing");
+        const bool intersects=IntersectRect(&overlap,&box,&panel)!=FALSE;
+        expect(covered ? intersects && EqualRect(&overlap,&box) : !intersects,
+               "Unexpected overlap with the controls");
         const auto shell=p.lens.shellHandle();
         expect(GetClientRect(shell,&client),"Cannot inspect floating client");
         MapWindowPoints(shell,nullptr,reinterpret_cast<POINT*>(&client),2);
@@ -175,7 +187,8 @@ struct StreamTest {
 
     // Independent WGC monitor session. A second device on an MTA worker
     // samples the composed desktop, never the application's swap chain.
-    static Comparison compare(std::shared_ptr<const TestProbe> probe,TestSource video,HWND render,HWND shell) {
+    static Comparison compare(std::shared_ptr<const TestProbe> probe,TestSource video,HWND render,HWND shell,
+                              HWND behind) {
         expect(SUCCEEDED(RoInitialize(RO_INIT_MULTITHREADED)),"Cannot initialize monitor witness");
         struct Uninit { ~Uninit() { RoUninitialize(); } } uninit;
         Gpu gpu(false);
@@ -198,7 +211,7 @@ struct StreamTest {
             for (LONG x : {region.left,region.right-1,(region.left+region.right)/2})
                 for (LONG y : {region.top,region.bottom-1,(region.top+region.bottom)/2}) {
                     const HWND top=WindowFromPoint({x,y});
-                    expect(top==render || top==shell || top==video.win,"Test patch occluded");
+                    expect(top==render || top==shell || top==behind,"Test patch occluded");
                 }
             if (!capture.poll(region)) continue;
             auto* texture=capture.texture();
@@ -236,6 +249,12 @@ struct StreamTest {
                    "Unexpected streaming mode");
             visible(p.lens.shellHandle());
         }
+        if (covered) {
+            expect(GetActiveWindow()==p.window && p.lens.current(p.state) &&
+                   p.lens.view().generation==previousGeneration && p.lens.view().target==source.win,
+                   "Moving the panel interrupted the live image or stole focus");
+            visible(p.lens.handle());
+        }
         switch (phase) {
         case init:
             if (elapsed<150 || !p.state.original || p.state.busy) return;
@@ -263,7 +282,8 @@ struct StreamTest {
             if (!probe) return;
             verify(*probe);
             expect(SUCCEEDED(DwmFlush()),"Cannot flush desktop composition");
-            witness=std::async(std::launch::async,compare,probe,source,p.lens.handle(),p.lens.shellHandle());
+            witness=std::async(std::launch::async,compare,probe,source,p.lens.handle(),p.lens.shellHandle(),
+                               covered ? p.window : source.win);
             advance(monitorSample);
             break;
         }
@@ -277,14 +297,35 @@ struct StreamTest {
             if (!moved) {
                 moveAndResize(p.lens.shellHandle());
                 advance(waitImage);
-            } else {
+            } else if (!covered) {
                 checkInput(p);
                 log<<"Title draggable, center click reaches the video\n";
-                shiftVideo(p,false);
-                advance(partial);
+                coverWithPanel(p,true);
+                advance(waitImage);
+            } else {
+                log<<"Live output still visible over the moved, active panel, same video and generation\n";
+                coverWithPanel(p,false);
+                expect(GetWindowRect(source.win,&savedVideo),"Cannot locate test video");
+                expect(SetWindowPos(source.win,HWND_TOPMOST,savedVideo.left+12,savedVideo.top,0,0,
+                                    SWP_NOSIZE|SWP_NOACTIVATE)!=FALSE,"Cannot raise test video");
+                advance(translated);
             }
             break;
         }
+        case translated:
+            visible(p.lens.handle());
+            if (elapsed<250 || p.lens.view().generation==previousGeneration || !p.lens.current(p.state)) return;
+            checkImage(p);
+            checkInput(p);
+            expect(GetActiveWindow()==p.window,"Moving the source changed the active window");
+            expect(SetWindowPos(source.win,HWND_NOTOPMOST,0,0,0,0,
+                                SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE)!=FALSE,"Cannot demote test video");
+            expect(SetWindowPos(source.win,p.window,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE)!=FALSE,
+                   "Cannot put video behind controls");
+            log<<"Moving and raising the video left the title accessible and the renderer visible\n";
+            shiftVideo(p,false);
+            advance(partial);
+            break;
         case partial:
         case restored: {
             if (elapsed<150 || p.lens.view().generation==previousGeneration ||

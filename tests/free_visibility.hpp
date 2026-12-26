@@ -1,9 +1,9 @@
 // Click the actual ImGui button. No system cursor movement or desktop readback.
 struct FreeVisibility {
-    enum Phase { init, click, opened, blended, bypass, opaque, resized, locked, unlocked, full, returned, stopped };
+    enum Phase { init, click, opened, raised, blended, bypass, opaque, resized, locked, unlocked, full, returned, stopped };
     Phase phase=init;
     ULONGLONG since=GetTickCount64();
-    RECT box{}, monitor{};
+    RECT box{}, monitor{}, originalPanel{};
     ImVec2 point{};
     int clickFrame=0;
     std::ofstream log;
@@ -178,6 +178,23 @@ struct FreeVisibility {
             log<<"Repeated click at the original position kept both windows open\n";
             expect(p.opacity==100,"Unexpected initial opacity");
             checkFrame(p,false,false);
+            // Simulate an activated panel raised during a move. Its topmost
+            // state is deliberately stronger than a normal title-bar drag.
+            expect(GetWindowRect(p.window,&originalPanel) &&
+                   SetWindowPos(p.window,HWND_TOPMOST,originalPanel.left+16,originalPanel.top,0,0,SWP_NOSIZE),
+                   "Cannot raise and move test panel");
+            advance(raised);
+            break;
+        case raised:
+            expect(!(GetWindowLongPtrW(p.window,GWL_EXSTYLE)&WS_EX_TOPMOST) &&
+                   (GetWindowLongPtrW(p.lens.handle(),GWL_EXSTYLE)&WS_EX_TOPMOST) &&
+                   (GetWindowLongPtrW(p.lens.shellHandle(),GWL_EXSTYLE)&WS_EX_TOPMOST),
+                   "Floating windows lost topmost order to the panel");
+            expect(GetActiveWindow()==p.window,"Raising the floating windows took focus from controls");
+            checkFrame(p,false,false);
+            expect(SetWindowPos(p.window,nullptr,originalPanel.left,originalPanel.top,0,0,
+                                SWP_NOZORDER|SWP_NOSIZE|SWP_NOACTIVATE)!=FALSE,"Cannot restore panel");
+            log<<"Moved and raised panel remains active below the floating title and result\n";
             p.opacity=50;
             advance(blended);
             break;

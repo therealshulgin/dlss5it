@@ -198,18 +198,38 @@ class Overlay {
     void position(RECT r) {
         SetWindowPos(hwnd,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
     }
-    void orderForEditing() {
+    // The title and the rendered image are two independent, non-activating
+    // windows. An app with its own always-on-top mode can rise above both.
+    // Repair their order only when necessary, without changing input focus.
+    void pinFloating(bool opening=false) {
         constexpr UINT flags=SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE;
+        auto topmost=[](HWND w) { return (GetWindowLongPtrW(w,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0; };
+        if (topmost(panel)) SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,flags);
+        const bool image=IsWindowVisible(hwnd)!=FALSE;
+        if (!image && !editing()) return;
+        const auto front=GetForegroundWindow();
+        bool raise=opening || (image && !topmost(hwnd)) || (editing() && !topmost(shell));
+        if (!raise && ((front && front!=shell && front!=hwnd && topmost(front)) ||
+                       (underneath && topmost(underneath)))) {
+            struct Order { HWND lens, app, source; bool covered=false; };
+            Order order{image ? hwnd : shell,front,underneath};
+            EnumWindows([](HWND w,LPARAM data)->BOOL {
+                auto& z=*reinterpret_cast<Order*>(data);
+                if (w==z.app || w==z.source) z.covered=true;
+                return w!=z.lens && !z.covered;
+            },reinterpret_cast<LPARAM>(&order));
+            raise=order.covered;
+        }
+        if (!raise) return;
+        if (image) SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,flags);
+        if (opening) alignShell();
+        else if (editing()) SetWindowPos(shell,HWND_TOPMOST,0,0,0,0,flags);
+    }
+    void orderForEditing() {
         if (target || full_) {
             // These overlays are click-through and can cover the entire panel.
-            SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,flags);
-        } else {
-            // Keep the floating window visible even when the panel has focus.
-            if (GetWindowLongPtrW(panel,GWL_EXSTYLE)&WS_EX_TOPMOST)
-                SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,flags);
-            SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,flags);
-            alignShell();
-        }
+            SetWindowPos(panel,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+        } else pinFloating(true);
     }
     void fit() {
         RECT r{};
@@ -242,9 +262,10 @@ class Overlay {
     }
     struct Underlay {
         RECT area;
-        HWND controls;
+        HWND controls, current;
         HWND window=nullptr;
         RECT frame{}, crop{};
+        bool behindControls=false;
     };
     static BOOL CALLBACK findUnderlay(HWND win,LPARAM data) {
         auto& hit=*reinterpret_cast<Underlay*>(data);
@@ -252,9 +273,14 @@ class Overlay {
         const POINT center{(hit.area.left+hit.area.right)/2,(hit.area.top+hit.area.bottom)/2};
         if (win==hit.controls && !IsIconic(win) && IsWindowVisible(win)) {
             RECT r{};
-            // Do not display another application's content through our panel.
-            if (GetWindowRect(win,&r) && PtInRect(&r,center)) return FALSE;
+            // Moving the controls under an active lens must not blank its
+            // source. Never discover a new window hidden behind the controls.
+            if (GetWindowRect(win,&r) && PtInRect(&r,center)) {
+                hit.behindControls=true;
+                return hit.current && !hit.window;
+            }
         }
+        if (hit.behindControls && win!=hit.current) return TRUE;
         if (!IsWindowVisible(win) || IsIconic(win) || !GetWindowThreadProcessId(win,&pid) ||
             pid==GetCurrentProcessId() || win==GetShellWindow() ||
             (GetWindowLongPtrW(win,GWL_EXSTYLE)&(WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE)))
@@ -272,8 +298,12 @@ class Overlay {
         // Prefer the top application at the center. A partial overlap with
         // the desktop still works, leaving the rest of the client clear.
         const bool centered=PtInRect(&crop,center)!=FALSE;
-        if (centered || !hit.window) hit={hit.area,hit.controls,win,frame,crop};
-        return centered ? FALSE : TRUE;
+        if (centered || !hit.window) {
+            hit.window=win;
+            hit.frame=frame;
+            hit.crop=crop;
+        }
+        return !centered && !hit.behindControls;
     }
 public:
     static constexpr UINT geometryChanged = WM_APP + 1;
@@ -373,12 +403,23 @@ public:
         }
     }
     void syncUnderlay() {
-        if (!shared || !active_ || target || dragging || GetTickCount64()<nextScan) return;
+        if (!active_ || target || dragging || GetTickCount64()<nextScan) return;
         nextScan=GetTickCount64()+33;
-        Underlay hit{floatingBox,full_ ? nullptr : panel};
+        if (!full_) pinFloating();
+        if (!shared) return;
+        Underlay hit{floatingBox,full_ ? nullptr : panel,paused ? nullptr : underneath};
         EnumWindows(findUnderlay,reinterpret_cast<LPARAM>(&hit));
-        if (underneath==hit.window && EqualRect(&sourceBox,&hit.frame) && EqualRect(&cropBox,&hit.crop))
-            return;
+        if (underneath==hit.window && EqualRect(&cropBox,&hit.crop)) {
+            if (EqualRect(&sourceBox,&hit.frame)) return;
+            // A translation under a fixed crop only changes the texture
+            // offset. Recompute it without hiding either topmost window.
+            if (!paused && !full_ && sourceBox.right-sourceBox.left==hit.frame.right-hit.frame.left &&
+                sourceBox.bottom-sourceBox.top==hit.frame.bottom-hit.frame.top) {
+                sourceBox=hit.frame;
+                ++generation;
+                return;
+            }
+        }
         ShowWindow(hwnd,SW_HIDE);
         ++generation;
         underneath=hit.window;
