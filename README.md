@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.0/DLSS5IT-1.0-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
   <a href="#live">Live</a> ·
   <a href="#build">Build</a> ·
   <a href="#add-your-own-dll">Bring your own DLL</a> ·
@@ -23,7 +24,13 @@ In **Live**, choose **Floating window → Open window**. A second window opens a
 
 On **Windows 11 x64**, DLSS5IT 1.0 should work with **GeForce RTX 40 Series and newer** GPUs. **RTX 30 Series** cards are also likely to work with the same model. So far, we've [verified rendering on an RTX 4090](docs/COMPATIBILITE.md#gpu).
 
-**Bring your own model.** [Check your copy of `nvngx_dlssnr.dll`](#add-your-own-dll) before you build. DLSS5IT uses a specific modified version. The project never bundles or downloads it.
+**Bring your own model.** DLSS5IT uses a specific modified version of `nvngx_dlssnr.dll`. The project never bundles or downloads it.
+
+## Get started on Windows
+
+1. Download **DLSS5IT-1.0-windows-x64.zip** from the [1.0 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0) and extract it to a writable folder. Optical Flow is built in.
+2. [Verify your model](#add-your-own-dll) and place it in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
+3. Open **DLSS5IT.exe** and try the [floating window](#floating-window). If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 ## Live
 
@@ -49,6 +56,8 @@ For the whole desktop on a local monitor, stop capture and turn **Remote desktop
 
 ## Build
 
+Skip this section if you downloaded the Windows app.
+
 Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK. The tested SDK is `10.0.26100.0`.
 
 ```powershell
@@ -72,11 +81,11 @@ The [loader](src/model_file.cpp) accepts a single x64 build of `nvngx_dlssnr.dll
 
 **Use a copy you trust and are authorized to use.** The tested community build is modified. Windows reports an Authenticode `HashMismatch`. A matching SHA-256 identifies the exact file tested here. It cannot establish that the file is safe.
 
-1. From the repository root, create the private model directory.
+1. Open PowerShell in the extracted app folder or the repository root. Create the private model directory if needed.
    ```powershell
    New-Item -ItemType Directory -Force -Path .\local\model | Out-Null
    ```
-2. Copy your own file to **`local\model\nvngx_dlssnr.dll`**. Keep the generated `lens-nvngx.dll` next to the executable. That file is the project's adapter.
+2. Copy your own file to **`local\model\nvngx_dlssnr.dll`**. The project's adapter, `lens-nvngx.dll`, stays next to the executable.
 3. Check the model before launching.
    ```powershell
    Get-FileHash -LiteralPath .\local\model\nvngx_dlssnr.dll -Algorithm SHA256
@@ -90,6 +99,8 @@ Compare the result with this SHA-256 value. Uppercase and lowercase letters are 
 
 If the digest differs, stop here. The loader will reject that file. Keep the model private and out of commits, release archives and issue attachments.
 
+The Windows ZIP puts the app and its adapter at the top level. A source build uses this layout instead.
+
 ```text
 dlss5it/
 ├── local/model/
@@ -101,7 +112,7 @@ dlss5it/
 
 ## First run
 
-Launch from the repository root. Opening the panel does not start desktop capture.
+Open **DLSS5IT.exe** in the extracted folder. Opening the panel does not start desktop capture. For a source build, launch from the repository root with this command.
 
 ```powershell
 .\build\Release-ON\Release\DLSS5IT.exe
@@ -130,7 +141,7 @@ Windowed and borderless apps on a single SDR display are the tested setup. Exclu
 
 To inspect an individual frame, press **Ctrl + Alt + C** while Live is running. **Lab** opens with the original frame. Step through individual passes, drag the comparison divider or export a PNG with its settings.
 
-To compare four ten-pass series on the same scene, run the command below and open `comparaison.html` in the new `runs/lab-*` directory. Generated images, logs and local settings stay outside Git.
+With a source build, you can compare four ten-pass series on the same scene. Run the command below and open `comparaison.html` in the new `runs/lab-*` directory. Generated images, logs and local settings stay outside Git.
 
 ```powershell
 .\tools\lab.ps1 -Scene canal -Passes 10
