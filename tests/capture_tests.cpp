@@ -1,5 +1,6 @@
 // Interactive desktop required. This test never saves frames or sends input.
 #include "capture.hpp"
+#include "clip_counter.hpp"
 #include <dwmapi.h>
 #include <roapi.h>
 
@@ -8,6 +9,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <format>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -35,7 +37,93 @@ int duration(int argc, char** argv) {
         const auto [pos, ec] = std::from_chars(arg.data(), end, n);
         if (pos == end && ec == std::errc{} && n >= 1 && n <= 600) return n;
     }
-    throw std::invalid_argument("Usage: capture-tests [--long | --seconds 1..600 | --lifecycle]");
+    throw std::invalid_argument("Usage: capture-tests [--long | --seconds 1..600 | --lifecycle | --video-latency | --monitor-latency]");
+}
+
+// Run via tools/sources.ps1 with the same instrumented video as the direct
+// benchmark. No presentation window or neural processing in this control.
+void videoLatency(bool monitor) {
+    std::ofstream log("local/ui-test.log");
+    log.exceptions(std::ios::badbit | std::ios::failbit);
+    auto variable=[](const wchar_t* name) {
+        wchar_t value[64]{};
+        const auto n=GetEnvironmentVariableW(name,value,64);
+        require(n>0 && n<64,"Run with tools/sources.ps1 -Source video");
+        return std::wstring(value);
+    };
+    try {
+        const auto target=reinterpret_cast<HWND>(std::stoull(variable(L"DLSS5IT_TEST_HWND")));
+        const DWORD pid=std::stoul(variable(L"DLSS5IT_TEST_PID"));
+        wchar_t cls[64]{};
+        require(variable(L"DLSS5IT_TEST_SOURCE")==L"video" && GetClassNameW(target,cls,64)
+                && std::wstring_view(cls)==L"DLSS5IT.Source","Expected controlled video window");
+        auto client=[&] {
+            DWORD owner=0;
+            RECT area{};
+            require(GetWindowThreadProcessId(target,&owner) && owner==pid && IsWindowVisible(target) &&
+                    !IsIconic(target) && GetClientRect(target,&area),"Controlled video unavailable");
+            MapWindowPoints(target,nullptr,reinterpret_cast<POINT*>(&area),2);
+            return area;
+        };
+        const auto bounds=client();
+        const auto name=std::format(L"Local\\DLSS5ITClip-{}",pid);
+        const auto mapping=OpenFileMappingW(FILE_MAP_READ,FALSE,name.c_str());
+        require(mapping!=nullptr,"Missing video time code table");
+        struct Handle { HANDLE h; ~Handle() { CloseHandle(h); } } close{mapping};
+        const auto view=MapViewOfFile(mapping,FILE_MAP_READ,0,0,65536*sizeof(LONG64));
+        require(view!=nullptr,"Cannot map video time code table");
+        struct View { void* ptr; ~View() { UnmapViewOfFile(ptr); } } unmap{view};
+        const auto* ticks=static_cast<const volatile LONG64*>(view);
+        LARGE_INTEGER frequency{};
+        QueryPerformanceFrequency(&frequency);
+        const auto tick=[] { LARGE_INTEGER n{}; QueryPerformanceCounter(&n); return n.QuadPart; };
+        const double ms=1000./double(frequency.QuadPart);
+        lens::Gpu gpu(false);
+        lens::CaptureContext bridge(gpu);
+        lens::ClipCounter counter;
+        auto capture=monitor ? std::make_unique<lens::Capture>(bridge,MonitorFromWindow(target,MONITOR_DEFAULTTONULL))
+                             : std::make_unique<lens::Capture>(bridge,target);
+        const auto start=Clock::now()+2s, end=start+5s;
+        std::vector<double> acquire, complete, transfer;
+        int previous=-1;
+        unsigned changes=0;
+        while (Clock::now()<end) {
+            capture->waitForFrame(8);
+            const auto rect=client();
+            require(EqualRect(&bounds,&rect),"Video window moved during measurement");
+            if (!capture->poll(rect)) continue;
+            const auto received=tick();
+            counter.record(gpu,gpu.begin(),capture->texture(),0,0);
+            gpu.finish();
+            const auto copied=tick();
+            const int code=counter.read();
+            const auto source=ticks[code];
+            const auto now=Clock::now();
+            if (now<start || now>=end) continue;
+            require(source>0 && received>=source,"Invalid video code or clock");
+            if (code!=previous) ++changes;
+            previous=code;
+            acquire.push_back(double(received-source)*ms);
+            complete.push_back(double(copied-source)*ms);
+            transfer.push_back(double(copied-received)*ms);
+        }
+        require(changes>=15,"Video time codes stalled");
+        log<<"Video control "<<(monitor ? "monitor " : "window ")<<bounds.right-bounds.left<<"x"<<bounds.bottom-bounds.top
+           <<" pid="<<pid<<" warmup=2s sample=5s observations="<<acquire.size()<<" changes="<<changes<<"\n";
+        const auto report=[&](const char* label,std::vector<double>& values) {
+            std::sort(values.begin(),values.end());
+            const auto n=values.size();
+            log<<std::format("{} median={:.3f} ms p95={:.3f} ms\n",label,
+                (values[n/2]+values[(n-1)/2])/2,values[(95*n-1)/100]);
+        };
+        report("Source Present to WGC poll",acquire);
+        report("WGC poll to GPU fence",transfer);
+        report("Source Present to GPU fence",complete);
+        log<<"OK\n";
+    } catch (const std::exception& e) {
+        log<<"FAIL "<<e.what()<<"\n";
+        throw;
+    }
 }
 
 // RGB values are written into a top-down 32-bit DIB in BGRA byte order.
@@ -276,7 +364,9 @@ void test(int seconds,bool lifecycle) {
 int main(int argc, char** argv) {
     try {
         const bool lifecycle=argc==2 && std::string_view(argv[1])=="--lifecycle";
-        const int seconds = lifecycle ? 0 : duration(argc, argv);
+        const bool desktop=argc==2 && std::string_view(argv[1])=="--monitor-latency";
+        const bool video=desktop || (argc==2 && std::string_view(argv[1])=="--video-latency");
+        const int seconds = lifecycle || video ? 0 : duration(argc, argv);
         require(SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
                 || AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),
                                                 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2),
@@ -284,7 +374,8 @@ int main(int argc, char** argv) {
         require(SUCCEEDED(RoInitialize(RO_INIT_MULTITHREADED)), "WinRT MTA initialization failed");
         struct Apartment { ~Apartment() { RoUninitialize(); } } apartment;
         std::cout << std::unitbuf;
-        test(seconds,lifecycle);
+        if (video) videoLatency(desktop);
+        else test(seconds,lifecycle);
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << '\n';

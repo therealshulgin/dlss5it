@@ -89,7 +89,7 @@ struct Status {
     int livePasses = 0; // Completed passes of the last presented frame, 0 for bypass.
     int passesDone = 0, passesTarget = 0; // Progress within a slow frame.
     unsigned width = 0, height = 0;
-    double ms = 0, fps = 0, age = 0;
+    double ms = 0, fps = 0, age = 0, postAcquireMs = 0;
     unsigned vram = 0;
     uint64_t frames = 0;
     uint64_t dropped = 0, distinct = 0, iterations = 0, cuts = 0;

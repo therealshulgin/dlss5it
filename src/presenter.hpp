@@ -6,6 +6,17 @@
 namespace lens {
 class Presenter {
     static constexpr auto rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
+    // More than two buffers can free a writable surface while the desktop
+    // compositor still has a previous frame. Keep the CPU/GPU fence and
+    // wait for a complete copy before Present, regardless of buffer count.
+    static UINT bufferCount() {
+#ifdef LENS_STUDIO_PROBES
+        wchar_t value[2]{};
+        if (GetEnvironmentVariableW(L"DLSS5IT_TEST_DXGI_BUFFERS",value,2)==1 &&
+            value[0]>=L'2' && value[0]<=L'4') return UINT(value[0]-L'0');
+#endif
+        return 4;
+    }
     static void verify(HRESULT hr, const char* text) {
         if (FAILED(hr)) throw std::runtime_error(std::format("{} (0x{:08X})", text, unsigned(hr)));
     }
@@ -22,7 +33,7 @@ public:
         d.Format = rgba;
         d.SampleDesc.Count = 1;
         d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        d.BufferCount = 2;
+        d.BufferCount = bufferCount();
         d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         d.Scaling = DXGI_SCALING_STRETCH;
         Microsoft::WRL::ComPtr<IDXGISwapChain1> chain;
@@ -34,7 +45,7 @@ public:
 
     ID3D12Resource* target(unsigned width, unsigned height) {
         if (w != width || h != height) {
-            verify(swap->ResizeBuffers(2, width, height, rgba, 0), "Taille de la lentille");
+            verify(swap->ResizeBuffers(0, width, height, rgba, 0), "Taille de la lentille");
             surface = gpu.make(width,height,rgba,true);
             w = width;
             h = height;

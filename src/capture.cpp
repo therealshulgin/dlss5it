@@ -9,7 +9,9 @@
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <format>
 #include <stdexcept>
 #include <utility>
@@ -21,7 +23,72 @@ using winrt::Windows::Graphics::SizeInt32;
 namespace wgc = winrt::Windows::Graphics::Capture;
 namespace dx = winrt::Windows::Graphics::DirectX;
 using SurfaceAccess = ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
-constexpr int poolSize = 3;
+// refreshPending may hold one surface across calls while the live loop is
+// paused. Leave at least one other slot for WGC to publish a new image.
+int framePoolSize() {
+#ifdef LENS_STUDIO_PROBES
+    wchar_t value[2]{};
+    if (GetEnvironmentVariableW(L"DLSS5IT_TEST_WGC_BUFFERS",value,2)==1 &&
+        (value[0]==L'2' || value[0]==L'3')) return value[0]-L'0';
+#endif
+    return 2;
+}
+
+bool resyncEnabled() {
+#ifdef LENS_STUDIO_PROBES
+    wchar_t value[2]{};
+    if (GetEnvironmentVariableW(L"DLSS5IT_TEST_RESYNC",value,2)==1 && value[0]==L'0') return false;
+#endif
+    return true;
+}
+
+int64_t steadyUs() {
+    using namespace std::chrono;
+    return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+struct Arrival {
+    winrt::handle event{CreateEventW(nullptr,FALSE,FALSE,nullptr)};
+    std::atomic<int64_t> us{0};
+};
+
+// A back-buffer wait can lock the worker into taking each frame just
+// before its successor arrives. Check the actual callback age, not WGC's
+// predicted presentation time. Work in microseconds except the return value.
+struct Resync {
+    int64_t nextUs=0, lastUs=0;
+    unsigned stale=0;
+    constexpr DWORD waitMs(int64_t now,int64_t period,int64_t delay,bool single) {
+        const auto elapsed=now-lastUs;
+        lastUs=now;
+        // Never delay an already slow consumer or wait after a backlog.
+        if (!single || period<4000 || period>20000 || elapsed>period+period/8 ||
+            delay<period/2 || delay>period+1000 || now<nextUs) {
+            stale=0;
+            return 0;
+        }
+        // Four consecutive late frames, at most one attempt per second.
+        if (++stale<4) return 0;
+        stale=0;
+        nextUs=now+1000000;
+        return DWORD(std::min<int64_t>(8,(period-delay+3999)/1000));
+    }
+};
+
+static_assert([] {
+    Resync r;
+    int64_t t=0;
+    // Slow consumer, slow source, backlogged/paused, on time, then late.
+    for (int i=0;i<10;++i) if (r.waitMs(t+=28000,16667,13000,true)) return false;
+    for (int i=0;i<10;++i) if (r.waitMs(t+=33333,33333,24000,true)) return false;
+    for (int i=0;i<10;++i) if (r.waitMs(t+=16667,16667,13000,false)) return false;
+    for (int i=0;i<10;++i) if (r.waitMs(t+=16667,16667,1000,true)) return false;
+    for (int i=0;i<3;++i) if (r.waitMs(t+=16667,16667,13000,true)) return false;
+    if (r.waitMs(t+=16667,16667,13000,true)!=7) return false;
+    for (int i=0;i<59;++i) if (r.waitMs(t+=16667,16667,13000,true)) return false;
+    return true;
+}());
+
 constexpr auto format = DXGI_FORMAT_B8G8R8A8_UNORM;
 constexpr auto pixelFormat = dx::DirectXPixelFormat::B8G8R8A8UIntNormalized;
 
@@ -180,6 +247,7 @@ struct Capture::Impl {
     const HMONITOR monitor;
     const HWND target;
     const RECT desktop;
+    const int poolSize = framePoolSize();
     SizeInt32 extent{};
     ComPtr<ID3D11Device5>& device=link->device;
     ComPtr<ID3D11DeviceContext4>& context=link->context;
@@ -197,8 +265,9 @@ struct Capture::Impl {
     wgc::GraphicsCaptureSession session{nullptr};
     std::shared_ptr<std::atomic_bool> closed = std::make_shared<std::atomic_bool>(false);
     winrt::event_token closedToken{};
-    std::shared_ptr<winrt::handle> wake = std::make_shared<winrt::handle>(
-        CreateEventW(nullptr,FALSE,FALSE,nullptr));
+    std::shared_ptr<Arrival> wake = std::make_shared<Arrival>();
+    const bool catchUp=resyncEnabled();
+    Resync cadence;
     winrt::event_token readyToken{};
 
     Impl(CaptureContext& owner, HMONITOR screen, HWND window)
@@ -229,8 +298,11 @@ struct Capture::Impl {
             try { border.IsBorderRequired(false); } catch (const winrt::hresult_error&) {}
         }
         closedToken = item.Closed([flag = closed](auto&&, auto&&) { flag->store(true); });
-        if (!*wake) throw std::runtime_error("WGC event allocation failed");
-        readyToken=pool.FrameArrived([event=wake](auto&&,auto&&) { SetEvent(event->get()); });
+        if (!wake->event) throw std::runtime_error("WGC event allocation failed");
+        readyToken=pool.FrameArrived([signal=wake](auto&&,auto&&) {
+            signal->us.store(steadyUs());
+            SetEvent(signal->event.get());
+        });
         session.StartCapture();
     }
 
@@ -297,14 +369,38 @@ struct Capture::Impl {
         timestamp = frame.SystemRelativeTime().count();
     }
 
-    wgc::Direct3D11CaptureFrame nextFrame() {
+    wgc::Direct3D11CaptureFrame nextFrame(bool live=true) {
         // Bound the drain even when the source outruns the consumer.
         auto latest=std::exchange(pending,nullptr);
+        const auto droppedBefore=discarded;
+        const bool held=bool(latest);
         for (int i = 0; i < poolSize; ++i) {
             auto next = pool.TryGetNextFrame();
             if (!next) break;
             if (latest) { latest.Close(); ++discarded; }
             latest = std::move(next);
+        }
+        if (!catchUp || !latest) return latest;
+        const auto now=steadyUs();
+        const auto period=(latest.SystemRelativeTime().count()-timestamp)/10;
+        const bool single=live && !held && timestamp && discarded==droppedBefore;
+        if (const auto ms=cadence.waitMs(now,period,now-wake->us.load(),single)) {
+            // Hold the original until a replacement is actually available.
+            // A pause or a still source must never lose its last update.
+            // A nonblocking poll may have consumed the frame without
+            // consuming its auto-reset signal. Recheck after clearing it
+            // so that a racing arrival cannot be lost.
+            ResetEvent(wake->event.get());
+            auto newer=pool.TryGetNextFrame();
+            if (!newer) {
+                WaitForSingleObject(wake->event.get(),ms);
+                newer=pool.TryGetNextFrame();
+            }
+            if (newer) {
+                latest.Close();
+                ++discarded;
+                latest=std::move(newer);
+            }
         }
         return latest;
     }
@@ -453,7 +549,7 @@ Capture::~Capture() = default;
 
 void Capture::refreshPending() try {
     if (impl_->closed->load()) throw std::runtime_error("Capture target closed");
-    impl_->pending=impl_->nextFrame();
+    impl_->pending=impl_->nextFrame(false);
 } catch (const winrt::hresult_error& e) {
     throw captureError(e);
 }
@@ -467,6 +563,6 @@ bool Capture::poll(RECT screenRect) try {
 ID3D12Resource* Capture::texture() const { return impl_->available ? impl_->crop12.Get() : nullptr; }
 int64_t Capture::time100ns() const { return impl_->available ? impl_->timestamp : 0; }
 uint64_t Capture::dropped() const { return impl_->discarded; }
-void Capture::waitForFrame(DWORD ms) const { WaitForSingleObject(impl_->wake->get(),ms); }
+void Capture::waitForFrame(DWORD ms) const { WaitForSingleObject(impl_->wake->event.get(),ms); }
 
 } // namespace lens

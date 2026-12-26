@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <d3d11.h>
+#include <dxgi1_3.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -75,6 +76,10 @@ class Clip {
     unsigned previous = 0, shown = 0, missed = 0;
     Clock::time_point next = Clock::now();
     bool paused = false;
+    // Independent diagnostic only. The original source presentation
+    // schedule remains the default for all V1 comparisons.
+    bool paced = false;
+    HANDLE canDraw = nullptr;
 
     void shaders() {
         static constexpr char shader[] = R"(
@@ -144,6 +149,8 @@ class Clip {
     }
 
     void draw(HWND win) {
+        if (canDraw && WaitForSingleObject(canDraw,100)==WAIT_FAILED)
+            throw std::runtime_error("Clip wait failed");
         RECT client{};
         GetClientRect(win,&client);
         if (!client.right || !client.bottom) return;
@@ -151,7 +158,8 @@ class Clip {
             context->OMSetRenderTargets(0,nullptr,nullptr);
             target.Reset();
             w=client.right; h=client.bottom;
-            check(swap->ResizeBuffers(0,w,h,DXGI_FORMAT_UNKNOWN,0));
+            check(swap->ResizeBuffers(0,w,h,DXGI_FORMAT_UNKNOWN,
+                  paced ? UINT(DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) : 0u));
             ComPtr<ID3D11Texture2D> back;
             check(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
             check(device->CreateRenderTargetView(back.Get(),nullptr,&target));
@@ -192,15 +200,26 @@ public:
         d.SampleDesc.Count=1;
         d.Windowed=TRUE;
         d.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        wchar_t value[2]{};
+        paced=GetEnvironmentVariableW(L"DLSS5IT_TEST_PACED_SOURCE",value,2)==1 && value[0]==L'1';
+        if (paced) d.Flags=DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         check(D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,
               D3D11_SDK_VERSION,&d,&swap,&device,nullptr,&context));
         shaders();
+        if (paced) {
+            ComPtr<IDXGISwapChain2> chain;
+            check(swap.As(&chain));
+            check(chain->SetMaximumFrameLatency(1));
+            canDraw=chain->GetFrameLatencyWaitableObject();
+            if (!canDraw) throw std::runtime_error("Clip waitable swap chain unavailable");
+        }
         draw(win);
         next=Clock::now()+16666667ns;
     }
     ~Clip() {
+        if (canDraw) CloseHandle(canDraw);
         std::ofstream("video.log") << "present_calls=" << shown << " timer_skips=" << missed
-            << " last_index=" << previous << '\n';
+            << " last_index=" << previous << " paced_source=" << paced << '\n';
     }
     LRESULT command(HWND win,WPARAM code,LPARAM frame) {
         if (code==1) paused=true;

@@ -70,9 +70,9 @@ struct Benchmark {
     std::ostringstream batch,resources;
     unsigned interruptions=0;
     uint64_t retryTime=0;
-    struct Run { int n; bool history=false,motion=false; int height=0; };
+    struct Run { int n; bool history=false,motion=false; int height=0; unsigned features=0; };
     std::vector<Run> runs;
-    bool quick,full;
+    bool quick,full,latency;
     int trial=1;
     size_t index=0;
     uint64_t deadline=0,start=0,lastSystem=0,prevFrame=0,count=0,unique=0;
@@ -81,6 +81,7 @@ struct Benchmark {
     ViewMode mode;
     explicit Benchmark(Panel& p,std::wstring_view arg) :
         log(p.root/"local/ui-test.log"),quick(arg.ends_with(L"-quick")),full(arg.starts_with(L"--benchmark-full")),
+        latency(arg.find(L"-latency")!=arg.npos),
         mode(full ? ViewMode::Monitor : ViewMode::Track) {
         if (source.kind!=L"video") throw std::runtime_error("Benchmark requires test clip");
         const auto folder=p.root/"runs"/std::format("bench-{}-{}",GetCurrentProcessId(),GetTickCount64());
@@ -89,12 +90,18 @@ struct Benchmark {
         system.exceptions(std::ios::failbit|std::ios::badbit);
         frames.open(folder/"frames.csv");
         system.open(folder/"resources.csv");
-        frames<<"config,trial,t_ms,id,stamp100ns,clip,dropped,width,height,passes,nr_ms,motion_ms,gpu_ms,acquire_ms,age_ms,frame_ms,cut,source_ms\n";
+        frames<<"config,trial,t_ms,id,stamp100ns,clip,dropped,width,height,passes,nr_ms,motion_ms,gpu_ms,acquire_ms,age_ms,frame_ms,cut,source_ms"
+              <<(latency ? ",before_copy_ms,flip_ms" : "")<<'\n';
         system<<"config,trial,t_ms,cpu_seconds,all_cores,gpu_pct,ram_mib,vram_mib,source\n";
         const auto r=source.client();
         log<<std::unitbuf<<folder.filename().string()<<" window="<<r.right-r.left<<"x"<<r.bottom-r.top
            <<" monitor="<<full<<" quick="<<quick<<" cores="<<GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)<<'\n';
-        if (full) {
+        if (latency && arg.find(L"-fx")!=arg.npos) {
+            for (unsigned flags : {0u,1u,2u,4u,7u,15u})
+                runs.push_back({1,false,false,1080,flags});
+        } else if (latency) {
+            runs={{1,false,false,1080}};
+        } else if (full) {
             for (int h : {720,1080,1440,GetSystemMetrics(SM_CYSCREEN)})
                 if (h<=GetSystemMetrics(SM_CYSCREEN) && (runs.empty() || runs.back().height!=h))
                     runs.push_back({1,false,false,h});
@@ -121,6 +128,10 @@ struct Benchmark {
         cfg.livePasses=std::max(1,r.n);
         cfg.temporal=r.history;
         cfg.motion=r.motion;
+        cfg.optical=(r.features&1)!=0;
+        cfg.stabilize=(r.features&2)!=0;
+        cfg.protectHud=(r.features&4)!=0;
+        cfg.opticalQuality=(r.features&8)!=0;
         cfg.scale=full ? float(r.height)/GetSystemMetrics(SM_CYSCREEN) : 1.f;
         if (!p.lens.active()) source.launch(p,mode);
         p.studio.update(cfg,p.lens.view());
@@ -131,6 +142,7 @@ struct Benchmark {
         prevClip=-1;
         p.studio.takeMeasurements();
         deadline=GetTickCount64()+35000;
+        if (r.features) log<<"features="<<r.features<<'\n';
         log<<"warm config="<<index<<" trial="<<trial<<" passes="<<r.n<<" temporal="<<r.history
            <<" motion="<<r.motion<<" scale="<<cfg.scale<<'\n';
     }
@@ -199,7 +211,9 @@ struct Benchmark {
             const auto delay=sourceTime ? double(f.presentQpc-int64_t(sourceTime))*1000./double(freq.QuadPart) : -1.;
             batch<<index<<','<<trial<<','<<f.tick-start<<','<<f.frame<<','<<f.stamp<<','<<f.clip<<','<<f.dropped
                   <<','<<f.width<<','<<f.height<<','<<f.passes<<','<<f.ms<<','<<f.motionMs<<','<<f.gpuMs<<','
-                  <<f.acquireMs<<','<<f.age<<','<<f.frameMs<<','<<f.cut<<','<<delay<<'\n';
+                  <<f.acquireMs<<','<<f.age<<','<<f.frameMs<<','<<f.cut<<','<<delay;
+            if (latency) batch<<','<<f.beforeCopyMs<<','<<f.flipMs;
+            batch<<'\n';
         }
         if (now<start+duration) return;
         frames<<batch.view()<<std::flush;

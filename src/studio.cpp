@@ -371,7 +371,7 @@ struct Studio::Worker {
                 s.paused=true;
                 s.firstFrame=false;
                 s.image.reset();
-                s.fps=s.age=s.ms=0;
+                s.fps=s.age=s.ms=s.postAcquireMs=0;
                 s.livePasses=s.passesDone=s.passesTarget=0;
                 s.message="Suivi en pause";
                 log << "window capture paused\n";
@@ -556,6 +556,7 @@ struct Studio::Worker {
         const auto beforeCopy=Clock::now();
         output->copy(batch);
         s.age = ageMs(stamp);
+        s.postAcquireMs=s.age-acquired;
         const auto tick=GetTickCount64();
         LARGE_INTEGER qpc{};
         QueryPerformanceCounter(&qpc);
