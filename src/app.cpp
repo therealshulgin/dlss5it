@@ -5,6 +5,9 @@
 #include "window_source.hpp"
 #ifdef LENS_UI_TEST
 #include "presenter.hpp"
+#include "capture.hpp"
+#include <roapi.h>
+#include <future>
 #include <psapi.h>
 #endif
 #include <d3d11.h>
@@ -174,7 +177,7 @@ struct Panel {
     bool canResume=false, resumeLocked=false;
     bool returnToWindow=false, returnLocked=false;
     bool resizeUi=false;
-    POINT mapGrab{};
+    bool streaming=true;
     std::string lastSaved, preferenceNotice;
     ULONGLONG noticeUntil=0, nextAffinityCheck=0;
     WindowSource selectedWindow;
@@ -192,13 +195,14 @@ struct Panel {
     ImVec2 offset{};
     ImFont *bold = nullptr, *title = nullptr;
     std::string warning;
-    ULONGLONG launched = 0;
+    ULONGLONG launched = 0, actionsAfter = 0;
     explicit Panel(HWND panel, const fs::path& model = {}) : window(panel), root(projectRoot()), renderer(panel),
         lens(panel), studio(root,model.empty() ? root / "local/model/nvngx_dlssnr.dll" : model) {}
 
 #ifdef LENS_UI_TEST
     fs::path testPreferencePath;
     ImVec2 featureToggles[3]{}, editorTop{}, editorBottom{};
+    ImVec2 openPoint{};
 #endif
     fs::path preferencePath() const {
 #ifdef LENS_UI_TEST
@@ -339,9 +343,10 @@ struct Panel {
         try {
             if (mode==ViewMode::Track && !selectedWindow.exists())
                 throw std::runtime_error("Choisir une fenêtre disponible dans Source.");
-            lens.open(mode==ViewMode::Track ? selectedWindow.handle : nullptr,mode==ViewMode::Free);
+            lens.open(mode==ViewMode::Track ? selectedWindow.handle : nullptr,mode==ViewMode::Free,streaming);
             if (lens.following()) follow();
             if (mode==ViewMode::Monitor) lens.fullscreen();
+            lens.syncUnderlay();
             direct=true;
             waiting=true;
             canResume=false;
@@ -431,9 +436,9 @@ struct Panel {
             mode=lens.full() ? ViewMode::Monitor : lens.following() ? ViewMode::Track : ViewMode::Free;
             lens.setOpacity(mode==ViewMode::Free ? (settings.effect ? opacity : 0) : 100);
             if (GetTickCount64()>=nextAffinityCheck) {
-                if (!lens.excluded()) {
+                if (!lens.captureSafe()) {
                     stopLens();
-                    warning="Exclusion de capture perdue. Lentille arrêtée.";
+                    warning="Le mode de capture a changé. Capture arrêtée.";
                     return;
                 }
                 nextAffinityCheck=GetTickCount64()+1000;
@@ -447,15 +452,17 @@ struct Panel {
                     warning="Fenêtre fermée. Suivi arrêté. Choisir une nouvelle source.";
                     return;
                 }
-            }
+            } else lens.syncUnderlay();
             if (state.live) waiting=false;
-            if (state.passesDone || lens.current(state)) launched=GetTickCount64();
+            if (lens.suspended() || state.passesDone || lens.current(state)) launched=GetTickCount64();
             if (lens.current(state) && !IsWindowVisible(lens.handle())) {
                 lens.show();
                 request(Task::Refresh);
             }
-            if ((!state.live && (!waiting || !state.error.empty())) ||
-                  (!lens.suspended() && !lens.current(state) && GetTickCount64() - launched > 20000)) {
+            const bool timeout=!lens.suspended() && !lens.current(state) && GetTickCount64()-launched>20000;
+            if (timeout && state.live && streaming && mode==ViewMode::Free) {
+                lens.pauseCrop();
+            } else if ((!state.live && (!waiting || !state.error.empty())) || timeout) {
                 const auto msg = state.error;
                 stopLens();
                 warning = msg.empty() ? "Aucune image reçue. Vérifier la source et relancer." : msg;
@@ -930,7 +937,7 @@ struct Panel {
             info.cbSize=sizeof(info);
             if (monitor && GetMonitorInfoW(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&info)) r=info.rcMonitor;
             ui::AlignTextToFramePadding();
-            ui::TextColored(muted,"%s    ·    %ld × %ld px",monitor?"Moniteur entier":"Zone du bureau",
+            ui::TextColored(muted,"%s    ·    %ld × %ld px",monitor?"Écran":"Fenêtre transparente",
                             r.right-r.left,r.bottom-r.top);
             if (!monitor) {
                 ui::SameLine(ui::GetWindowWidth()-u(300));
@@ -940,8 +947,8 @@ struct Panel {
         }
     }
 
-    // This illustration is a placement reference, never a desktop snapshot.
-    void placementMap() {
+    // The preview is illustrative. Only the optional HUD editor takes input.
+    void instructions() {
         auto box=lens.manualRect();
         MONITORINFO info{}; info.cbSize=sizeof(info);
         if (!GetMonitorInfoW(MonitorFromRect(&box,MONITOR_DEFAULTTONEAREST),&info)) return;
@@ -963,66 +970,32 @@ struct Panel {
         d->AddRectFilled(origin,{origin.x+room.x,end.y+dy},IM_COL32(7,12,16,255),u(10));
         d->AddImageRounded(planTexture.get(renderer,landscape),start,end,{0,0},{1,1},IM_COL32_WHITE,u(9));
         ui::SetCursorScreenPos(start);
-        ui::BeginDisabled(finishing);
-        ui::InvisibleButton("##placement",size);
-        if (editing) hudEditor(d,start,end);
-        else if (free) {
-            if (ui::IsItemHovered() || ui::IsItemActive()) ui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-            if (ui::IsItemActive() && ui::IsMousePosValid()) {
-                const auto mouse=ui::GetIO().MousePos;
-                POINT at{screen.left+std::lround((mouse.x-start.x)/k),
-                         screen.top+std::lround((mouse.y-start.y)/k)};
-                if (ui::IsItemActivated())
-                    mapGrab=PtInRect(&box,at) ? POINT{at.x-box.left,at.y-box.top} : POINT{w/2,h/2};
-                const auto x=std::clamp(at.x-mapGrab.x,screen.left,screen.right-w);
-                const auto y=std::clamp(at.y-mapGrab.y,screen.top,screen.bottom-h);
-                if (x!=box.left || y!=box.top) {
-                    box={x,y,x+w,y+h};
-                    lens.restoreManual(box);
-                }
-            }
-            const ImVec2 a{start.x+(box.left-screen.left)*k,start.y+(box.top-screen.top)*k};
-            const ImVec2 b{a.x+w*k,a.y+h*k};
-            const auto color=ui::GetColorU32(accent);
-            const auto shade=IM_COL32(4,11,21,80);
-            d->AddRectFilled(start,{a.x,end.y},shade);
-            d->AddRectFilled({b.x,start.y},end,shade);
-            d->AddRectFilled({a.x,start.y},{b.x,a.y},shade);
-            d->AddRectFilled({a.x,b.y},{b.x,end.y},shade);
-            d->AddRect(a,b,color,u(2),0,u(1.6f));
-            for (float x:{a.x,b.x}) for (float y:{a.y,b.y})
-                d->AddRectFilled({x-u(3),y-u(3)},{x+u(3),y+u(3)},color,u(1.3f));
-            const ImVec2 c{(a.x+b.x)*.5f,(a.y+b.y)*.5f};
-            for (int i=0;i<2;++i) for (int j=-1;j<2;++j)
-                d->AddCircleFilled({c.x+u(5*i-2.5f),c.y+u(5.f*j)},u(1.5f),IM_COL32_WHITE,10);
-        } else if (mode==ViewMode::Track) {
+        if (editing) {
+            ui::BeginDisabled(finishing);
+            ui::InvisibleButton("##hud-preview",size);
+            hudEditor(d,start,end);
+            ui::EndDisabled();
+        } else if (free || mode==ViewMode::Track) {
             const ImVec2 a{start.x+size.x*.19f,start.y+size.y*.18f};
             const ImVec2 b{end.x-size.x*.19f,end.y-size.y*.18f};
             d->AddRectFilled(a,{b.x,a.y+u(21)},IM_COL32(13,25,32,220),u(6),ImDrawFlags_RoundCornersTop);
             for (int i=0;i<3;i++) d->AddCircleFilled({a.x+u(12.f+9*i),a.y+u(10)},u(2),ui::GetColorU32(accent));
             d->AddRect(a,b,ui::GetColorU32(accent),u(6),0,u(1.7f));
         }
-        ui::EndDisabled();
         ui::SetCursorScreenPos({origin.x,end.y+dy+u(11)});
         ui::PushFont(bold);
-        ui::TextUnformatted(editing ? "Zones protégées" : free ? "Position de la fenêtre" :
+        ui::TextUnformatted(editing ? "Zones protégées" : free ? "Fenêtre transparente" :
                             mode==ViewMode::Track ? "Suivi de la zone cliente" : "Moniteur entier");
         ui::PopFont();
-        if (free && !editing) {
-            ui::SameLine(0,u(14));
-            ui::TextColored(muted,"X  %ld     Y  %ld",box.left,box.top);
-        }
         ui::PushFont(captionFont);
         ui::PushStyleColor(ImGuiCol_Text,muted);
         ui::TextWrapped("%s",editing ? "Glisser pour tracer une zone. Ajuster sur l’image réelle après ouverture." :
-            free ? "Placer la fenêtre sur le plan, puis la déplacer par sa barre de titre et tirer ses bords." :
+            free ? "Ouvre la fenêtre, déplace-la par sa barre de titre et tire sur ses bords pour la redimensionner." :
             mode==ViewMode::Track ? "Le cadre suit la fenêtre choisie et se met en pause si elle passe au second plan." :
             "Le panneau se réduit à l’ouverture. Ctrl + Alt + L rappelle les réglages.");
         ui::PopStyleColor();
         ui::PopFont();
     }
-
-    void instructions() { placementMap(); }
 
     void statistics() {
         ui::Text("%.1f i/s   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   Après capture %.2f ms",
@@ -1068,7 +1041,10 @@ struct Panel {
         if (ready && state.image) canvas(height);
         else {
             ui::BeginChild("##how",{0,height},ImGuiChildFlags_AlwaysUseWindowPadding);
-            if (active) {
+            if (active && streaming && !tracking && lens.suspended()) {
+                heading(lens.view().target ? "Source sans image" : "En attente d’une fenêtre");
+                ui::TextWrapped("Place la fenêtre transparente sur un jeu, une photo ou une vidéo. Le traitement démarre automatiquement.");
+            } else if (active) {
                 heading(tracking ? "Suivi de fenêtre" : "Capture en cours");
                 ui::TextWrapped("%s",tracking ? followStatus() : state.message.c_str());
             } else instructions();
@@ -1079,11 +1055,20 @@ struct Panel {
         ui::BeginDisabled(finishing);
         if (!active) {
             ui::BeginDisabled(tracking && !selectedWindow.exists());
-            if (button(tracking ? "Suivre la fenêtre" : full ? "Activer le plein écran" : "Ouvrir la fenêtre",-1,1,39))
+            if (button(tracking ? "Suivre la fenêtre" : full ? "Activer le plein écran" : "Ouvrir la fenêtre",-1,1,39)) {
                 startLens();
+                // A second click must not land on Lock or Full screen when
+                // the row of buttons replaces the Open button.
+                actionsAfter=GetTickCount64()+GetDoubleClickTime();
+            }
+#ifdef LENS_UI_TEST
+            const auto corner=ui::GetItemRectMin(),extent=ui::GetItemRectSize();
+            openPoint={corner.x+.15f*extent.x,corner.y+.5f*extent.y};
+#endif
             ui::EndDisabled();
         } else {
             const float size=(avail()-24)/4;
+            ui::BeginDisabled(GetTickCount64()<actionsAfter);
             ui::BeginDisabled(!ready && !tracking);
             if (button(tracking ? "Jouer" : full ? "Masquer" : "Verrouiller",size,1,39)) lens.lock(true);
             ui::SameLine();
@@ -1095,6 +1080,7 @@ struct Panel {
             ui::EndDisabled();
             ui::SameLine();
             if (button("Arrêter",-1,0,39)) stopLens();
+            ui::EndDisabled();
         }
         ui::EndDisabled();
         space(1);
@@ -1167,6 +1153,11 @@ struct Panel {
         };
         space(1);
         if (!modelPage && direct) {
+            ui::BeginDisabled(lens.active() || finishing);
+            toggle("Bureau à distance",streaming,
+                   "Garder DLSS5IT visible dans Moonlight, Parsec et les partages d’écran.\n"
+                   "Une application à la fois. Désactiver pour traiter le bureau complet en local.");
+            ui::EndDisabled();
             toggle("Traitement neuronal",settings.effect,"Désactiver pour afficher la source brute.  Ctrl + Alt + E");
             ui::BeginDisabled(!settings.effect);
             level("Passes",settings.livePasses,1,maxLivePasses,"%d");
@@ -1425,6 +1416,7 @@ HWND createPanel(HINSTANCE instance) {
 #include "peer_smoke.hpp"
 #include "peer_fixture.hpp"
 #include "controlled_source.hpp"
+#include "stream_test.hpp"
 #include "benchmark.hpp"
 #include "features_test.hpp"
 #include "design_test.hpp"
@@ -1458,6 +1450,11 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         if (mode==L"--demo") p.request(Task::Run);
         if (mode==L"--direct") p.direct=true;
 #ifdef LENS_UI_TEST
+        // Existing capture benchmarks explicitly exercise local monitor capture.
+        if (mode.starts_with(L"--") && mode!=L"--direct" && mode!=L"--stream-test" && mode!=L"--design-test")
+            p.streaming=false;
+        std::unique_ptr<StreamTest> streamTest;
+        if (mode==L"--stream-test") streamTest=std::make_unique<StreamTest>(p);
         std::unique_ptr<Smoke> test;
         std::unique_ptr<WindowSmoke> windowTest;
         std::unique_ptr<FreeVisibility> freeVisibility;
@@ -1502,6 +1499,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                     ImGui_ImplWin32_NewFrame();
 #ifdef LENS_UI_TEST
                     if (design) design->input(p);
+                    if (freeVisibility) freeVisibility->input(p);
+                    if (streamTest) streamTest->input(p);
 #endif
                     ui::NewFrame();
                     p.draw();
@@ -1515,6 +1514,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 if (test) test->poll(p);
                 if (windowTest) windowTest->poll(p);
                 if (freeVisibility) freeVisibility->poll(p);
+                if (streamTest) streamTest->poll(p);
                 if (peerTest) peerTest->poll(p);
                 if (bench) bench->poll(p);
                 if (features) features->poll(p);

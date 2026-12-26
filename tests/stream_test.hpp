@@ -1,0 +1,364 @@
+// --stream-test runs against the isolated marked video in tools/sources.ps1.
+// The only pixels sampled are from a verified crop of that fixture, in memory.
+struct StreamTest {
+    TestSource source;
+    std::ofstream log;
+    struct Comparison {
+        int exact=0, maxError=0, differentFromRaw=0;
+    };
+    std::future<Comparison> witness;
+    enum Phase { init, click, waitImage, sample, monitorSample, partial, restored, empty, resumed,
+                 stopped, tracked, full, finished };
+    Phase phase=init;
+    ULONGLONG since=GetTickCount64();
+    int clickFrame=0;
+    bool moved=false;
+    RECT box{}, patch{}, savedVideo{};
+    uint64_t previousGeneration=0;
+    ImVec2 point{};
+
+    explicit StreamTest(Panel& p) : log(p.root/"local/ui-test.log") {
+        expect(source.kind==L"video" && log.is_open() && !p.persistence,"Stream test requires a video fixture");
+        log<<std::unitbuf<<"Stream "<<GetCurrentProcessId()<<" source_pid="<<source.pid
+           <<" dpi="<<GetDpiForWindow(p.window)<<'\n';
+        p.direct=true;
+        p.mode=ViewMode::Free;
+        expect(p.streaming,"Streaming should be enabled by default");
+        p.settings=Settings{};
+    }
+
+    static void expect(bool ok,const char* why) {
+        if (!ok) throw std::runtime_error(why);
+    }
+    void advance(Phase next) {
+        phase=next;
+        since=GetTickCount64();
+    }
+    void input(const Panel&) {
+        auto& io=ui::GetIO();
+        io.ConfigInputTrickleEventQueue=false;
+        io.ClearEventsQueue();
+        if (phase==click) {
+            io.AddMousePosEvent(point.x,point.y);
+            io.AddMouseButtonEvent(0,++clickFrame==2);
+        } else io.AddMousePosEvent(1,1);
+    }
+
+    static void visible(HWND w) {
+        DWORD cloaked=0, affinity=0;
+        expect(IsWindowVisible(w) && !IsIconic(w) &&
+               SUCCEEDED(DwmGetWindowAttribute(w,DWMWA_CLOAKED,&cloaked,sizeof(cloaked))) &&
+               !cloaked,"Streaming window invisible, minimized or cloaked");
+        expect(GetWindowDisplayAffinity(w,&affinity) && affinity==WDA_NONE,
+               "Streaming window excluded from display capture");
+    }
+    void checkCrop() const {
+        const auto client=source.client();
+        expect(box.left>client.left && box.top>client.top &&
+               box.right<client.right && box.bottom<client.bottom,"Crop outside test video");
+    }
+    void place(Panel& p) {
+        // Keep both crops on the exposed left portion of the player.
+        RECT panel{}, outer{};
+        const auto client=source.client();
+        expect(GetWindowRect(p.window,&panel) && GetWindowRect(source.win,&outer),"Cannot locate test windows");
+        const LONG x=panel.left-390, y=(panel.top+panel.bottom)/2;
+        const LONG dx=x-client.left-(client.right-client.left)*5/12;
+        const LONG dy=y-client.top-(client.bottom-client.top)*2/3;
+        SetForegroundWindow(p.window);
+        expect(SetWindowPos(source.win,p.window,outer.left+dx,outer.top+dy,0,0,
+                            SWP_NOACTIVATE|SWP_NOSIZE)!=FALSE,"Cannot position test video behind panel");
+        box={x-225,y-160,x+225,y+160};
+        checkCrop();
+        expect(WindowFromPoint({x,y})==source.win,"Test video occluded");
+        expect(source.video(2)==240,"Test video did not pause at the requested frame");
+        p.lens.restoreManual(box);
+        point=p.openPoint;
+        expect(point.x>0 && point.y>0,"Open button missing");
+        log<<"Video paused at 240 beside panel, opening 450x320 through ImGui\n";
+    }
+    void moveAndResize(HWND shell) {
+        RECT outer{};
+        expect(GetWindowRect(shell,&outer),"Cannot locate title");
+        OffsetRect(&box,31,9);
+        box.right+=46;
+        box.bottom+=32;
+        checkCrop();
+        SendMessageW(shell,WM_ENTERSIZEMOVE,0,0);
+        const auto ok=SetWindowPos(shell,nullptr,outer.left+31,outer.top+9,
+            outer.right-outer.left+46,outer.bottom-outer.top+32,SWP_NOACTIVATE|SWP_NOZORDER);
+        SendMessageW(shell,WM_EXITSIZEMOVE,0,0);
+        expect(ok!=FALSE,"Cannot move and resize title");
+        moved=true;
+    }
+    void checkInput(const Panel& p) const {
+        const auto shell=p.lens.shellHandle();
+        const POINT center{(box.left+box.right)/2,(box.top+box.bottom)/2};
+        const POINT title{center.x,box.top-GetSystemMetricsForDpi(SM_CYCAPTION,GetDpiForWindow(shell))/2};
+        expect(WindowFromPoint(title)==shell &&
+               SendMessageW(shell,WM_NCHITTEST,0,MAKELPARAM(title.x,title.y))==HTCAPTION,
+               "Floating title is not draggable");
+        const auto hit=MAKELPARAM(center.x,center.y);
+        expect(SendMessageW(shell,WM_NCHITTEST,0,hit)==HTTRANSPARENT &&
+               SendMessageW(p.lens.handle(),WM_NCHITTEST,0,hit)==HTTRANSPARENT &&
+               WindowFromPoint(center)==source.win,"Click at lens center does not reach test video");
+    }
+    void moveTo(Panel& p,LONG x,LONG y) const {
+        const auto shell=p.lens.shellHandle();
+        RECT outer{};
+        POINT at{};
+        expect(GetWindowRect(shell,&outer) && ClientToScreen(shell,&at),"Cannot locate floating client");
+        SendMessageW(shell,WM_ENTERSIZEMOVE,0,0);
+        const auto ok=SetWindowPos(shell,nullptr,outer.left+x-at.x,outer.top+y-at.y,0,0,
+                                   SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOSIZE);
+        SendMessageW(shell,WM_EXITSIZEMOVE,0,0);
+        expect(ok!=FALSE,"Cannot translate floating window");
+    }
+    void shiftVideo(const Panel& p,bool restore) {
+        const auto client=source.client();
+        LONG dx=0;
+        if (!restore) {
+            expect(GetWindowRect(source.win,&savedVideo),"Cannot locate test video");
+            // Leave just over half the 496 px crop on the video. Its center
+            // must still target the verified client, even during the move.
+            dx=(box.left+box.right)/2-8-client.left;
+            expect(dx>0,"Test video cannot shift right");
+        }
+        previousGeneration=p.lens.view().generation;
+        expect(SetWindowPos(source.win,nullptr,savedVideo.left+dx,savedVideo.top,0,0,
+                            SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSIZE)!=FALSE,"Cannot shift test video");
+        RECT current{};
+        const auto shifted=source.client();
+        const POINT center{(box.left+box.right)/2,(box.top+box.bottom)/2};
+        expect(PtInRect(&shifted,center) && GetWindowRect(source.win,&current) &&
+               (!restore || EqualRect(&current,&savedVideo)),"Incorrect test video position");
+    }
+    void checkImage(const Panel& p,bool clipped=false) {
+        visible(p.lens.handle());
+        const auto view=p.lens.view();
+        RECT r{},panel{},overlap{},frame{},expected{},client{};
+        expect(GetWindowRect(p.window,&panel) && !IntersectRect(&overlap,&box,&panel),
+               "Test lens overlaps the controls");
+        const auto shell=p.lens.shellHandle();
+        expect(GetClientRect(shell,&client),"Cannot inspect floating client");
+        MapWindowPoints(shell,nullptr,reinterpret_cast<POINT*>(&client),2);
+        expect(EqualRect(&client,&box),"Floating client moved or shrank with the video");
+        expect(SUCCEEDED(DwmGetWindowAttribute(source.win,DWMWA_EXTENDED_FRAME_BOUNDS,&frame,sizeof(frame))) &&
+               IntersectRect(&expected,&frame,&box),"No intersection with test video");
+        if (clipped) {
+            expect(expected.left>box.left && expected.right==box.right && expected.top==box.top &&
+                   expected.bottom==box.bottom,"Video should cover only the right part of the lens");
+        } else {
+            checkCrop();
+            expect(EqualRect(&expected,&box),"Test video does not cover the full lens");
+        }
+        expect(view.target==source.win && EqualRect(&view.rect,&expected) &&
+               GetWindowRect(p.lens.handle(),&r) && EqualRect(&r,&expected),"Wrong video target or physical crop");
+        const auto& s=p.state;
+        expect(s.presentedWidth==unsigned(expected.right-expected.left) &&
+               s.presentedHeight==unsigned(expected.bottom-expected.top)
+               && s.livePasses==1 && s.ms>0,"Incorrect presentation or neural pass");
+    }
+    void verify(const TestProbe& probe) {
+        expect(probe.passes==1 && EqualRect(&probe.screen,&patch) && probe.width==320 && probe.height==192 &&
+               probe.original.size()==320*192*4 && probe.displayed.size()==probe.original.size(),
+               "Unexpected streaming probe");
+        unsigned changed=0, textured=0;
+        for (size_t i=0;i<probe.original.size();i+=4) {
+            if (std::memcmp(&probe.original[i],&probe.displayed[i],3)) ++changed;
+            if (std::memcmp(&probe.original[i],probe.original.data(),3)) ++textured;
+        }
+        log<<"Three windows visible WDA_NONE, video crop "<<box.right-box.left<<"x"<<box.bottom-box.top
+           <<" frame="<<probe.frame<<" textured="<<textured<<" changed="<<changed<<'\n';
+        expect(textured && changed,"Uniform test video or missing processing");
+    }
+
+    // Independent WGC monitor session. A second device on an MTA worker
+    // samples the composed desktop, never the application's swap chain.
+    static Comparison compare(std::shared_ptr<const TestProbe> probe,TestSource video,HWND render,HWND shell) {
+        expect(SUCCEEDED(RoInitialize(RO_INIT_MULTITHREADED)),"Cannot initialize monitor witness");
+        struct Uninit { ~Uninit() { RoUninitialize(); } } uninit;
+        Gpu gpu(false);
+        CaptureContext context(gpu);
+        const RECT region=probe->screen;
+        const auto monitor=MonitorFromRect(&region,MONITOR_DEFAULTTONULL);
+        expect(monitor!=nullptr,"Missing monitor for test patch");
+        Capture capture(context,monitor);
+        const auto start=GetTickCount64();
+        while (GetTickCount64()-start<3000) {
+            capture.waitForFrame(15);
+            const auto client=video.client();
+            RECT area{},clip{};
+            expect(IsWindowVisible(video.win) && !IsIconic(video.win) && video.video(4)==240 &&
+                   region.left>client.left && region.top>client.top &&
+                   region.right<client.right && region.bottom<client.bottom &&
+                   IsWindowVisible(render) && GetWindowRect(render,&area) &&
+                   IntersectRect(&clip,&area,&region) && EqualRect(&clip,&region),
+                   "Monitor probe no longer inside paused video and lens");
+            for (LONG x : {region.left,region.right-1,(region.left+region.right)/2})
+                for (LONG y : {region.top,region.bottom-1,(region.top+region.bottom)/2}) {
+                    const HWND top=WindowFromPoint({x,y});
+                    expect(top==render || top==shell || top==video.win,"Test patch occluded");
+                }
+            if (!capture.poll(region)) continue;
+            auto* texture=capture.texture();
+            const auto desc=texture->GetDesc();
+            expect(desc.Width==320 && desc.Height==192 && desc.Format==DXGI_FORMAT_B8G8R8A8_UNORM,
+                   "Unexpected WGC patch dimensions or format");
+            const auto bgra=gpu.read(texture);
+            expect(bgra.size()==probe->displayed.size(),"Unexpected monitor readback size");
+            Comparison result{};
+            for (size_t i=0;i<bgra.size();i+=4) {
+                int error=0;
+                bool changed=false;
+                for (size_t c=0;c<3;++c) {
+                    const int value=bgra[i+2-c];
+                    error=std::max(error,std::abs(value-probe->displayed[i+c]));
+                    changed|=value!=probe->original[i+c];
+                }
+                result.exact+=error==0;
+                result.maxError=std::max(result.maxError,error);
+                result.differentFromRaw+=changed;
+            }
+            return result;
+        }
+        throw std::runtime_error("No WGC monitor sample");
+    }
+
+    void poll(Panel& p) {
+        const auto elapsed=GetTickCount64()-since;
+        if (!p.warning.empty()) throw std::runtime_error(p.warning);
+        if (!p.state.error.empty()) throw std::runtime_error(p.state.error);
+        if (elapsed>15000) throw std::runtime_error(std::format("Streaming timeout phase {}",int(phase)));
+        if (phase!=tracked && phase!=full) visible(p.window);
+        if (phase>=waitImage && phase<stopped) {
+            expect(p.streaming && p.lens.active() && !p.lens.locked() && p.mode==ViewMode::Free,
+                   "Unexpected streaming mode");
+            visible(p.lens.shellHandle());
+        }
+        switch (phase) {
+        case init:
+            if (elapsed<150 || !p.state.original || p.state.busy) return;
+            place(p);
+            advance(click);
+            break;
+        case click:
+            if (clickFrame<3) return;
+            visible(p.lens.shellHandle());
+            expect(p.lens.active() && !p.lens.locked(),"Click did not open the floating window");
+            advance(waitImage);
+            break;
+        case waitImage: {
+            if (elapsed<300 || !p.lens.current(p.state) || !p.state.livePasses) return;
+            checkImage(p);
+            const LONG x=(box.left+box.right)/2, y=(box.top+box.bottom)/2;
+            patch={x-160,y-96,x+160,y+96};
+            p.studio.probe(patch,true);
+            advance(sample);
+            break;
+        }
+        case sample: {
+            checkImage(p);
+            const auto probe=p.studio.probe();
+            if (!probe) return;
+            verify(*probe);
+            expect(SUCCEEDED(DwmFlush()),"Cannot flush desktop composition");
+            witness=std::async(std::launch::async,compare,probe,source,p.lens.handle(),p.lens.shellHandle());
+            advance(monitorSample);
+            break;
+        }
+        case monitorSample: {
+            checkImage(p);
+            if (witness.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready) return;
+            const auto result=witness.get();
+            log<<"WGC monitor 320x192 exact="<<result.exact<<" max_error="<<result.maxError
+               <<" different_from_raw="<<result.differentFromRaw<<'\n';
+            expect(result.maxError<=1 && result.differentFromRaw,"WGC monitor did not show processed pixels");
+            if (!moved) {
+                moveAndResize(p.lens.shellHandle());
+                advance(waitImage);
+            } else {
+                checkInput(p);
+                log<<"Title draggable, center click reaches the video\n";
+                shiftVideo(p,false);
+                advance(partial);
+            }
+            break;
+        }
+        case partial:
+        case restored: {
+            if (elapsed<150 || p.lens.view().generation==previousGeneration ||
+                !p.lens.current(p.state) || !p.state.livePasses) return;
+            checkImage(p,phase==partial);
+            log<<(phase==partial ? "Partial" : "Restored")<<" video crop "
+               <<p.state.presentedWidth<<"x"<<p.state.presentedHeight<<" inside unchanged 496x352 client\n";
+            if (phase==partial) {
+                shiftVideo(p,true);
+                advance(restored);
+            } else {
+                checkInput(p);
+                RECT controls{};
+                expect(GetWindowRect(p.window,&controls),"Panel position missing");
+                moveTo(p,controls.left+120,controls.top+240);
+                advance(empty);
+            }
+            break;
+        }
+        case empty:
+            if (elapsed<300 || !p.state.paused) return;
+            expect(p.lens.suspended() && !p.lens.view().target && !IsWindowVisible(p.lens.handle()),
+                   "Self-capture or stale output over controls");
+            log<<"No eligible source, transparent window remains open and capture paused\n";
+            moveTo(p,box.left,box.top);
+            advance(resumed);
+            break;
+        case resumed:
+            if (elapsed<300 || !p.lens.current(p.state)) return;
+            checkImage(p);
+            checkInput(p);
+            log<<"Video automatically reacquired\n";
+            SendMessageW(p.lens.shellHandle(),WM_CLOSE,0,0);
+            advance(stopped);
+            break;
+        case stopped: {
+            if (p.state.live || p.finishing || p.lens.active()) return;
+            expect(!IsWindowVisible(p.lens.handle()) && !IsWindowVisible(p.lens.shellHandle()),
+                   "Close left streaming windows visible");
+            log<<"Closed by title, panel stayed visible\n";
+            const auto client=source.client();
+            const LONG x=(GetSystemMetrics(SM_CXSCREEN)-client.right+client.left)/2;
+            const LONG y=(GetSystemMetrics(SM_CYSCREEN)-client.bottom+client.top)/2;
+            expect(SetWindowPos(source.win,HWND_TOP,x,y,0,0,SWP_NOSIZE)!=FALSE,"Cannot center test video");
+            source.launch(p,ViewMode::Track);
+            advance(tracked);
+            break;
+        }
+        case tracked:
+            if (elapsed<250 || !source.ready(p,ViewMode::Track)) return;
+            visible(p.lens.handle());
+            expect(p.state.livePasses==1 && p.lens.view().streaming,"Stream tracking missing");
+            log<<"Tracked video, one neural pass, WDA_NONE\n";
+            p.shortcut(712);
+            advance(full);
+            break;
+        case full: {
+            if (elapsed<250 || !p.lens.current(p.state) || !p.lens.full()) return;
+            visible(p.lens.handle());
+            RECT frame{},actual{};
+            expect(p.lens.view().target==source.win && p.lens.captureSafe() && p.state.livePasses==1 &&
+                   SUCCEEDED(DwmGetWindowAttribute(source.win,DWMWA_EXTENDED_FRAME_BOUNDS,&frame,sizeof(frame))) &&
+                   GetWindowRect(p.lens.handle(),&actual) && EqualRect(&frame,&actual),
+                   "Full display did not isolate the centered test video");
+            log<<"Full display, visible part of video isolated, WDA_NONE\n";
+            p.stopLens();
+            advance(finished);
+            break;
+        }
+        case finished:
+            if (p.state.live || p.finishing || p.lens.active()) return;
+            log<<"OK\n";
+            p.close=true;
+            break;
+        }
+    }
+};

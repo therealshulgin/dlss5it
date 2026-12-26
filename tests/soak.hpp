@@ -214,7 +214,7 @@ struct Soak {
         const auto& r=plan[stage];
         auto frames=p.studio.takeMeasurements();
         if (!p.lens.active()) throw std::runtime_error("Soak stopped while live");
-        if (!p.lens.excluded()) throw std::runtime_error("Soak lost capture exclusion");
+        if (!p.lens.captureSafe()) throw std::runtime_error("Soak lost capture exclusion");
         const bool foreground=GetForegroundWindow()==source.win;
         const bool ready=source.ready(p,r.mode);
         if (!foreground || !ready || (phase==Phase::Live && s.generation!=observedGeneration)) {

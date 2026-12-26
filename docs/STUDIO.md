@@ -6,8 +6,8 @@
 
 Ouvrir `build/V1.1/Release/DLSS5IT.exe` depuis l’Explorateur. Au premier lancement, **Direct** est sélectionné. Les lancements suivants restaurent les derniers réglages sans démarrer la capture. L’option `--direct` force l’onglet Direct et `--demo` calcule dix passes sur Canal dans le labo.
 
-1. Ouvrir une photo bien détaillée. Dans **Direct → Fenêtre flottante**, cliquer sur le plan du moniteur pour placer la fenêtre. Choisir **1×** et une échelle de **100 %**.
-2. Cliquer sur **Ouvrir la fenêtre**. Faire glisser sa barre de titre pour couvrir la moitié de la photo puis choisir **Verrouiller**. La barre disparaît et les clics traversent la fenêtre. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
+1. Ouvrir une photo bien détaillée. Dans **Direct → Fenêtre flottante**, choisir **1×** et une échelle de **100 %**.
+2. Cliquer sur **Ouvrir la fenêtre**. Le panneau reste ouvert. Faire glisser la barre de titre de la nouvelle fenêtre pour couvrir la moitié de la photo. Tirer sur un bord pour ajuster ses dimensions. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
 3. Appuyer sur **Ctrl + Alt + E** pour voir la source, puis une seconde fois pour réactiver l’effet. Essayer ensuite **Ctrl + Alt + Page haut**. La nouvelle valeur s’affiche brièvement après le calcul.
 4. Appuyer sur **Ctrl + Alt + C** pour envoyer l’original au labo et calculer la première passe. Choisir dix passes, puis **Reprendre**. Déplacer le séparateur et utiliser la molette pour examiner les détails. **Retour au direct** redémarre la capture avec un historique propre.
 
@@ -19,17 +19,21 @@ Ouvrir `build/V1.1/Release/DLSS5IT.exe` depuis l’Explorateur. Au premier lance
 
 | Mode dans Direct | Mise en route | Pendant le traitement |
 |---|---|---|
-| **Fenêtre flottante** | Positionner la fenêtre sur le plan puis choisir **Ouvrir la fenêtre**. Glisser la barre de titre et tirer les bords. | **Verrouiller** masque la barre et transmet les clics à l’application sous la fenêtre. Toute autre application visible qui passe dessous devient la source. |
+| **Fenêtre flottante** | Cliquer sur **Ouvrir la fenêtre**. Aucune sélection préalable. | La barre de titre permet de déplacer la fenêtre, les bords permettent de la redimensionner. **Verrouiller** masque la barre et réduit le panneau. |
 | **Fenêtre suivie** | Choisir le jeu par son exécutable et son titre dans **Source**. Sélectionner **Suivre la fenêtre** puis **Jouer**. | La lentille suit la zone cliente en pixels physiques. Elle est traversante dès le départ. Réduire la cible ou passer à une autre application suspend la capture. Revenir au jeu la réactive. |
-| **Plein écran** | Choisir l’échelle de calcul, puis **Activer le plein écran**. Le panneau se réduit. | Le moniteur entier est traité, avec ses fenêtres visibles. **Ctrl + Alt + L** ouvre les réglages au-dessus du rendu. **Masquer** les réduit. **Ctrl + Alt + F** revient à l’affichage précédent. |
+| **Plein écran** | Choisir l’échelle de calcul, puis **Activer le plein écran**. Le panneau se réduit. | Le traitement couvre l’application au centre de l’écran en diffusion, ou le moniteur entier en capture locale. **Ctrl + Alt + L** ouvre les réglages au-dessus du rendu. **Masquer** les réduit. **Ctrl + Alt + F** revient à l’affichage précédent. |
 
-**Transparence de la fenêtre flottante.** Elle s’ouvre au-dessus du panneau, même si leurs positions se superposent. Le curseur **Opacité** se trouve à droite des dimensions. À 100 %, elle affiche les pixels traités de la zone située dessous. À 50 %, Windows les mélange avec le fond. À 0 %, l’intérieur est transparent et la barre reste accessible. Ce réglage revient à 100 % au démarrage. L’aperçu montre le résultat avant ce mélange. Pour suspendre aussi le calcul, utiliser **Ctrl + Alt + E**.
+**Bureau à distance** est activé au lancement dans **Direct → Rendu**. Le panneau, la fenêtre et le résultat restent visibles dans les captures du bureau Windows. En mode flottant, les clics traversent le centre dès l’ouverture. Faire glisser la fenêtre transparente sur le jeu, la photo ou la vidéo. DLSS5IT privilégie l’application sous le centre et traite une seule fenêtre à la fois. La partie qui dépasse reste transparente. La capture par fenêtre peut montrer des parties de l’application recouvertes par une autre fenêtre. Sans source compatible, la barre reste disponible. Le fond d’écran et la barre des tâches ne sont pas traités.
+
+Pour traiter plusieurs applications et le fond du bureau ensemble sur un écran local, arrêter la capture puis désactiver **Bureau à distance**. En capture locale, Windows peut masquer entièrement DLSS5IT dans une retransmission. **Ctrl + Alt + X** arrête la capture et rétablit le panneau.
+
+**Transparence de la fenêtre flottante.** Lors de l’ouverture à distance, la fenêtre se place à côté du panneau si sa position enregistrée le recouvre et si la place suffit. Le curseur **Opacité** se trouve à droite des dimensions. À 100 %, elle affiche les pixels traités de la zone située dessous. À 50 %, Windows les mélange avec le fond. À 0 %, l’intérieur est transparent et la barre reste accessible. Ce réglage revient à 100 % au démarrage. L’aperçu montre le résultat avant ce mélange. Pour suspendre aussi le calcul, utiliser **Ctrl + Alt + E**.
 
 Pendant le déplacement et le redimensionnement, l’image traitée s’efface puis revient à la nouvelle position. La croix de la barre de titre arrête la capture sans fermer le panneau. **Ctrl + Alt + L** déverrouille la fenêtre si la barre a été masquée.
 
 En suivi, rouvrir **Source** pour actualiser la liste. Le survol indique le titre complet et le PID. Le panneau peut rester au premier plan pour régler l’effet. Pendant un changement de taille, la scène originale réapparaît brièvement. Après 100 ms de stabilité, la première nouvelle capture compatible autorise le retour de la lentille. La fermeture de la cible arrête le suivi. Si le jeu recrée sa fenêtre, la sélectionner de nouveau. Pour choisir une nouvelle cible, arrêter la lentille puis rouvrir la liste.
 
-Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. Essayer la fenêtre flottante si la capture directe d’une fenêtre est refusée ou mal cadrée et si son contenu est capturable sur le bureau. Les bordures et titres standard sont retirés en suivi. Les interfaces dessinées à l’intérieur même du jeu ou du navigateur restent dans l’image.
+Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. Sur un écran local, désactiver **Bureau à distance** et essayer la fenêtre flottante si la capture directe d’une fenêtre est refusée ou mal cadrée et si son contenu est capturable sur le bureau. Les bordures et titres standard sont retirés en suivi. Les interfaces dessinées à l’intérieur même du jeu ou du navigateur restent dans l’image.
 
 | Raccourci global pendant la capture | Effet |
 |---|---|
@@ -58,9 +62,9 @@ Dans **Direct → Rendu**, les trois interrupteurs fonctionnent en fenêtre flot
 
 1. Activer **Protection du HUD**. La première zone couvre les 12 % supérieurs de l’image. Sélectionner son numéro et glisser sur l’aperçu pour la remplacer. Les boutons **Haut**, **Bas**, **Gauche** et **Droite** proposent des positions de départ.
 2. Cliquer sur **+** pour ajouter une zone, jusqu’à quatre. Sélectionner un numéro puis **Retirer** pour l’enlever. Pour suspendre toutes les zones, éteindre l’interrupteur.
-3. Choisir **Terminer le tracé**. La fenêtre flottante redevient déplaçable sur le plan. **Modifier les zones** rouvre l’éditeur sans perdre les coordonnées.
+3. Choisir **Terminer le tracé**. **Modifier les zones** rouvre l’éditeur sans perdre les coordonnées.
 
-Avant l’ouverture, le paysage est une illustration. Après l’ouverture, régler les zones sur l’aperçu réel. Les rectangles suivent les proportions de la fenêtre flottante, de la fenêtre suivie ou du moniteur, quelle que soit l’échelle de calcul. Si un jeu déplace ses éléments d’interface, ajuster les rectangles manuellement. Le laboratoire reçoit toujours l’original brut.
+Avant l’ouverture, le paysage est une illustration. Après l’ouverture, régler les zones sur l’aperçu réel. Les rectangles suivent les proportions de la zone traitée, quelle que soit l’échelle de calcul. Si un jeu déplace ses éléments d’interface, ajuster les rectangles manuellement. Le laboratoire reçoit toujours l’original brut.
 
 ## Régler le direct
 

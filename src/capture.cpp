@@ -121,17 +121,23 @@ bool clientRect(HWND target, RECT& rect) {
 // WGC normally excludes the invisible resize margins, but some windows
 // deliver their entire User32 frame. Accept only an exact size match on
 // both axes. Never estimate an inset from the DPI or clip to a monitor.
-bool clientBox(HWND target, SizeInt32 size, RECT client, RECT& box) {
+bool windowBox(HWND target, SizeInt32 size, RECT rect, RECT& box, bool cropFrame) {
     RECT frame{};
-    if (FAILED(DwmGetWindowAttribute(target, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame))) ||
-        !fits(frame, size)) {
+    const bool visibleBounds = SUCCEEDED(DwmGetWindowAttribute(
+        target, DWMWA_EXTENDED_FRAME_BOUNDS, &frame, sizeof(frame)));
+    if (cropFrame) {
+        RECT clipped{};
+        if (!visibleBounds || IsIconic(target) || !IsWindowVisible(target) ||
+            !IntersectRect(&clipped, &rect, &frame) || !EqualRect(&rect, &clipped)) return false;
+    }
+    if (!visibleBounds || !fits(frame, size)) {
         if (!GetWindowRect(target, &frame) || !fits(frame, size)) return false;
     }
     RECT checked{};
-    if (!clientRect(target, checked) || !EqualRect(&client, &checked) ||
-        client.left < frame.left || client.top < frame.top ||
-        client.right > frame.right || client.bottom > frame.bottom) return false;
-    box = client;
+    if (!cropFrame && (!clientRect(target, checked) || !EqualRect(&rect, &checked))) return false;
+    if (rect.left < frame.left || rect.top < frame.top ||
+        rect.right > frame.right || rect.bottom > frame.bottom) return false;
+    box = rect;
     OffsetRect(&box, -frame.left, -frame.top);
     return true;
 }
@@ -246,6 +252,7 @@ struct Capture::Impl {
     Gpu& gpu;
     const HMONITOR monitor;
     const HWND target;
+    const bool cropFrame;
     const RECT desktop;
     const int poolSize = framePoolSize();
     SizeInt32 extent{};
@@ -270,8 +277,8 @@ struct Capture::Impl {
     Resync cadence;
     winrt::event_token readyToken{};
 
-    Impl(CaptureContext& owner, HMONITOR screen, HWND window)
-        : link(owner.acquire()), gpu(link->gpu), monitor(screen), target(window),
+    Impl(CaptureContext& owner, HMONITOR screen, HWND window, bool crop)
+        : link(owner.acquire()), gpu(link->gpu), monitor(screen), target(window), cropFrame(crop),
           desktop(screen ? bounds(screen) : RECT{}) {
         if (!monitor && !IsWindow(target)) throw std::invalid_argument("Invalid capture target");
     }
@@ -352,17 +359,17 @@ struct Capture::Impl {
         D3D11_TEXTURE2D_DESC desc{};
         src->GetDesc(&desc);
         const auto size = frame.ContentSize();
-        if (!fits(desktop, size) || UINT(size.Width) > desc.Width ||
+        if (size.Width != extent.Width || size.Height != extent.Height || UINT(size.Width) > desc.Width ||
             UINT(size.Height) > desc.Height || desc.Format != format)
-            throw std::runtime_error("Capture surface changed, restart the monitor session");
-        // WGC stops delivering frames on an idle desktop. Keep an owned GPU
+            throw std::runtime_error("Capture surface changed, restart the capture session");
+        // WGC stops delivering frames on an idle source. Keep an owned GPU
         // snapshot so moving the lens can still update the crop immediately.
         if (!cached) {
             desc.Width = UINT(size.Width);
             desc.Height = UINT(size.Height);
             desc.Usage = D3D11_USAGE_DEFAULT;
             desc.BindFlags = desc.CPUAccessFlags = desc.MiscFlags = 0;
-            check(device->CreateTexture2D(&desc, nullptr, &cached), "monitor snapshot");
+            check(device->CreateTexture2D(&desc, nullptr, &cached), "capture snapshot");
         }
         const D3D11_BOX valid{0, 0, 0, UINT(size.Width), UINT(size.Height), 1};
         context->CopySubresourceRegion(cached.Get(), 0, 0, 0, 0, src.Get(), 0, &valid);
@@ -421,9 +428,52 @@ struct Capture::Impl {
         available = true;
     }
 
+    bool windowSizeReady(wgc::Direct3D11CaptureFrame& frame) {
+        if (!frame) return true;
+        const auto size = frame.ContentSize();
+        if (size.Width == extent.Width && size.Height == extent.Height) return true;
+        // This surface can still have the old allocation. Discard it,
+        // release all borrowed frames and wait for a complete one.
+        frame.Close();
+        frame = nullptr;
+        cached.Reset();
+        lastBox = {};
+        available = false;
+        if (size.Width > 0 && size.Height > 0) {
+            pool.Recreate(link->captureDevice, pixelFormat, poolSize, size);
+            extent = size;
+        }
+        return false;
+    }
+
+    bool pollFrameCrop(RECT rect) {
+        auto frame = nextFrame();
+        if (!windowSizeReady(frame)) return false;
+        const bool fresh = bool(frame);
+        if (frame) {
+            // Retain the complete HWND even while a move makes the requested
+            // screen rectangle temporarily invalid. WGC can then go idle.
+            cache(frame);
+            frame.Close();
+        }
+        RECT box{};
+        if (!cached || !windowBox(target, extent, rect, box, true)) {
+            available = false;
+            return false;
+        }
+        // Moving the source can change the texture offset without changing
+        // the screen rectangle. Both must match to reuse the published crop.
+        if (!fresh && available && EqualRect(&rect, &last) && EqualRect(&box, &lastBox)) return false;
+        publish(cached.Get(), box);
+        lastBox = box;
+        last = rect;
+        return true;
+    }
+
     bool pollWindow(RECT rect) {
         PhysicalPixels dpi;
         if (!dpi.previous) throw std::runtime_error("Physical capture coordinates unavailable");
+        if (cropFrame) return pollFrameCrop(rect);
         RECT current{};
         const bool visible = clientRect(target, current);
         // Preserve a stationary game's texture across a pure translation,
@@ -439,26 +489,12 @@ struct Capture::Impl {
         if (!frame && available && EqualRect(&last, &rect)) return false;
         available = false;
         if (!frame && IsRectEmpty(&lastBox)) return false;
-        if (frame) {
-            const auto size = frame.ContentSize();
-            if (size.Width != extent.Width || size.Height != extent.Height) {
-                // This surface can still have the old allocation. Discard it,
-                // release all borrowed frames and wait for a complete one.
-                frame.Close();
-                frame = nullptr;
-                lastBox = {};
-                if (size.Width > 0 && size.Height > 0) {
-                    pool.Recreate(link->captureDevice, pixelFormat, poolSize, size);
-                    extent = size;
-                }
-                return false;
-            }
-        }
+        if (!windowSizeReady(frame)) return false;
 
         RECT box{};
         // During a move DWM can still report the old frame origin. A pure
         // translation cannot change the client inset within that frame.
-        if (!clientBox(target, extent, rect, box) ||
+        if (!windowBox(target, extent, rect, box, false) ||
             (!IsRectEmpty(&lastBox) && !EqualRect(&rect, &last) && !EqualRect(&box, &lastBox))) {
             if (frame) frame.Close();
             if (frame && ++mismatches>=6)
@@ -535,12 +571,12 @@ struct Capture::Impl {
     }
 };
 
-Capture::Capture(CaptureContext& gpu, HMONITOR monitor) try : impl_(std::make_unique<Impl>(gpu, monitor, nullptr)) { impl_->start(); }
+Capture::Capture(CaptureContext& gpu, HMONITOR monitor) try : impl_(std::make_unique<Impl>(gpu, monitor, nullptr, false)) { impl_->start(); }
 catch (const winrt::hresult_error& e) {
     throw captureError(e);
 }
 
-Capture::Capture(CaptureContext& gpu, HWND target) try : impl_(std::make_unique<Impl>(gpu, nullptr, target)) { impl_->start(); }
+Capture::Capture(CaptureContext& gpu, HWND target, bool cropFrame) try : impl_(std::make_unique<Impl>(gpu, nullptr, target, cropFrame)) { impl_->start(); }
 catch (const winrt::hresult_error& e) {
     throw captureError(e);
 }

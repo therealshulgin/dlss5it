@@ -10,9 +10,11 @@ Sur ce poste, ouvrir **`build/V1.1/Release/DLSS5IT.exe`** puis **Direct**. Comme
 
 | Pour… | Choisir | Puis… |
 |---|---|---|
-| Déplacer des photos, fenêtres ou vidéos sous une loupe fixe | **Fenêtre flottante** | Cliquer sur **Ouvrir la fenêtre**, la placer par la barre de titre et régler **Opacité**. **Verrouiller** masque la barre et laisse passer les clics. |
+| Déplacer des photos, fenêtres ou vidéos sous une loupe fixe | **Fenêtre flottante** | Cliquer sur **Ouvrir la fenêtre**, la placer par la barre de titre et régler **Opacité**. Les bords permettent de la redimensionner. |
 | Suivre un jeu fenêtré | **Fenêtre suivie** | Choisir le jeu dans **Source**, cliquer sur **Suivre la fenêtre** puis **Jouer** |
-| Traiter tout le moniteur | **Plein écran** | Sur l’écran 4K de test, essayer 33 % pour un calcul 720p. Cliquer sur **Activer le plein écran** |
+| Étendre le traitement à l’écran | **Plein écran** | Sur l’écran 4K de test, essayer 33 % pour un calcul 720p. Cliquer sur **Activer le plein écran** |
+
+**Bureau à distance** est activé par défaut dans **Direct → Rendu**. Le panneau reste ouvert à côté de la fenêtre flottante, qui traite automatiquement une application à la fois. Pour inclure tout le bureau en local, désactiver cette option avant la capture. Windows peut alors masquer DLSS5IT dans une diffusion.
 
 **Ctrl + Alt + X** arrête la capture. **Ctrl + Alt + L** bascule le verrou de la fenêtre flottante ou affiche et masque le panneau dans les deux autres modes. **Ctrl + Alt + F** étend au moniteur et revient au mode précédent. **Ctrl + Alt + E** coupe ou réactive l’effet.
 

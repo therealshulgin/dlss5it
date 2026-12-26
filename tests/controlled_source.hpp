@@ -69,7 +69,7 @@ struct TestSource {
         if (!p.warning.empty()) throw std::runtime_error(p.warning);
         if (!s.error.empty()) throw std::runtime_error(s.error);
         if (!p.lens.current(s) || !IsWindowVisible(p.lens.handle()) || !IsIconic(p.window)
-            || !p.lens.locked() || p.mode!=mode || !p.lens.excluded()) return false;
+            || !p.lens.locked() || p.mode!=mode || !p.lens.captureSafe()) return false;
         RECT lens{};
         GetWindowRect(p.lens.handle(),&lens);
         if (mode==ViewMode::Monitor) {

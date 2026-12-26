@@ -24,11 +24,13 @@ public:
 class Capture {
 public:
     Capture(CaptureContext& context, HMONITOR monitor);
-    Capture(CaptureContext& context, HWND target);
+    Capture(CaptureContext& context, HWND target, bool cropFrame = false);
     ~Capture();
 
     // For a monitor supply a crop inside it. For a window supply its complete
     // client rectangle mapped to the screen, even if partially off-screen.
+    // With cropFrame, supply any non-empty rectangle inside the visible
+    // DWM frame instead. The title bar and visible borders are included.
     // True for a new frame or a valid change of placement. While a resize is
     // pending, poll returns false, texture() is null and time100ns() is zero.
     // Submit reads on gpu.queue() and return the resource to COMMON before

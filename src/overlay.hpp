@@ -18,6 +18,12 @@ class Overlay {
     bool previousLock = false;
     RECT restored{};
     RECT tracked{};
+    // In a screen share, the native window may extend beyond the single
+    // application being captured. Keep its size independent of the renderer.
+    bool shared = false;
+    HWND underneath = nullptr;
+    RECT floatingBox{}, cropBox{}, sourceBox{};
+    ULONGLONG nextScan = 0;
     bool paused = false;
     uint64_t generation = 0;
     ULONGLONG settle = 0;
@@ -48,9 +54,7 @@ class Overlay {
         switch (msg) {
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_CLOSE: PostMessageW(p->panel,WM_HOTKEY,stopKey,0); return 0;
-        case WM_NCLBUTTONDBLCLK:
-            if (w==HTCAPTION) { PostMessageW(p->panel,WM_HOTKEY,lockKey,0); return 0; }
-            break;
+        case WM_NCLBUTTONDBLCLK: if (w==HTCAPTION) return 0; break;
         case WM_NCHITTEST: {
             const auto part=DefWindowProcW(window,msg,w,l);
             return part==HTCLIENT ? HTTRANSPARENT : part;
@@ -99,8 +103,8 @@ class Overlay {
         MapWindowPoints(win,nullptr,reinterpret_cast<POINT*>(&r),2);
         return r;
     }
-    static constexpr DWORD shellStyle=WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME;
-    static constexpr DWORD shellEx=WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW;
+    static constexpr DWORD shellStyle=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME;
+    static constexpr DWORD shellEx=WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_APPWINDOW;
     bool editing() const { return active_ && !target && !full_ && !locked_; }
     void alignShell() {
         if (!editing() || movingShell) return;
@@ -118,6 +122,7 @@ class Overlay {
     void finishMove() {
         dragging=false;
         fit();
+        if (shared) resetCrop();
         // Do not stretch the previous result over the new background.
         ++generation;
         ShowWindow(hwnd,SW_HIDE);
@@ -161,7 +166,7 @@ class Overlay {
             return 0;
         }
         case WM_NCHITTEST: {
-            if (p->locked_ || p->target || p->full_) return HTTRANSPARENT;
+            if (p->locked_ || p->target || p->full_ || p->shared) return HTTRANSPARENT;
             RECT r{};
             GetWindowRect(window,&r);
             const int x = GET_X_LPARAM(l), y = GET_Y_LPARAM(l);
@@ -171,7 +176,7 @@ class Overlay {
             if (right) return top ? HTTOPRIGHT : bot ? HTBOTTOMRIGHT : HTRIGHT;
             return top ? HTTOP : bot ? HTBOTTOM : HTCAPTION;
         }
-        case WM_NCLBUTTONDBLCLK: PostMessageW(p->panel,WM_HOTKEY,lockKey,0); return 0;
+        case WM_NCLBUTTONDBLCLK: return 0;
         }
         return DefWindowProcW(window,msg,w,l);
     }
@@ -202,10 +207,59 @@ class Overlay {
         const auto y = std::clamp(r.top,m.top,m.bottom-h);
         position({x,y,x+w,y+h});
     }
-    static bool exclude(HWND window) {
-        DWORD mode = 0;
-        return SetWindowDisplayAffinity(window,WDA_EXCLUDEFROMCAPTURE)
-            && GetWindowDisplayAffinity(window,&mode) && mode == WDA_EXCLUDEFROMCAPTURE;
+    void resetCrop() {
+        GetWindowRect(hwnd,&floatingBox);
+        underneath=nullptr;
+        cropBox=sourceBox={};
+        paused=true;
+        nextScan=0;
+    }
+    void placeBesidePanel() {
+        RECT r{},controls{},overlap{};
+        if (!GetWindowRect(hwnd,&r) || !GetWindowRect(panel,&controls) ||
+            !IntersectRect(&overlap,&r,&controls)) return;
+        const auto m=monitorRect(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST));
+        const auto gap=MulDiv(16,GetDpiForWindow(hwnd),96);
+        const LONG width=r.right-r.left;
+        if (controls.left-m.left>=width+gap*2) OffsetRect(&r,controls.left-gap-r.right,0);
+        else if (m.right-controls.right>=width+gap*2) OffsetRect(&r,controls.right+gap-r.left,0);
+        else return;
+        position(r);
+    }
+    struct Underlay {
+        RECT area;
+        HWND controls;
+        HWND window=nullptr;
+        RECT frame{}, crop{};
+    };
+    static BOOL CALLBACK findUnderlay(HWND win,LPARAM data) {
+        auto& hit=*reinterpret_cast<Underlay*>(data);
+        DWORD pid=0, cloaked=0;
+        const POINT center{(hit.area.left+hit.area.right)/2,(hit.area.top+hit.area.bottom)/2};
+        if (win==hit.controls && !IsIconic(win) && IsWindowVisible(win)) {
+            RECT r{};
+            // Do not display another application's content through our panel.
+            if (GetWindowRect(win,&r) && PtInRect(&r,center)) return FALSE;
+        }
+        if (!IsWindowVisible(win) || IsIconic(win) || !GetWindowThreadProcessId(win,&pid) ||
+            pid==GetCurrentProcessId() || win==GetShellWindow() ||
+            (GetWindowLongPtrW(win,GWL_EXSTYLE)&(WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE)))
+            return TRUE;
+        RECT frame{},crop{};
+        if (FAILED(DwmGetWindowAttribute(win,DWMWA_EXTENDED_FRAME_BOUNDS,&frame,sizeof(frame))) ||
+            !IntersectRect(&crop,&hit.area,&frame) || crop.right-crop.left<64 || crop.bottom-crop.top<64 ||
+            (SUCCEEDED(DwmGetWindowAttribute(win,DWMWA_CLOAKED,&cloaked,sizeof(cloaked))) && cloaked))
+            return TRUE;
+        wchar_t kind[256]{};
+        if (!GetClassNameW(win,kind,256)) return TRUE;
+        for (auto ignored : {L"DLSS5IT.Studio",L"DLSS5IT.Floating",L"DLSS5IT.Lens",L"Progman",
+                             L"WorkerW",L"Shell_TrayWnd",L"Shell_SecondaryTrayWnd"})
+            if (!wcscmp(kind,ignored)) return TRUE;
+        // Prefer the top application at the center. A partial overlap with
+        // the desktop still works, leaving the rest of the client clear.
+        const bool centered=PtInRect(&crop,center)!=FALSE;
+        if (centered || !hit.window) hit={hit.area,hit.controls,win,frame,crop};
+        return centered ? FALSE : TRUE;
     }
 public:
     static constexpr UINT geometryChanged = WM_APP + 1;
@@ -240,7 +294,9 @@ public:
             throw std::runtime_error("Fenêtre flottante indisponible");
         }
         const BOOL useDark=TRUE;
+        const COLORREF outline=RGB(102,227,201);
         DwmSetWindowAttribute(shell,DWMWA_USE_IMMERSIVE_DARK_MODE,&useDark,sizeof(useDark));
+        DwmSetWindowAttribute(shell,DWMWA_BORDER_COLOR,&outline,sizeof(outline));
         DwmSetWindowAttribute(shell,DWMWA_WINDOW_CORNER_PREFERENCE,&corner,sizeof(corner));
     }
     ~Overlay() { hide(); DestroyWindow(shell); DestroyWindow(hwnd); }
@@ -265,15 +321,17 @@ public:
     }
     bool passKeys() const { return passKeys_; }
     bool effectKey() const { return effectKey_; }
-    bool excluded() const {
+    bool captureSafe() const {
         for (auto win : {panel,hwnd,shell}) {
             DWORD affinity=0;
-            if (!GetWindowDisplayAffinity(win,&affinity) || affinity!=WDA_EXCLUDEFROMCAPTURE) return false;
+            if (!GetWindowDisplayAffinity(win,&affinity) ||
+                affinity!=DWORD(shared ? WDA_NONE : WDA_EXCLUDEFROMCAPTURE)) return false;
         }
         return true;
     }
     RECT manualRect() const {
         if (target || full_) return restored;
+        if (shared) return floatingBox;
         RECT r{};
         GetWindowRect(hwnd,&r);
         return r;
@@ -291,8 +349,37 @@ public:
         if (target) { tracked={}; paused=true; }
         else {
             if (full_) position(monitorRect(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST)));
-            else fit();
+            else {
+                if (shared) position(floatingBox);
+                fit();
+            }
+            if (shared) resetCrop();
+            alignShell();
         }
+    }
+    void syncUnderlay() {
+        if (!shared || !active_ || target || dragging || GetTickCount64()<nextScan) return;
+        nextScan=GetTickCount64()+33;
+        Underlay hit{floatingBox,full_ ? nullptr : panel};
+        EnumWindows(findUnderlay,reinterpret_cast<LPARAM>(&hit));
+        if (underneath==hit.window && EqualRect(&sourceBox,&hit.frame) && EqualRect(&cropBox,&hit.crop))
+            return;
+        ShowWindow(hwnd,SW_HIDE);
+        ++generation;
+        underneath=hit.window;
+        sourceBox=hit.frame;
+        cropBox=hit.crop;
+        paused=!underneath;
+        if (!paused) position(cropBox);
+        alignShell();
+    }
+    // Keep the caption usable if the application underneath cannot deliver
+    // frames. A different window or a placement change will retry capture.
+    void pauseCrop() {
+        paused=true;
+        ++generation;
+        ShowWindow(hwnd,SW_HIDE);
+        alignShell();
     }
     bool following() const { return target != nullptr; }
     bool suspended() const { return paused; }
@@ -301,7 +388,7 @@ public:
     }
     HWND handle() const { return hwnd; }
 
-    void open(HWND follow,bool floating) {
+    void open(HWND follow,bool floating,bool forStream) {
         if (active_) return;
         const UINT mods = MOD_CONTROL|MOD_ALT|MOD_NOREPEAT;
         auto reserve = [&](int id, UINT code, const char* name) {
@@ -319,14 +406,22 @@ public:
                  && RegisterHotKey(panel,fewerKey,mods,VK_NEXT);
         if (!passKeys_) UnregisterHotKey(panel,moreKey);
         effectKey_ = RegisterHotKey(panel,toggleKey,mods,'E')!=FALSE;
-        if (!exclude(panel) || !exclude(hwnd) || !exclude(shell)) {
+        shared=forStream;
+        for (auto win : {panel,hwnd,shell})
+            SetWindowDisplayAffinity(win,shared ? WDA_NONE : WDA_EXCLUDEFROMCAPTURE);
+        if (!captureSafe()) {
             hide();
-            throw std::runtime_error("Windows n’a pas confirmé l’exclusion de capture.");
+            throw std::runtime_error("Windows n’a pas confirmé le mode de capture.");
         }
         active_ = true;
         ++generation;
         if (!follow) {
             fit();
+            if (shared) {
+                if (floating) placeBesidePanel();
+                resetCrop();
+                SetWindowLongPtrW(hwnd,GWL_EXSTYLE,GetWindowLongPtrW(hwnd,GWL_EXSTYLE)|WS_EX_TRANSPARENT);
+            }
             // A visible, draggable title immediately acknowledges the click
             // even while the first neural frame is still being computed.
             if (floating) alignShell();
@@ -374,7 +469,7 @@ public:
     }
     void show() {
         if (!active_ || paused || IsWindowVisible(hwnd)) return;
-        if (!excluded()) {
+        if (!captureSafe()) {
             PostMessageW(panel,WM_HOTKEY,stopKey,0);
             return;
         }
@@ -385,6 +480,9 @@ public:
         ShowWindow(shell,SW_HIDE);
         ShowWindow(hwnd,SW_HIDE);
         if (full_ || target) position(restored);
+        else if (active_ && shared) position(floatingBox);
+        shared=false;
+        underneath=nullptr;
         target=nullptr;
         previousTarget=nullptr;
         previousLock=false;
@@ -395,7 +493,7 @@ public:
         SetLayeredWindowAttributes(hwnd,0,255,LWA_ALPHA);
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,GetWindowLongPtrW(hwnd,GWL_EXSTYLE) & ~WS_EX_TRANSPARENT);
         SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
-        SetWindowDisplayAffinity(panel,WDA_NONE);
+        for (auto win : {panel,hwnd,shell}) SetWindowDisplayAffinity(win,WDA_NONE);
         for (int id = stopKey; id <= toggleKey; ++id) UnregisterHotKey(panel,id);
         passKeys_ = effectKey_ = false;
     }
@@ -403,7 +501,7 @@ public:
         if (!active_ || dragging) return;
         if (enabled || target || full_) ShowWindow(shell,SW_HIDE);
         LONG_PTR flags = GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
-        flags = enabled || target || full_ ? flags|WS_EX_TRANSPARENT : flags & ~WS_EX_TRANSPARENT;
+        flags = enabled || target || full_ || shared ? flags|WS_EX_TRANSPARENT : flags & ~WS_EX_TRANSPARENT;
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,flags);
         SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED);
         locked_ = enabled;
@@ -435,23 +533,26 @@ public:
             } else {
                 position(restored);
                 fit();
+                if (shared) resetCrop();
             }
             lock(previousLock);
             return;
         }
         previousTarget=target;
         previousLock=locked_;
-        if (!target) GetWindowRect(hwnd,&restored);
+        if (!target) restored=manualRect();
         target=nullptr;
         paused=false;
         position(monitorRect(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST)));
         full_ = true;
+        if (shared) resetCrop();
         lock(true);
     }
     Viewport view() const {
         if (!active_) return {};
-        if (target) return {hwnd,nullptr,tracked,false,!locked_,target,generation,paused};
+        if (target) return {hwnd,nullptr,tracked,false,!locked_,target,generation,paused,false,shared};
         auto screen = MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
+        if (shared) return {hwnd,screen,cropBox,dragging,!locked_,underneath,generation,paused,full_,true};
         const auto rect=clientOnScreen(hwnd);
         return {hwnd,screen,rect,dragging,!locked_,nullptr,generation,false,full_};
     }

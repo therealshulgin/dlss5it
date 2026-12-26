@@ -343,7 +343,13 @@ struct Studio::Worker {
     }
 
     bool recover(const std::exception& e) {
-        if (FAILED(gpu.device()->GetDeviceRemovedReason()) || ++failures>3) return false;
+        if (FAILED(gpu.device()->GetDeviceRemovedReason())) return false;
+        if (++failures>3) {
+            if (!port.streaming || !port.display || port.full) return false;
+            // In floating mode the UI pauses this crop after the startup
+            // timeout, while keeping the independent native window open.
+            failures=4;
+        }
         log << "capture retry " << failures << " " << e.what() << '\n';
         grab.reset();
         bridge.reset();
@@ -373,21 +379,33 @@ struct Studio::Worker {
                 s.image.reset();
                 s.fps=s.age=s.ms=s.postAcquireMs=0;
                 s.livePasses=s.passesDone=s.passesTarget=0;
-                s.message="Suivi en pause";
+                s.message=port.streaming && port.display ? "En attente d’une fenêtre" : "Suivi en pause";
                 log << "window capture paused\n";
                 publish();
             }
             return;
         }
+        // A shared overlay is visible to screen recorders. Never capture the
+        // monitor (or ourselves) on this path, even during a source change.
+        if (port.streaming) {
+            DWORD pid=0;
+            if (!port.target || !GetWindowThreadProcessId(port.target,&pid) || pid==GetCurrentProcessId())
+                return;
+        }
         if ((!port.target && !port.display) || Clock::now()<retryAfter) return;
         if (!grab || display != port.display || targetWindow != port.target || generation != port.generation) {
-            grab.reset();
-            try {
-                if (port.target) grab = std::make_unique<Capture>(bridge,port.target);
-                else grab = std::make_unique<Capture>(bridge,port.display);
-            } catch (const std::exception& e) {
-                if (!recover(e)) throw;
-                return;
+            const bool cropWindow=port.streaming && port.display;
+            // A new crop on the same window can reuse its last GPU frame,
+            // even if the application has stopped repainting (e.g. a photo).
+            if (!cropWindow || !grab || display!=port.display || targetWindow!=port.target) {
+                grab.reset();
+                try {
+                    if (port.target) grab = std::make_unique<Capture>(bridge,port.target,cropWindow);
+                    else grab = std::make_unique<Capture>(bridge,port.display);
+                } catch (const std::exception& e) {
+                    if (!recover(e)) throw;
+                    return;
+                }
             }
             display = port.display;
             targetWindow = port.target;
@@ -398,7 +416,7 @@ struct Studio::Worker {
             s.fps = 0;
             stats = Clock::now();
             sampled = 0;
-            discarded = 0;
+            discarded = grab->dropped();
             last = {};
             previewPending=false;
             resetLive = true;
@@ -427,14 +445,19 @@ struct Studio::Worker {
         bool fresh=false;
         {
             DWORD affinity=0;
-            if (!GetWindowDisplayAffinity(port.window,&affinity) || affinity!=WDA_EXCLUDEFROMCAPTURE)
-                throw std::runtime_error("Exclusion de la lentille perdue. Capture arrêtée.");
+            if (!GetWindowDisplayAffinity(port.window,&affinity) ||
+                affinity!=DWORD(port.streaming ? WDA_NONE : WDA_EXCLUDEFROMCAPTURE))
+                throw std::runtime_error("Le mode de capture a changé. Capture arrêtée.");
             try {
 #ifdef LENS_STUDIO_PROBES
                 if (host.interrupt_.exchange(false)) throw std::runtime_error("Simulated WGC interruption");
 #endif
-                if (pollNow) fresh = grab->poll(box);
-                else grab->refreshPending();
+                if (pollNow) {
+                    fresh = grab->poll(box);
+                    // A gesture can end on exactly the previous crop. An
+                    // idle photo viewer need not submit a replacement frame.
+                    if (!lastTime && port.streaming && port.display && grab->texture()) fresh=true;
+                } else grab->refreshPending();
             }
             catch (const std::exception& e) {
                 if (!recover(e)) throw;

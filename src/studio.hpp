@@ -57,6 +57,7 @@ struct Viewport {
     uint64_t generation = 0;
     bool paused = false;
     bool full = false;
+    bool streaming = false;
 };
 struct FrameSample {
     uint64_t frame, dropped, tick;

@@ -12,6 +12,26 @@ Les raccourcis sont réservés auprès de Windows. Le banc les actionne via les 
 
 Pour amorcer la matrice, le [lanceur](SOURCES.md) a effectué un clic Windows au centre de la première mire, avant le test de la lentille. Le journal `runs/sources-20261226-143346-140-29076/1-chart/pointer.log` confirme les deux événements. Les contrôles traversants sont restés synthétiques.
 
+## Fenêtre transparente et diffusion du bureau
+
+Le [test de diffusion](../tests/stream_test.hpp) ouvre la fenêtre avec le bouton ImGui devant un lecteur vidéo indépendant en pause sur l’image 240. Une seconde session Windows Graphics Capture lit sur le moniteur une zone de 320 × 192 px située dans la vidéo. Elle compare ses pixels à ceux du rendu envoyé à l’écran. Aucun pixel du bureau n’est enregistré sur disque.
+
+| Vérification | Résultat sur RTX 4090, à 250 % |
+|---|---|
+| Ouverture et déplacement | Panneau visible, titre accessible et clics transmis au lecteur. Les trois fenêtres ont l’attribut `WDA_NONE`. |
+| Fenêtre de 450 × 320 puis de 496 × 352 px | 61 440 pixels sur 61 440 identiques au rendu à chaque lecture. Écart maximal RGB nul. Les 61 440 diffèrent de la vidéo brute. |
+| Déplacement de la vidéo | Sortie de 259 × 352 puis 496 × 352 px dans un client transparent de taille constante. |
+| Survol du panneau et retour sur la vidéo | Suspension sans fermeture, reprise automatique, puis fermeture par la croix sans réduction du panneau. |
+| Suivi et plein écran | Une passe avec la vidéo comme source isolée, résultat visible en capture. |
+
+Journal local `runs/sources-20261226-203551-770-3588/1-video/ui-test.log`. Cet essai vérifie le bureau composé par Windows. Il ne mesure ni l’encodage réseau ni l’affichage du client Moonlight ou Parsec. Le [test local](../tests/free_visibility.hpp) vérifie séparément le clic répété, les opacités, les bords, le verrouillage et le retour du plein écran.
+
+Pour reproduire le test de diffusion avec la compilation de test et la vidéo locale, exécuter dans PowerShell
+
+```powershell
+.\tools\sources.ps1 -App (Resolve-Path .\build\Quality\Release\DLSS5IT.exe).Path -Source video -VideoWidth 1280 -Timeout 130 -Argument '--stream-test'
+```
+
 <a id="version11"></a>
 
 ## V1.1 · Options du direct et interface

@@ -1,9 +1,11 @@
-// Win32 geometry and hit tests only. No desktop readback or input injection.
+// Click the actual ImGui button. No system cursor movement or desktop readback.
 struct FreeVisibility {
-    enum Phase { init, opened, blended, bypass, opaque, resized, locked, unlocked, full, returned, stopped };
+    enum Phase { init, click, opened, blended, bypass, opaque, resized, locked, unlocked, full, returned, stopped };
     Phase phase=init;
     ULONGLONG since=GetTickCount64();
     RECT box{}, monitor{};
+    ImVec2 point{};
+    int clickFrame=0;
     std::ofstream log;
 
     explicit FreeVisibility(Panel& p) : log(p.root/"local/ui-test.log") {
@@ -20,6 +22,38 @@ struct FreeVisibility {
     void advance(Phase next) {
         phase=next;
         since=GetTickCount64();
+    }
+    void input(const Panel&) {
+        auto& io=ui::GetIO();
+        io.ConfigInputTrickleEventQueue=false;
+        io.ClearEventsQueue();
+        if (phase!=click && phase!=opened) {
+            io.AddMousePosEvent(1,1);
+            return;
+        }
+        // The layout changes on the first release. Keep the pointer at
+        // the original position, even if a different control is now there.
+        io.AddMousePosEvent(point.x,point.y);
+        if (phase==click) {
+            ++clickFrame; // Hover, press, release on separate UI frames.
+            io.AddMouseButtonEvent(0,clickFrame==2);
+        } else if (clickFrame==3 && GetTickCount64()-since>=180) {
+            ++clickFrame;
+            io.AddMouseButtonEvent(0,true);
+        } else if (clickFrame==4) {
+            ++clickFrame;
+            io.AddMouseButtonEvent(0,false);
+        }
+    }
+
+    void checkOpening(const Panel& p) {
+        DWORD cloaked=0;
+        expect(IsWindowVisible(p.window) && !IsIconic(p.window) &&
+               SUCCEEDED(DwmGetWindowAttribute(p.window,DWMWA_CLOAKED,&cloaked,sizeof(cloaked))) &&
+               !cloaked,"Open click minimized or hid the panel");
+        expect(p.lens.active() && !p.lens.locked() && !p.lens.full() && !p.lens.following(),
+               "Open click invoked another action");
+        expect(IsWindowVisible(p.lens.shellHandle()),"Title missing during startup");
     }
     void checkShell(HWND shell,const RECT& r) {
         DWORD cloaked=0, affinity=0, flags=0;
@@ -108,10 +142,14 @@ struct FreeVisibility {
         if (!p.warning.empty()) throw std::runtime_error(p.warning);
         if (!p.state.error.empty()) throw std::runtime_error(p.state.error);
         if (elapsed>10000) throw std::runtime_error(std::format("Free lens timeout in phase {}",int(phase)));
-        if (phase!=init && phase!=stopped && (elapsed<300 || !p.lens.current(p.state))) return;
+        if (phase==opened) {
+            checkOpening(p);
+            if (clickFrame<5) return;
+        }
+        if (phase!=init && phase!=click && phase!=stopped && (elapsed<300 || !p.lens.current(p.state))) return;
         switch (phase) {
         case init: {
-            if (!p.state.original || p.state.busy) return;
+            if (!p.state.original || p.state.busy || elapsed<150) return;
             RECT panel{};
             MONITORINFO info{sizeof(MONITORINFO)};
             expect(GetWindowRect(p.window,&panel) &&
@@ -124,13 +162,20 @@ struct FreeVisibility {
                    IntersectRect(&overlap,&box,&monitor) && EqualRect(&overlap,&box),
                    "Need 640x640 inside panel and monitor");
             p.lens.restoreManual(box);
-            log<<"Opening 640x640 entirely inside panel bounds\n";
-            p.startLens();
-            expect(IsWindowVisible(p.lens.shellHandle()),"Title missing during startup");
-            advance(opened);
+            point=p.openPoint;
+            expect(point.x>0 && point.y>0,"Open button position unavailable");
+            log<<"Opening 640x640 entirely inside panel bounds using ImGui at "<<point.x<<','<<point.y<<'\n';
+            advance(click);
             break;
         }
+        case click:
+            if (clickFrame<3) return;
+            checkOpening(p);
+            log<<"First click opened the floating window with panel visible\n";
+            advance(opened);
+            break;
         case opened:
+            log<<"Repeated click at the original position kept both windows open\n";
             expect(p.opacity==100,"Unexpected initial opacity");
             checkFrame(p,false,false);
             p.opacity=50;
