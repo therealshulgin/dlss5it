@@ -1,0 +1,256 @@
+// Interactive desktop required. This test never saves frames or sends input.
+#include "capture.hpp"
+#include <dwmapi.h>
+#include <roapi.h>
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cstdlib>
+#include <format>
+#include <iostream>
+#include <stdexcept>
+#include <string_view>
+#include <vector>
+
+namespace {
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+constexpr int width = 240, height = 160;
+constexpr RECT marker{96, 64, 144, 96};
+constexpr int stripX = 56, stripY = 44, stripWidth = 128;
+constexpr wchar_t windowClass[] = L"DLSS5IT.CaptureTest";
+
+void require(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+
+int duration(int argc, char** argv) {
+    if (argc == 1) return 2;
+    if (argc == 2 && std::string_view(argv[1]) == "--long") return 60;
+    if (argc == 3 && std::string_view(argv[1]) == "--seconds") {
+        std::string_view arg(argv[2]);
+        int n = 0;
+        const auto end = arg.data() + arg.size();
+        const auto [pos, ec] = std::from_chars(arg.data(), end, n);
+        if (pos == end && ec == std::errc{} && n >= 1 && n <= 600) return n;
+    }
+    throw std::invalid_argument("Usage: capture-tests [--long | --seconds 1..600]");
+}
+
+// RGB values are written into a top-down 32-bit DIB in BGRA byte order.
+// The two grids use different periods, making a one-pixel error detectable.
+uint32_t pattern(int x, int y) {
+    return 0xff000000u | ((x / 9 % 2 ? 110u : 37u) << 16)
+         | ((y / 7 % 2 ? 146u : 74u) << 8) | (x / 32 % 2 ? 153u : 112u);
+}
+
+uint32_t witness(int x, int y) {
+    return (x / 8 + y / 8) % 2 ? 0xffed238cu : 0xffffaa52u;
+}
+
+struct TestWindow {
+    HWND hwnd = nullptr;
+    BITMAPINFO dib{};
+    std::vector<uint32_t> pixels;
+
+    static LRESULT CALLBACK proc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
+        if (msg == WM_NCCREATE) {
+            const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lp);
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(create->lpCreateParams));
+        }
+        if (msg == WM_PAINT) {
+            auto* self = reinterpret_cast<TestWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+            PAINTSTRUCT ps{};
+            const auto dc = BeginPaint(window, &ps);
+            const auto w = self->dib.bmiHeader.biWidth, h = -self->dib.bmiHeader.biHeight;
+            SetDIBitsToDevice(dc, 0, 0, w, h, 0, 0, 0, h, self->pixels.data(), &self->dib, DIB_RGB_COLORS);
+            EndPaint(window, &ps);
+            return 0;
+        }
+        return DefWindowProcW(window, msg, wp, lp);
+    }
+
+    TestWindow(int x, int y, bool overlay) {
+        const int w = overlay ? marker.right - marker.left : width;
+        const int h = overlay ? marker.bottom - marker.top : height;
+        dib.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB};
+        pixels.resize(size_t(w) * h);
+        for (int j = 0; j < h; ++j)
+            for (int i = 0; i < w; ++i)
+                pixels[size_t(j) * w + i] = overlay ? witness(i, j) : pattern(i, j);
+        const DWORD extra = overlay ? WS_EX_LAYERED | WS_EX_TRANSPARENT : 0;
+        hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | extra,
+            windowClass, overlay ? L"DLSS5IT witness" : L"DLSS5IT WGC test",
+            WS_POPUP | WS_DISABLED, x, y, w, h, nullptr, nullptr, GetModuleHandleW(nullptr), this);
+        require(hwnd != nullptr, "Cannot create test window");
+        if (overlay && !SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA)) {
+            DestroyWindow(hwnd);
+            throw std::runtime_error("Cannot configure the layered witness window");
+        }
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        UpdateWindow(hwnd);
+    }
+
+    ~TestWindow() { DestroyWindow(hwnd); }
+    TestWindow(const TestWindow&) = delete;
+    TestWindow& operator=(const TestWindow&) = delete;
+
+    void animate(int phase) {
+        for (int y = stripY; y < stripY + 6; ++y)
+            for (int x = 0; x < stripWidth; ++x)
+                pixels[size_t(y) * width + stripX + x] = x / 8 == phase ? 0xffe6f4f6u : 0xff263844u;
+        const RECT region{stripX, stripY, stripX + stripWidth, stripY + 6};
+        InvalidateRect(hwnd, &region, FALSE);
+        UpdateWindow(hwnd);
+    }
+};
+
+struct Sample {
+    int errors = 0, visible = 0, maxError = 0, phase = -1;
+};
+
+Sample verify(lens::Gpu& gpu, ID3D12Resource* tex, RECT area, bool expectMarker) {
+    const auto desc = tex->GetDesc();
+    const UINT w = UINT(area.right - area.left), h = UINT(area.bottom - area.top);
+    require(desc.Width == w && desc.Height == h && desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM,
+            "Crop dimensions or format mismatch");
+    const auto bytes = gpu.read(tex);
+    Sample s;
+    for (int y = area.top; y < area.bottom; ++y) {
+        for (int x = area.left; x < area.right; ++x) {
+            const auto* pixel = bytes.data() + 4 * (size_t(y - area.top) * w + (x - area.left));
+            if (y >= stripY && y < stripY + 6 && x >= stripX && x < stripX + stripWidth) {
+                if (y == stripY && pixel[2] > 170) s.phase = (x - stripX) / 8;
+                continue;
+            }
+            const bool underMarker = PtInRect(&marker, POINT{x, y}) != FALSE;
+            if (underMarker && pixel[2] > 170) ++s.visible;
+            const auto color = underMarker && expectMarker
+                ? witness(x - marker.left, y - marker.top) : pattern(x, y);
+            int error = 0;
+            for (int c = 0; c < 3; ++c)
+                error = std::max(error, std::abs(int(pixel[c]) - int((color >> (c * 8)) & 255)));
+            if (error > 3) ++s.errors;
+            s.maxError = std::max(s.maxError, error);
+        }
+    }
+    return s;
+}
+
+void test(int seconds) {
+    lens::Gpu gpu(false);
+    const auto display = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    require(GetMonitorInfoW(display, &info) != FALSE, "Primary monitor missing");
+    RECT work = info.rcWork;
+    require(work.right - work.left >= width + 64 && work.bottom - work.top >= height + 64,
+            "Desktop too small for test");
+    const int left = work.right - width - 32, top = work.top + 32;
+    WNDCLASSW cls{};
+    cls.lpfnWndProc = TestWindow::proc;
+    cls.hInstance = GetModuleHandleW(nullptr);
+    cls.lpszClassName = windowClass;
+    require(RegisterClassW(&cls) != 0, "Test window registration failed");
+    TestWindow board(left, top, false);
+    TestWindow overlay(left + marker.left, top + marker.top, true);
+    require(SUCCEEDED(DwmFlush()), "DWM unavailable");
+    const UINT dpi = GetDpiForWindow(board.hwnd);
+    std::cout << gpu.info() << "\nDPI " << dpi << " (" << MulDiv(int(dpi), 100, 96)
+              << "%) | duration " << seconds << " s\n";
+
+    lens::Capture capture(gpu, display);
+    auto animateAt = Clock::now();
+    int phase = 0;
+    auto poll = [&](RECT local, bool expectMarker, Sample& result) {
+        MSG msg{};
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        RECT screen = local;
+        OffsetRect(&screen, left, top);
+        const RECT expected{left, top, left + width, top + height};
+        RECT actual{}, intersection{};
+        require(IsWindowVisible(board.hwnd) && IsWindowVisible(overlay.hwnd)
+                && GetWindowRect(board.hwnd, &actual) && EqualRect(&expected, &actual)
+                && IntersectRect(&intersection, &screen, &actual) && EqualRect(&intersection, &screen),
+                "Test window moved, closed or invalid crop");
+        if (Clock::now() >= animateAt) {
+            board.animate(phase++ % 16);
+            animateAt = Clock::now() + 33ms;
+        }
+        if (!capture.poll(screen)) {
+            Sleep(2);
+            return false;
+        }
+        result = verify(gpu, capture.texture(), local, expectMarker);
+        return true;
+    };
+
+    auto awaitMatch = [&](RECT local, bool visible, const char* label) {
+        const auto until = Clock::now() + 5s;
+        Sample sample;
+        while (Clock::now() < until) {
+            if (!poll(local, visible, sample)) continue;
+            if (sample.errors == 0 && (visible ? sample.visible == 48 * 32 : sample.visible == 0)) {
+                std::cout << label << " | max channel error " << sample.maxError
+                          << " | witness pixels " << sample.visible << '\n';
+                return;
+            }
+        }
+        throw std::runtime_error(std::format("{} timed out: {} mismatches, {} witness pixels, max error {}",
+                                             label, sample.errors, sample.visible, sample.maxError));
+    };
+    const RECT base{16, 16, 224, 144};
+    awaitMatch(base, true, "Positive control");
+    require(SetWindowDisplayAffinity(overlay.hwnd, WDA_EXCLUDEFROMCAPTURE) != FALSE,
+            "SetWindowDisplayAffinity failed");
+    DWORD affinity = 0;
+    require(GetWindowDisplayAffinity(overlay.hwnd, &affinity) && affinity == WDA_EXCLUDEFROMCAPTURE,
+            "WDA_EXCLUDEFROMCAPTURE not active");
+    require(SUCCEEDED(DwmFlush()), "DWM unavailable after exclusion");
+    awaitMatch(base, false, "Excluded overlay");
+    awaitMatch(RECT{17, 17, 225, 145}, false, "One-pixel x/y offset");
+    awaitMatch(RECT{29, 27, 212, 134}, false, "Resized 183x107");
+    awaitMatch(base, false, "Restored 208x128");
+
+    const auto start = Clock::now();
+    int frames = 0, changes = 0, previousPhase = -1, maxError = 0;
+    int64_t previousTimestamp = 0;
+    while (Clock::now() - start < std::chrono::seconds(seconds)) {
+        Sample s;
+        if (!poll(base, false, s)) continue;
+        require(s.visible == 0, "Excluded witness leaked into WGC");
+        require(s.errors == 0, "Animated test pixel mismatch (check SDR and occlusion)");
+        require(capture.time100ns() >= previousTimestamp, "Non-monotonic capture timestamp");
+        if (capture.time100ns() > previousTimestamp) ++frames;
+        previousTimestamp = capture.time100ns();
+        if (s.phase >= 0 && s.phase != previousPhase) ++changes;
+        previousPhase = s.phase;
+        maxError = std::max(maxError, s.maxError);
+    }
+    require(changes >= seconds * 3 && frames >= changes, "Animation or frame timestamps stalled");
+    std::cout << "PASS | " << frames << " distinct frames | " << changes
+              << " animation changes | max channel error " << maxError << " | 0 leaked witness pixels\n";
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const int seconds = duration(argc, argv);
+        require(SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+                || AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),
+                                                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2),
+                "PerMonitorV2 unavailable");
+        require(SUCCEEDED(RoInitialize(RO_INIT_MULTITHREADED)), "WinRT MTA initialization failed");
+        struct Apartment { ~Apartment() { RoUninitialize(); } } apartment;
+        std::cout << std::unitbuf;
+        test(seconds);
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << "FAIL: " << e.what() << '\n';
+        return 1;
+    }
+}

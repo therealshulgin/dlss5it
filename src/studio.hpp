@@ -1,0 +1,78 @@
+#pragma once
+#include "nr.hpp"
+#include <thread>
+#include <atomic>
+#include <mutex>
+#include <condition_variable>
+#include <deque>
+#include <memory>
+#include <string>
+
+namespace lens {
+namespace fs = std::filesystem;
+using Picture = std::shared_ptr<const Image>;
+
+struct Settings {
+    Experiment model;
+    float feedback = 1.f;
+    float gain = 1.f;
+    float split = 0.5f;
+    float scale = 1.f;
+    int count = 10;
+    int hz = 5;
+    bool temporal = false;
+    bool compareLive = false;
+    bool effect = true;
+};
+
+enum class Task { Load, Demo, Restart, Step, Run, Loop, Stop, Reset, Review, Export,
+                  Live, Freeze, CloseLive, Refresh };
+struct Request {
+    Task task;
+    int number = 0;
+    fs::path file;
+    Request(Task t, int i = 0, fs::path path = {}) : task(t), number(i), file(std::move(path)) {}
+};
+struct Viewport {
+    HWND window = nullptr;
+    HMONITOR display = nullptr;
+    RECT rect{};
+    bool dragging = false;
+    bool guide = false;
+};
+struct Status {
+    Picture original, image;
+    std::string source, message, error;
+    bool live = false, running = false, loop = false, busy = false, firstFrame = false;
+    int step = 0, oldest = 0, latest = 0, goal = 0;
+    unsigned width = 0, height = 0;
+    double ms = 0, fps = 0, age = 0;
+    unsigned vram = 0;
+    uint64_t frames = 0;
+};
+
+class Studio {
+public:
+    Studio(fs::path root, fs::path model);
+    ~Studio();
+    void shutdown();
+    bool done() const { return done_.load(); }
+    void send(Request);
+    void update(const Settings&, const Viewport&);
+    Status state();
+private:
+    struct Worker;
+    void execute();
+    fs::path root_, model_;
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    Settings settings_;
+    Viewport viewport_;
+    Status state_;
+    std::deque<Request> requests_;
+    bool quit_ = false;
+    std::atomic<bool> done_ = false;
+    std::thread thread_;
+};
+
+} // namespace lens

@@ -2,6 +2,7 @@
 #include "frames.hpp"
 #include "model_file.hpp"
 #include <iosfwd>
+#include <memory>
 namespace lens {
 struct Experiment {
     unsigned passes = 0; // 0 selects the one-pass repeatability test
@@ -10,10 +11,25 @@ struct Experiment {
     int style = 0, mask = 1;
 };
 #ifdef LENS_NR_HOST
-__declspec(dllexport)
+#define LENS_API __declspec(dllexport)
 #else
-__declspec(dllimport)
+#define LENS_API __declspec(dllimport)
 #endif
-void runModel(Gpu&, const ModelFile&, const std::filesystem::path& output,
+LENS_API void runModel(Gpu&, const ModelFile&, const std::filesystem::path& output,
               ID3D12Resource* source, const Frame& control, std::ostream& log, const Experiment&);
+
+class Blend;
+// Lives on one GPU thread. Its output remains valid until resize or disposal.
+class Engine {
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+public:
+    LENS_API Engine(Gpu&, Blend&, const ModelFile&, const std::filesystem::path& cache, std::ostream&);
+    LENS_API ~Engine();
+    LENS_API void resize(unsigned w, unsigned h);
+    LENS_API double step(ID3D12Resource* source, const Experiment&, float feedback,
+                         bool temporal, bool restart);
+    LENS_API ID3D12Resource* output() const;
+};
+#undef LENS_API
 }

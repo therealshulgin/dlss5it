@@ -17,7 +17,7 @@ namespace lens {
 
 using Texture = Microsoft::WRL::ComPtr<ID3D12Resource>;
 
-// Synchronous, single-threaded D3D12 context for the offline image bench.
+// Synchronous D3D12 context, owned by a single thread (the worker for the UI).
 class Gpu {
 public:
     explicit Gpu(bool debug);
@@ -25,6 +25,7 @@ public:
     Gpu& operator=(const Gpu&) = delete;
 
     ID3D12Device* device() const { return device_.Get(); }
+    ID3D12CommandQueue* queue() const { return queue_.Get(); }
     ID3D12GraphicsCommandList* begin();
     double finish(); // Submit, wait and return GPU milliseconds.
 

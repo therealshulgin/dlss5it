@@ -1,0 +1,144 @@
+#include "blend.hpp"
+#include "frames.hpp"
+
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+
+namespace {
+using namespace lens;
+constexpr auto rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
+
+void require(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+
+void reject(auto operation) {
+    try { operation(); }
+    catch (const std::invalid_argument&) { return; }
+    throw std::runtime_error("Invalid blend request unexpectedly succeeded");
+}
+
+void identities(Gpu& gpu, Blend& blend) {
+    // Both inputs are opaque. At 0 and 1 check all half words, including
+    // fractional values that an unnoticed RGBA8 round trip would change.
+    constexpr unsigned w = 17, h = 13;
+    std::ostringstream log;
+    auto a = prepare(gpu, makeScene(w, h, 0), log);
+    auto b = prepare(gpu, makeScene(w, h, 1), log);
+    auto dst = gpu.make(w, h, colorFormat, true);
+    const auto left = gpu.read(a.Get());
+    auto right = gpu.read(b.Get());
+    right[0] = 0x11;
+    right[1] = 0x35; // Finite half, not representable as an 8-bit SDR code.
+    gpu.upload(b.Get(), right);
+    require(left != right, "Invalid identity fixtures");
+    for (float weight : {0.f, 1.f}) {
+        const auto& expected = weight == 0 ? left : right;
+        blend.mix(a.Get(), b.Get(), dst.Get(), weight);
+        require(gpu.read(dst.Get()) == expected, "Feedback endpoint changed an FP16 code");
+        blend.show(a.Get(), b.Get(), dst.Get(), weight, 0.f);
+        require(gpu.read(dst.Get()) == expected, "Gain endpoint changed an FP16 code");
+    }
+    blend.show(a.Get(), b.Get(), dst.Get(), 2.f, 1.f);
+    require(gpu.read(dst.Get()) == left, "100% original split changed a pixel");
+    require(gpu.read(a.Get()) == left && gpu.read(b.Get()) == right, "Input texture mutated");
+
+    reject([&] { blend.mix(a.Get(), b.Get(), a.Get(), 0.5f); });
+    reject([&] { blend.mix(a.Get(), b.Get(), dst.Get(), -0.5f); });
+    reject([&] { blend.show(a.Get(), b.Get(), dst.Get(), 1.f, 1.1f); });
+    reject([&] { blend.show(a.Get(), b.Get(), dst.Get(), std::numeric_limits<float>::quiet_NaN(), 0.f); });
+}
+
+void linearLight(Gpu& gpu, Blend& blend) {
+    auto a = gpu.make(1, 1, rgba);
+    auto b = gpu.make(1, 1, rgba);
+    auto dst = gpu.make(1, 1, rgba, true);
+    const auto put = [&](ID3D12Resource* tex, uint8_t level) {
+        gpu.upload(tex, std::array<uint8_t, 4>{level, level, level, 255});
+    };
+    put(a.Get(), 0);
+    put(b.Get(), 255);
+    const auto code = [](double linear) {
+        return std::lround((1.055 * std::pow(linear, 1.0 / 2.4) - 0.055) * 255);
+    };
+    for (float weight : {0.5f, 0.9f}) {
+        blend.mix(a.Get(), b.Get(), dst.Get(), weight);
+        const auto result = gpu.read(dst.Get());
+        require(std::abs(result[0] - code(weight)) <= 1 && result[3] == 255, "Feedback applied in encoded space");
+    }
+
+    // An amplified value may exceed the display range. Keep it until export.
+    auto floating = gpu.make(1, 1, colorFormat, true);
+    blend.show(a.Get(), b.Get(), floating.Get(), 2.f, 0.f);
+    require(readFrame(gpu, floating.Get()).clipped == 1., "Float gain clipped before display");
+    put(a.Get(), 128);
+    put(b.Get(), 160);
+    blend.show(a.Get(), b.Get(), dst.Get(), 2.f, 0.f);
+    const auto linear = [](double v) { return std::pow((v / 255. + 0.055) / 1.055, 2.4); };
+    const auto expected = code(2 * linear(160) - linear(128));
+    require(std::abs(gpu.read(dst.Get())[0] - expected) <= 1, "Gain 2 deviates from linear RGB reference");
+}
+
+void captureCodes(Gpu& gpu, Blend& blend) {
+    std::ostringstream log;
+    Image v{256,1,{}};
+    for (unsigned i=0; i<256; ++i) {
+        v.rgba.insert(v.rgba.end(),3,uint8_t(i));
+        v.rgba.push_back(255);
+    }
+    auto fromCpu = prepare(gpu,v,log);
+    auto bgra = gpu.make(256,1,DXGI_FORMAT_B8G8R8A8_UNORM);
+    gpu.upload(bgra.Get(),v.rgba);
+    auto dest = gpu.make(256,1,colorFormat,true);
+    blend.mix(bgra.Get(),bgra.Get(),dest.Get(),0);
+    const auto actual=gpu.read(dest.Get()), expected=gpu.read(fromCpu.Get());
+    require(actual==expected, "Live and frozen FP16 conversion differ");
+}
+
+void resizeAndSplit(Gpu& gpu, Blend& blend) {
+    auto bgra = gpu.make(2, 2, DXGI_FORMAT_B8G8R8A8_UNORM);
+    auto exact = gpu.make(2, 2, rgba, true);
+    auto resized = gpu.make(3, 3, rgba, true);
+    auto src = gpu.make(1, 1, rgba);
+    // Red and blue with intentionally transparent capture alpha.
+    gpu.upload(bgra.Get(), std::array<uint8_t, 16>{
+        0, 0, 255, 0, 255, 0, 0, 0,
+        255, 0, 0, 0, 0, 0, 255, 0});
+    gpu.upload(src.Get(), std::array<uint8_t, 4>{19, 207, 9, 255});
+    blend.show(bgra.Get(), bgra.Get(), exact.Get(), 1.f, 0.f);
+    require(gpu.read(exact.Get()) == std::vector<uint8_t>{
+        255, 0, 0, 255, 0, 0, 255, 255,
+        0, 0, 255, 255, 255, 0, 0, 255}, "BGRA conversion, orientation or display alpha");
+    blend.show(src.Get(), bgra.Get(), resized.Get(), 1.f, 1.f / 3.f);
+    const auto v = gpu.read(resized.Get());
+    for (size_t row = 0; row < 3; ++row) {
+        const size_t i = row * 12;
+        require(v[i] == 19 && v[i + 1] == 207 && v[i + 2] == 9, "Wrong original split width");
+        require(std::abs(v[i + 4] - 188) <= 1 && std::abs(v[i + 6] - 188) <= 1 && v[i + 7] == 255,
+                "Bilinear interpolation failed at midpoint");
+    }
+    require(v[8] == 0 && v[10] == 255 && v[32] == 255 && v[34] == 0,
+            "Bilinear edge clamp failed");
+    reject([&] { blend.mix(bgra.Get(), bgra.Get(), src.Get(), 1.f); });
+}
+} // namespace
+
+int main() {
+    try {
+        lens::Gpu gpu(false);
+        lens::Blend blend(gpu);
+        identities(gpu, blend);
+        linearLight(gpu, blend);
+        captureCodes(gpu, blend);
+        resizeAndSplit(gpu, blend);
+        std::cout << "Blend: exact endpoints, feedback 0/0.5/0.9/1, gain 0/1/2, BGRA, resize, split OK\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

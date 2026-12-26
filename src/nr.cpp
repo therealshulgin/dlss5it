@@ -1,4 +1,5 @@
 #include "nr.hpp"
+#include "blend.hpp"
 #include <nvsdk_ngx.h>
 #include <algorithm>
 #include <array>
@@ -108,7 +109,7 @@ public:
         return ok;
     }
 
-    void open(const ModelFile& file, const fs::path& out, unsigned width, unsigned height) {
+    void start(const ModelFile& file, const fs::path& out) {
         log << "NGX API " << unsigned(NVSDK_NGX_Version_API) << ", feature 18, project " << project << '\n';
         check(log, "core.init", NVSDK_NGX_D3D12_Init_with_ProjectID(project, NVSDK_NGX_ENGINE_TYPE_CUSTOM,
               "dlss5it-0.1", out.c_str(), gpu.device()));
@@ -119,12 +120,19 @@ public:
         module = LoadLibraryExW(file.path().c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!module) throw std::runtime_error(std::format("LoadLibraryExW: {}", GetLastError()));
         const auto init = symbol<Init>(module, "NVSDK_NGX_D3D12_Init_Ext");
-        const auto create = symbol<Create>(module, "NVSDK_NGX_D3D12_CreateFeature");
         evaluate = symbol<decltype(evaluate)>(module, "NVSDK_NGX_D3D12_EvaluateFeature");
         release = symbol<decltype(release)>(module, "NVSDK_NGX_D3D12_ReleaseFeature");
         stop = symbol<decltype(stop)>(module, "NVSDK_NGX_D3D12_Shutdown1");
         check(log, "nr.init", init(0, out.c_str(), gpu.device(), NVSDK_NGX_Version_API, nullptr));
         nr = true;
+    }
+
+    void configure(unsigned width, unsigned height) {
+        if (handle) {
+            check(log, "nr.release", release(std::exchange(handle, nullptr)));
+            params->Reset();
+        }
+        const auto create = symbol<Create>(module, "NVSDK_NGX_D3D12_CreateFeature");
         dimensions(*params, width, height);
         log << "Creating feature 18\n";
         auto* list = gpu.begin();
@@ -137,7 +145,7 @@ public:
     }
 
     double apply(ID3D12Resource* src, ID3D12Resource* dst, ID3D12Resource* mv, ID3D12Resource* depth,
-                 const Experiment& e, bool reset) {
+                 const Experiment& e, bool reset, bool verbose = true) {
         bindTexture(*params, "DLSSNR.Color", src);
         bindTexture(*params, "DLSSNR.Output", dst);
         bindTexture(*params, "DLSSNR.MVec", mv);
@@ -156,13 +164,62 @@ public:
         auto* list = gpu.begin();
         for (auto* tex : {src, mv, depth}) transition(list, tex, idle, reading);
         transition(list, dst, idle, writing);
-        check(log, "nr.evaluate", evaluate(list, handle, params, nullptr));
+        auto code = evaluate(list, handle, params, nullptr);
+        if (verbose || code != NVSDK_NGX_Result_Success) check(log, "nr.evaluate", code);
         transition(list, dst, writing, idle);
         for (auto* tex : {src, mv, depth}) transition(list, tex, reading, idle);
         return gpu.finish();
     }
 };
 } // namespace
+
+struct Engine::Impl {
+    Gpu& gpu;
+    Blend& mixer;
+    unsigned w = 0, h = 0;
+    Texture motion, depth, input, result;
+    bool fresh = true;
+    Session session;
+    Impl(Gpu& g, Blend& b, std::ostream& log) : gpu(g), mixer(b), session(g, log) {}
+};
+
+Engine::Engine(Gpu& g, Blend& b, const ModelFile& file, const fs::path& cache, std::ostream& log)
+    : impl_(std::make_unique<Impl>(g, b, log)) {
+    impl_->session.start(file, cache);
+}
+Engine::~Engine() = default;
+
+void Engine::resize(unsigned w, unsigned h) {
+    auto& p = *impl_;
+    if (w == p.w && h == p.h) return;
+    if (!w || !h || w > 8192 || h > 8192) throw std::invalid_argument("Invalid working dimensions");
+    p.session.configure(w,h);
+    p.motion = p.gpu.make(w,h,DXGI_FORMAT_R16G16_FLOAT);
+    p.depth = p.gpu.make(w,h,DXGI_FORMAT_R32_FLOAT);
+    p.input = p.gpu.make(w,h,colorFormat,true);
+    p.result = p.gpu.make(w,h,colorFormat,true);
+    const size_t n = size_t(w) * h;
+    p.gpu.upload(p.motion.Get(), std::vector<uint8_t>(4*n,0));
+    std::vector<float> z(n,0.5f);
+    p.gpu.upload(p.depth.Get(), {reinterpret_cast<const uint8_t*>(z.data()), 4*n});
+    p.w = w;
+    p.h = h;
+    p.fresh = true;
+}
+
+double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
+                    bool temporal, bool restart) {
+    auto& p = *impl_;
+    if (!p.w || !source) throw std::logic_error("Engine has no input");
+    restart |= p.fresh;
+    p.mixer.mix(source, restart ? source : p.result.Get(), p.input.Get(), restart ? 0.f : feedback);
+    const double ms = p.session.apply(p.input.Get(), p.result.Get(), p.motion.Get(),
+                                      p.depth.Get(), e, restart || !temporal, false);
+    p.fresh = false;
+    return ms;
+}
+
+ID3D12Resource* Engine::output() const { return impl_->result.Get(); }
 
 void runModel(Gpu& gpu, const ModelFile& file, const fs::path& out,
               ID3D12Resource* source, const Frame& control, std::ostream& log, const Experiment& e) {
@@ -180,7 +237,8 @@ void runModel(Gpu& gpu, const ModelFile& file, const fs::path& out,
     log << "DXGI local bytes before NR=" << gpu.memoryUsed() << '\n';
     Session session(gpu, log);
     const auto start = Clock::now();
-    session.open(file, out, w, h);
+    session.start(file, out);
+    session.configure(w, h);
     log << "init+creation wall_ms=" << std::chrono::duration<double, std::milli>(Clock::now()-start).count()
         << " local bytes=" << gpu.memoryUsed() << '\n';
 

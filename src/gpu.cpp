@@ -143,7 +143,7 @@ double Gpu::finish() {
     ID3D12CommandList* work[] = {list_.Get()};
     queue_->ExecuteCommandLists(1, work);
     check(queue_->Signal(fence_.Get(), ++serial_), "CommandQueue::Signal");
-    // A null event requests a synchronous wait. Only the offline bench does this.
+    // A null event requests a synchronous wait. Keep this off the UI thread.
     check(fence_->SetEventOnCompletion(serial_, nullptr), "Fence::SetEventOnCompletion");
     check(device_->GetDeviceRemovedReason(), "D3D12 device status");
     recording_ = false;

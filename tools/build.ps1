@@ -1,7 +1,8 @@
 param(
     [ValidateSet('Debug', 'Release')] [string]$Config = 'Release',
     [switch]$WithoutNgx,
-    [switch]$GpuTests
+    [switch]$GpuTests,
+    [switch]$Studio
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -13,7 +14,9 @@ $cmake = Join-Path $bin 'cmake.exe'
 $ctest = Join-Path $bin 'ctest.exe'
 $ngx = if ($WithoutNgx) { 'OFF' } else { 'ON' }
 $build = Join-Path $root "build/$Config-$ngx"
-& $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A x64 "-DLENS_NGX=$ngx"
+if ($Studio) { & (Join-Path $PSScriptRoot 'get-imgui.ps1') }
+$interactive = if ($Studio) { 'ON' } else { 'OFF' }
+& $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A x64 "-DLENS_NGX=$ngx" "-DLENS_STUDIO=$interactive"
 if ($LASTEXITCODE) { throw 'Configure failed' }
 & $cmake --build $build --config $Config --parallel 1
 if ($LASTEXITCODE) { throw 'Build failed' }
@@ -21,3 +24,4 @@ $filter = if (-not $GpuTests) { @('-LE','gpu') } else { @() }
 & $ctest --test-dir $build -C $Config --output-on-failure @filter
 if ($LASTEXITCODE) { throw 'Tests failed' }
 Write-Output "Ready: $build\$Config\lens-bench.exe"
+if ($Studio) { Write-Output "Ready: $build\$Config\DLSS5IT.exe" }

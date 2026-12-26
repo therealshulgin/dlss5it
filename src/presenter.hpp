@@ -1,0 +1,59 @@
+#pragma once
+#include "gpu.hpp"
+#include <format>
+#include <stdexcept>
+
+namespace lens {
+class Presenter {
+    static constexpr auto rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
+    static void verify(HRESULT hr, const char* text) {
+        if (FAILED(hr)) throw std::runtime_error(std::format("{} (0x{:08X})", text, unsigned(hr)));
+    }
+
+    Gpu& gpu;
+    Microsoft::WRL::ComPtr<IDXGISwapChain3> swap;
+    Texture surface;
+    unsigned w = 0, h = 0;
+public:
+    Presenter(Gpu& g, HWND window) : gpu(g) {
+        Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
+        verify(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "DXGI");
+        DXGI_SWAP_CHAIN_DESC1 d{};
+        d.Format = rgba;
+        d.SampleDesc.Count = 1;
+        d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        d.BufferCount = 2;
+        d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        d.Scaling = DXGI_SCALING_STRETCH;
+        Microsoft::WRL::ComPtr<IDXGISwapChain1> chain;
+        verify(factory->CreateSwapChainForHwnd(g.queue(), window, &d, nullptr, nullptr, &chain),
+               "Création de la lentille");
+        verify(factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER), "Association DXGI");
+        verify(chain.As(&swap), "DXGI 1.4");
+    }
+
+    ID3D12Resource* target(unsigned width, unsigned height) {
+        if (w != width || h != height) {
+            verify(swap->ResizeBuffers(2, width, height, rgba, 0), "Taille de la lentille");
+            surface = gpu.make(width,height,rgba,true);
+            w = width;
+            h = height;
+        }
+        return surface.Get();
+    }
+
+    void present() {
+        Texture back;
+        verify(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)), "Back buffer");
+        auto* list = gpu.begin();
+        constexpr auto ready = D3D12_RESOURCE_STATE_COMMON;
+        transition(list, surface.Get(), ready, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        transition(list, back.Get(), ready, D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyResource(back.Get(), surface.Get());
+        transition(list, surface.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, ready);
+        transition(list, back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, ready);
+        gpu.finish();
+        verify(swap->Present(1,0), "Présentation");
+    }
+};
+} // namespace lens

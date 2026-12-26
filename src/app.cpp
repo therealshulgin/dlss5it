@@ -1,0 +1,765 @@
+#include "overlay.hpp"
+#ifdef LENS_UI_TEST
+#include "presenter.hpp"
+#endif
+#include <d3d11.h>
+#include <dwmapi.h>
+#include <commdlg.h>
+#include <shellapi.h>
+#include <imgui.h>
+#include <imgui_impl_win32.h>
+#include <imgui_impl_dx11.h>
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <chrono>
+#include <objbase.h>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <stdexcept>
+#include <string_view>
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
+namespace {
+using namespace lens;
+using Microsoft::WRL::ComPtr;
+namespace ui = ImGui;
+constexpr ImVec4 ink{.945f,.95f,.97f,1}, muted{.65f,.69f,.75f,1};
+constexpr ImVec4 accent{1.f,.57f,.39f,1}, dark{.066f,.074f,.09f,1};
+constexpr ImVec4 surface{.113f,.124f,.146f,1}, grey{.19f,.205f,.238f,1};
+constexpr ImVec4 hot{.27f,.292f,.33f,1}, selected{.28f,.18f,.155f,1};
+constexpr ImVec4 green{.45f,.86f,.69f,1};
+
+float scale = 1.f;
+float u(float units) { return std::round(scale*units); }
+
+void check(HRESULT hr) {
+    if (FAILED(hr)) throw std::runtime_error(std::format("Direct3D 11 0x{:08X}",unsigned(hr)));
+}
+
+fs::path projectRoot() {
+    wchar_t file[32768]{};
+    GetModuleFileNameW(nullptr,file,DWORD(std::size(file)));
+    auto here = fs::path(file).parent_path();
+    for (auto p = here; p != p.root_path(); p = p.parent_path()) {
+        if (fs::exists(p / "local/model/nvngx_dlssnr.dll") || fs::exists(p / "tools/lab.ps1")) return p;
+    }
+    return here;
+}
+
+struct PanelRenderer {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    ComPtr<IDXGISwapChain> swap;
+    ComPtr<ID3D11RenderTargetView> target;
+    unsigned width = 0, height = 0;
+
+    explicit PanelRenderer(HWND win) {
+        DXGI_SWAP_CHAIN_DESC desc{};
+        desc.BufferCount = 2;
+        desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        desc.OutputWindow = win;
+        desc.Windowed = TRUE;
+        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        check(D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,
+              D3D11_SDK_VERSION,&desc,&swap,&device,nullptr,&context));
+        ComPtr<IDXGIFactory> factory;
+        check(swap->GetParent(IID_PPV_ARGS(&factory)));
+        factory->MakeWindowAssociation(win,DXGI_MWA_NO_ALT_ENTER);
+    }
+    void render(HWND win) {
+        RECT r{};
+        GetClientRect(win,&r);
+        if (!r.right || !r.bottom) return;
+        if (width != UINT(r.right) || height != UINT(r.bottom)) {
+            width = r.right; height = r.bottom;
+            context->OMSetRenderTargets(0,nullptr,nullptr);
+            target.Reset();
+            check(swap->ResizeBuffers(0,width,height,DXGI_FORMAT_UNKNOWN,0));
+            ComPtr<ID3D11Texture2D> back;
+            check(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
+            check(device->CreateRenderTargetView(back.Get(),nullptr,&target));
+        }
+        context->OMSetRenderTargets(1,target.GetAddressOf(),nullptr);
+        context->ClearRenderTargetView(target.Get(),&dark.x);
+        ImGui_ImplDX11_RenderDrawData(ui::GetDrawData());
+    }
+    // Only the laboratory's own render target is read for the UI test.
+    void screenshot(const fs::path& path) {
+        ComPtr<ID3D11Texture2D> back, staging;
+        check(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
+        D3D11_TEXTURE2D_DESC desc{};
+        back->GetDesc(&desc);
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        desc.BindFlags = desc.MiscFlags = 0;
+        check(device->CreateTexture2D(&desc,nullptr,&staging));
+        context->CopyResource(staging.Get(),back.Get());
+        Image img{width,height,std::vector<uint8_t>(size_t(width)*height*4)};
+        D3D11_MAPPED_SUBRESOURCE map{};
+        check(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&map));
+        for (size_t j=0; j<height; ++j)
+            std::memcpy(&img.rgba[j*width*4],static_cast<const uint8_t*>(map.pData)+j*map.RowPitch,width*4);
+        context->Unmap(staging.Get(),0);
+        savePng(img,path);
+    }
+};
+
+struct Visual {
+    Picture picture;
+    ComPtr<ID3D11ShaderResourceView> view;
+    ImTextureID get(PanelRenderer& renderer, Picture image) {
+        if (image != picture) {
+            view.Reset();
+            D3D11_TEXTURE2D_DESC d{};
+            d.Width=image->width; d.Height=image->height;
+            d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
+            d.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+            d.Usage=D3D11_USAGE_IMMUTABLE;
+            d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+            D3D11_SUBRESOURCE_DATA data{image->rgba.data(),image->width*4,0};
+            ComPtr<ID3D11Texture2D> t;
+            check(renderer.device->CreateTexture2D(&d,&data,&t));
+            check(renderer.device->CreateShaderResourceView(t.Get(),nullptr,&view));
+            picture = std::move(image);
+        }
+        return reinterpret_cast<ImTextureID>(view.Get());
+    }
+};
+
+bool button(const char* label, float width, int tone=0, float height=34) {
+    const bool lit = tone == 1, active = tone == 2;
+    ui::PushStyleColor(ImGuiCol_Button,lit ? accent : active ? selected : grey);
+    ui::PushStyleColor(ImGuiCol_ButtonHovered,lit ? ImVec4(1,.68f,.53f,1) : hot);
+    ui::PushStyleColor(ImGuiCol_ButtonActive,lit ? ImVec4(.88f,.48f,.33f,1) : selected);
+    ui::PushStyleColor(ImGuiCol_Text,lit ? dark : active ? accent : ink);
+    bool pressed = ui::Button(label,{width>0 ? u(width) : width,u(height)});
+    ui::PopStyleColor(4);
+    return pressed;
+}
+
+void caption(const char* text) { ui::TextColored(muted,"%s",text); }
+void space(float h=4) { ui::Dummy({0,u(h)}); }
+float avail() { return ui::GetContentRegionAvail().x/scale; }
+
+struct Panel {
+    HWND window;
+    fs::path root;
+    PanelRenderer renderer;
+    Overlay lens;
+    Studio studio;
+    Settings settings;
+    Status state;
+    Visual before, after;
+    bool direct=false, waiting=false, finishing=false, close=false, extreme=false;
+    int display=1;
+    float zoomFactor=1;
+    ImVec2 offset{};
+    ImFont *bold = nullptr, *logo = nullptr;
+    std::string warning;
+    ULONGLONG launched = 0;
+    explicit Panel(HWND panel) : window(panel), root(projectRoot()), renderer(panel),
+        lens(panel), studio(root,root / "local/model/nvngx_dlssnr.dll") {}
+
+    void init() {
+        auto& io=ui::GetIO();
+        io.IniFilename=nullptr;
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+        static const ImWchar chars[]{0x20,0xff,0x150,0x153,0x2000,0x206f,0x2190,0x21ff,0};
+        auto font=[&](const char* path,float size) {
+            ImFontConfig cfg;
+            cfg.OversampleH=2; cfg.OversampleV=2;
+            auto* f=io.Fonts->AddFontFromFileTTF(path,u(size),&cfg,chars);
+            return f ? f : io.Fonts->AddFontDefault();
+        };
+        font("C:\\Windows\\Fonts\\segoeui.ttf",17);
+        bold=font("C:\\Windows\\Fonts\\seguisb.ttf",17);
+        logo=font("C:\\Windows\\Fonts\\seguisb.ttf",22);
+        auto& st=ui::GetStyle();
+        st.WindowPadding={20,16};
+        st.ItemSpacing={8,7};
+        st.FramePadding={10,6};
+        st.FrameRounding=6;
+        st.GrabRounding=5;
+        st.ChildRounding=11;
+        st.ScrollbarSize=10;
+        st.WindowBorderSize=st.ChildBorderSize=0;
+        st.GrabMinSize=12;
+        st.ScaleAllSizes(scale);
+        auto& c=st.Colors;
+        c[ImGuiCol_WindowBg]=dark; c[ImGuiCol_ChildBg]=surface;
+        c[ImGuiCol_FrameBg]=grey; c[ImGuiCol_FrameBgHovered]=hot;
+        c[ImGuiCol_FrameBgActive]=hot; c[ImGuiCol_CheckMark]=accent;
+        c[ImGuiCol_Text]=ink; c[ImGuiCol_TextDisabled]=muted;
+        c[ImGuiCol_SliderGrab]=c[ImGuiCol_SliderGrabActive]=accent;
+        c[ImGuiCol_PopupBg]=surface; c[ImGuiCol_Separator]=grey;
+        c[ImGuiCol_Header]=selected; c[ImGuiCol_HeaderHovered]=hot;
+        c[ImGuiCol_NavCursor]=accent;
+        if (!ImGui_ImplWin32_Init(window) || !ImGui_ImplDX11_Init(renderer.device.Get(),renderer.context.Get()))
+            throw std::runtime_error("Dear ImGui initialization");
+        DragAcceptFiles(window,TRUE);
+    }
+
+    void request(Request req) {
+        warning.clear();
+        studio.update(settings,lens.view());
+        studio.send(std::move(req));
+    }
+    void startLens() {
+        if (lens.active() || finishing) return;
+        try {
+            lens.open();
+            direct=true;
+            waiting=true;
+            launched=GetTickCount64();
+            request(Task::Live);
+        } catch (const std::exception& e) { warning=e.what(); }
+    }
+    void stopLens(bool freeze=false) {
+        if (!lens.active()) return;
+        lens.hide();
+        finishing = true;
+        waiting=false;
+        if (freeze) { direct=false; display=1; offset={}; zoomFactor=1; }
+        ShowWindow(window,SW_RESTORE);
+        SetForegroundWindow(window);
+        request(freeze ? Task::Freeze : Task::CloseLive);
+    }
+    void shortcut(WPARAM key) {
+        if (!lens.active()) return;
+        switch (Overlay::action(key)) {
+        case 0: stopLens(); break;
+        case 1: lens.lock(!lens.locked()); break;
+        case 2: lens.fullscreen(); break;
+        case 3: if (state.firstFrame) stopLens(true); break;
+        }
+    }
+    void tick() {
+        state = studio.state();
+        if (finishing && !state.live) finishing = false;
+        if (lens.active()) {
+            if (lens.locked() && !IsIconic(window)) lens.lock(false);
+            if (state.live) waiting=false;
+            if (state.firstFrame && state.live && !IsWindowVisible(lens.handle())) {
+                lens.show();
+                request(Task::Refresh);
+            }
+            if ((!state.live && (!waiting || !state.error.empty())) ||
+                  (!state.firstFrame && GetTickCount64() - launched > 20000)) {
+                const auto msg = state.error;
+                stopLens();
+                warning = msg.empty() ? "Aucune image reçue. Vérifier la source et relancer." : msg;
+            }
+        }
+        studio.update(settings,lens.view());
+    }
+
+    void fileDialog(bool save) {
+        wchar_t path[32768]{};
+        if (save) swprintf_s(path,L"DLSS5IT-passe-%03d-gain-%.2f.png",state.step,settings.gain);
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize=sizeof(dialog); dialog.hwndOwner=window;
+        dialog.lpstrFilter=L"Image PNG\0*.png\0\0"; dialog.lpstrFile=path;
+        dialog.nMaxFile=DWORD(std::size(path)); dialog.lpstrDefExt=L"png";
+        dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?0:OFN_FILEMUSTEXIST);
+        const auto runs = root / "runs";
+        if (save) dialog.lpstrInitialDir=runs.c_str();
+        if (save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog)) {
+            if (save && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES) {
+                warning="Le fichier existe déjà. Choisir un autre nom.";
+                return;
+            }
+            request({save ? Task::Export : Task::Load,0,path});
+            if (!save) { zoomFactor=1; offset={}; }
+        }
+    }
+
+    void heading(const char* name) {
+        ui::PushFont(bold);
+        ui::TextColored(accent,"%s",name);
+        ui::PopFont();
+    }
+
+    void slider(const char* label,float& v,float min,float max, const char* fmt="%.2f") {
+        ui::AlignTextToFramePadding();
+        ui::TextUnformatted(label);
+        ui::SameLine(u(120));
+        ui::SetNextItemWidth(-1);
+        ui::PushID(label);
+        ui::SliderFloat("##value",&v,min,max,fmt,ImGuiSliderFlags_AlwaysClamp);
+        ui::PopID();
+    }
+
+    void header() {
+        auto pos=ui::GetCursorScreenPos();
+        auto* draw=ui::GetWindowDrawList();
+        const ImVec2 center{pos.x+u(16),pos.y+u(18)};
+        draw->AddCircleFilled(center,u(15),ui::GetColorU32(accent),40);
+        draw->AddCircleFilled({center.x-u(4),center.y},u(9),ui::GetColorU32(dark),40);
+        draw->AddLine({center.x,center.y-u(13)},{center.x,center.y+u(13)},ui::GetColorU32(ink),u(2));
+        ui::Dummy({u(34),u(36)});
+        ui::SameLine();
+        ui::PushFont(logo);
+        ui::AlignTextToFramePadding();
+        ui::TextUnformatted("DLSS5IT");
+        ui::PopFont();
+        ui::SameLine(u(186));
+        if (button("Laboratoire",125,direct?0:2,36)) {
+            stopLens();
+            direct=false;
+        }
+        ui::SameLine();
+        if (button("Lentille en jeu",143,direct?2:0,36)) direct=true;
+        const float right=ui::GetWindowWidth()-u(20);
+        if (!direct) {
+            ui::SameLine(right-u(358));
+            ui::BeginDisabled(finishing || state.running || state.live);
+            ui::SetNextItemWidth(u(110));
+            if (ui::BeginCombo("##sample","Scènes")) {
+                const char* demos[]{"Mire","Lac","Canal"};
+                int i=0;
+                for (auto* name : demos) {
+                    if (ui::Selectable(name)) { request({Task::Demo,i}); offset={}; zoomFactor=1; }
+                    ++i;
+                }
+                for (auto name : {"wesnoth","curiosity"}) {
+                    const auto path=root/"local/corpus"/std::format("{}.png",name);
+                    if (fs::exists(path) && ui::Selectable(name)) {
+                        request({Task::Load,0,path}); offset={}; zoomFactor=1;
+                    }
+                }
+                ui::EndCombo();
+            }
+            ui::SameLine();
+            if (button("Ouvrir PNG",116)) fileDialog(false);
+            ui::SameLine();
+            if (button("Exporter",116)) fileDialog(true);
+            ui::EndDisabled();
+        } else {
+            ui::SameLine(right-u(253));
+            ui::AlignTextToFramePadding();
+            ui::TextColored(accent,"Arrêt d’urgence    Ctrl + Alt + X");
+        }
+        space(3);
+        ui::Separator();
+        space(2);
+    }
+
+    void canvas(float height) {
+        auto* d=ui::GetWindowDrawList();
+        const auto start=ui::GetCursorScreenPos();
+        const ImVec2 size{ui::GetContentRegionAvail().x, std::max(height,u(105))};
+        const ImVec2 end{start.x+size.x, start.y+size.y};
+        d->AddRectFilled(start,end,IM_COL32(10,12,16,255),u(9));
+        ui::InvisibleButton("##canvas",size,ImGuiButtonFlags_MouseButtonLeft|ImGuiButtonFlags_MouseButtonRight);
+        Picture img=state.image;
+        if (!img || direct != state.live) return;
+        const bool compare=!direct && display==1 && state.step>0 && state.original;
+        const bool original=!direct && (display==0 || !state.step);
+        auto& io=ui::GetIO();
+        if (!direct && ui::IsItemHovered() && io.MouseWheel) {
+            const float was=zoomFactor;
+            zoomFactor=std::clamp(was*std::pow(1.18f,io.MouseWheel),1.f,16.f);
+            offset.x+=(io.MousePos.x-start.x-size.x*.5f-offset.x)*(1.f-zoomFactor/was);
+            offset.y+=(io.MousePos.y-start.y-size.y*.5f-offset.y)*(1.f-zoomFactor/was);
+        }
+        if (!direct && ui::IsItemActive() && ui::IsMouseDragging(ImGuiMouseButton_Right)) {
+            offset.x+=io.MouseDelta.x; offset.y+=io.MouseDelta.y;
+        }
+        const float ratio=std::min(size.x/img->width,size.y/img->height)*(direct ? 1.f : zoomFactor);
+        const ImVec2 extent{img->width*ratio,img->height*ratio};
+        const float dx=std::max(0.f,(extent.x-size.x)*.5f), dy=std::max(0.f,(extent.y-size.y)*.5f);
+        if (!direct) {
+            offset.x=std::clamp(offset.x,-dx,dx);
+            offset.y=std::clamp(offset.y,-dy,dy);
+        }
+        ImVec2 a{start.x+(size.x-extent.x)*.5f,start.y+(size.y-extent.y)*.5f};
+        if (!direct) { a.x+=offset.x; a.y+=offset.y; }
+        const ImVec2 b{a.x+extent.x,a.y+extent.y};
+        const float left=std::max(start.x,a.x), right=std::min(end.x,b.x);
+        d->PushClipRect(start,end,true);
+        d->AddImage(original ? before.get(renderer,state.original) : after.get(renderer,img),a,b);
+        if (compare) {
+            if (ui::IsItemHovered()) ui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            if (ui::IsItemActive() && ui::IsMouseDown(ImGuiMouseButton_Left))
+                settings.split=std::clamp((io.MousePos.x-left)/(right-left),.01f,.99f);
+            const float cut=left+(right-left)*settings.split;
+            d->PushClipRect(start,{cut,end.y},true);
+            d->AddImage(before.get(renderer,state.original),a,b);
+            d->PopClipRect();
+            const auto white=IM_COL32(255,255,255,240);
+            d->AddLine({cut,std::max(start.y,a.y)},{cut,std::min(end.y,b.y)},white,u(2));
+            const float cy=start.y+size.y*.5f;
+            d->AddCircleFilled({cut,cy},u(15),white,32);
+            for (float sign : {-1.f,1.f})
+                d->AddTriangleFilled({cut+sign*u(9),cy},{cut+sign*u(3),cy-u(5)},
+                                      {cut+sign*u(3),cy+u(5)},ui::GetColorU32(dark));
+        }
+        auto tag=[&](std::string value,bool onRight) {
+            const auto w=ui::CalcTextSize(value.c_str()).x;
+            const ImVec2 p{onRight ? end.x-u(29)-w : start.x+u(12),start.y+u(12)};
+            d->AddRectFilled(p,{p.x+w+u(17),p.y+u(27)},IM_COL32(20,21,26,220),u(6));
+            d->AddText({p.x+u(8),p.y+u(4)},ui::GetColorU32(ink),value.c_str());
+        };
+        if (direct) tag("Aperçu du cadre",false);
+        if (compare || original) tag("Original",false);
+        if (!direct && !original) tag(std::format("Passe {:02}",state.step),true);
+        d->PopClipRect();
+    }
+
+    void laboratory() {
+        const char* names[]{"Avant","Comparer","Après"};
+        int index=0;
+        for (auto label : names) {
+            if (button(label,index==1 ? 103.f : 78.f,display==index ? 2 : 0,30)) display=index;
+            ++index;
+            ui::SameLine();
+        }
+        ui::SetCursorPosX(ui::GetWindowWidth()-u(93));
+        if (button(std::format("{:.0f} %##zoom",zoomFactor*100).c_str(),92,0,30)) {
+            offset={}; zoomFactor=1;
+        }
+        if (ui::IsItemHovered()) ui::SetTooltip("Molette pour zoomer, clic droit pour déplacer.\nCliquer ici pour recadrer.");
+        canvas(ui::GetContentRegionAvail().y-u(108));
+        ui::AlignTextToFramePadding();
+        ui::TextColored(muted,"Passe  %02d / %02d",state.step,state.latest);
+        ui::SameLine();
+        ui::BeginDisabled(!state.latest || state.running);
+        if (button("0",36,0,29)) request({Task::Review,0});
+        ui::SameLine();
+        int chosen=std::max(1,state.step);
+        ui::SetNextItemWidth(-1);
+        if (ui::SliderInt("##history",&chosen,std::max(1,state.oldest),std::max(1,state.latest),
+                          state.latest ? "%d" : "Historique",ImGuiSliderFlags_AlwaysClamp))
+            request({Task::Review,chosen});
+        ui::EndDisabled();
+        const float unit=(avail()-32)/5;
+        if (state.running) {
+            if (button("Pause",unit*1.35f,1,39)) request(Task::Stop);
+        } else if (button(state.latest && state.latest<settings.count ? "Reprendre" : "Lancer",unit*1.35f,1,39))
+            request(Task::Run);
+        ui::SameLine();
+        ui::BeginDisabled(state.running);
+        if (button("+ 1 passe",unit,0,39)) request(Task::Step);
+        ui::SameLine();
+        if (button("Boucle",unit*.87f,0,39)) request(Task::Loop);
+        ui::SameLine();
+        if (button("Relancer",unit,0,39)) request(Task::Restart);
+        ui::EndDisabled();
+        ui::SameLine();
+        if (button("Effacer",-1,0,39)) request(Task::Reset);
+        caption("Molette pour zoomer   ·   Clic droit pour déplacer   ·   Glisser pour comparer");
+    }
+
+    void live() {
+        const bool active=lens.active();
+        const bool ready=active && state.firstFrame;
+        ui::PushFont(logo);
+        ui::TextUnformatted(active ? "Retour de la lentille" : "Placer la lentille sur le jeu");
+        ui::PopFont();
+        space();
+        if (ready) canvas(ui::GetContentRegionAvail().y-u(192));
+        else {
+            ui::BeginChild("##how",{0,ui::GetContentRegionAvail().y-u(192)},ImGuiChildFlags_AlwaysUseWindowPadding);
+            heading(active ? "Connexion en cours…" : "Jeu fenêtré ou plein écran sans bordure");
+            space();
+            ui::TextWrapped("1. Ouvrir la lentille. Déplacer le cadre orange sur le jeu et tirer ses bords pour choisir la zone.");
+            space();
+            ui::TextWrapped("2. Verrouiller le cadre pour rendre la souris au jeu. Le panneau se réduit. Appuyer à nouveau sur Ctrl + Alt + L pour le retrouver.");
+            space();
+            ui::TextWrapped("3. Figer une image pour l’explorer dans le labo. Le direct utilise une passe par image, avec mouvement nul.");
+            space();
+            ui::TextWrapped("Ouvrir la lentille efface les passes du labo et lance la capture. Aucun enregistrement automatique.");
+            ui::EndChild();
+        }
+        ui::BeginDisabled(finishing);
+        if (button(active ? "Arrêter la lentille" : "Ouvrir la lentille",-1,1,39)) {
+            if (active) stopLens(); else startLens();
+        }
+        ui::EndDisabled();
+        const float w=(avail()-16)/3;
+        ui::BeginDisabled(!ready);
+        if (button("Verrouiller",w)) lens.lock(true);
+        ui::SameLine();
+        if (button("Plein écran",w)) lens.fullscreen();
+        ui::SameLine();
+        if (button("Figer au labo",-1)) stopLens(true);
+        ui::EndDisabled();
+        space();
+        auto key=[](const char* text,const char* desc) {
+            ui::TextColored(accent,"Ctrl + Alt + %s",text);
+            ui::SameLine(u(176));
+            ui::TextUnformatted(desc);
+        };
+        key("L","Verrouiller ou déplacer");
+        key("F","Plein écran ou retour au cadre");
+        key("C","Figer la source dans le labo");
+        key("X","Couper la capture et masquer la lentille");
+    }
+
+    void controls() {
+        auto& m=settings.model;
+        auto number=[](const char* name,int& n,int maximum,const char* fmt) {
+            ui::PushID(name);
+            ui::AlignTextToFramePadding();
+            ui::TextUnformatted(name);
+            ui::SameLine(u(120));
+            ui::SetNextItemWidth(-1);
+            ui::SliderInt("##int",&n,1,maximum,fmt,ImGuiSliderFlags_AlwaysClamp);
+            ui::PopID();
+        };
+        auto group=[&](const char* label) {
+            space(1); ui::Separator(); space(1);
+            heading(label);
+        };
+        heading("DLSS 5   /   Réglages du modèle");
+        ui::BeginDisabled(direct && !settings.effect);
+        const float high=extreme ? 10.f : 1.f;
+        slider("Intensité",m.intensity,0,high);
+        slider("Tonalité",m.tone,0,high);
+        slider("Structure",m.structure,0,high);
+        ui::AlignTextToFramePadding();
+        ui::TextUnformatted("Style");
+        ui::SameLine(u(120));
+        ui::SetNextItemWidth(-1);
+        ui::Combo("##style",&m.style,"Style 0\0Style 1\0Style 2\0");
+        bool mask=m.mask!=0;
+        if (ui::Checkbox("Masque automatique",&mask)) m.mask=mask;
+        ui::Checkbox("Garder l’historique temporel",&settings.temporal);
+        if (ui::Checkbox("Étendre les forces à 10",&extreme) && !extreme) {
+            m.intensity=std::min(m.intensity,1.f);
+            m.tone=std::min(m.tone,1.f);
+            m.structure=std::min(m.structure,1.f);
+        }
+        if (extreme) ui::TextColored(accent,"Expérimental   ·   Saturation possible");
+        ui::EndDisabled();
+        if (direct) {
+            group("Direct   /   Une passe par image");
+            ui::Checkbox("Activer le modèle",&settings.effect);
+            ui::BeginDisabled(!settings.effect);
+            slider("Échelle",settings.scale,.5f,1.f,"%.2f ×");
+            ui::Checkbox("Comparer dans la lentille",&settings.compareLive);
+            if (settings.compareLive) slider("Séparation",settings.split,0,1);
+            ui::EndDisabled();
+        } else {
+            group("Série   /   Réinjection");
+            number("Passes",settings.count,100,"%d");
+            number("Cadence",settings.hz,60,"%d / s");
+            slider("Feedback",settings.feedback,0,1);
+            caption("0   Original à chaque passe");
+            caption("1   Sortie précédente intégrale");
+        }
+        group("Affichage   /   Après le modèle");
+        ui::BeginDisabled(direct && !settings.effect);
+        slider("Gain externe",settings.gain,0.f,4.f,"%.2f ×");
+        caption("Le gain ne modifie pas la passe suivante.");
+        ui::EndDisabled();
+        space();
+        if (button("Réglages d’origine",-1)) {
+            settings={};
+            extreme=false;
+            if (!direct) request(Task::Reset);
+        }
+    }
+
+    void draw() {
+        ui::SetNextWindowPos({0,0});
+        ui::SetNextWindowSize(ui::GetIO().DisplaySize);
+        ui::Begin("DLSS5IT",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|
+            ImGuiWindowFlags_NoBringToFrontOnFocus|ImGuiWindowFlags_NoSavedSettings);
+        header();
+        const auto available=ui::GetContentRegionAvail();
+        const float h=available.y-u(40);
+        ui::BeginChild("##work",{available.x-u(369),h},0,ImGuiWindowFlags_NoBackground);
+        if (direct) live();
+        else {
+            ui::BeginDisabled(state.live || finishing || !state.original);
+            laboratory();
+            ui::EndDisabled();
+        }
+        ui::EndChild();
+        ui::SameLine(0,u(18));
+        ui::BeginChild("##settings",{0,h},ImGuiChildFlags_AlwaysUseWindowPadding);
+        ui::BeginDisabled(finishing);
+        controls();
+        ui::EndDisabled();
+        ui::EndChild();
+        ui::Separator();
+        const auto& err=warning.empty()?state.error:warning;
+        if (!err.empty()) {
+            ui::TextColored(accent,"%s",err.c_str());
+            if (ui::IsItemHovered()) ui::SetTooltip("%s",err.c_str());
+        } else {
+            ui::TextColored(green,"%s",direct&&!state.live ? "En attente" : state.message.c_str());
+            ui::SameLine(0,u(22));
+            if (direct && !state.live) {
+                caption("SDR    ·    Capture à l’ouverture");
+            } else if (state.live) {
+                ui::Text("%u × %u    ·    %.1f i/s    ·    Âge %.0f ms",state.width,state.height,state.fps,state.age);
+            } else {
+                const auto x=ui::GetCursorScreenPos();
+                ui::PushClipRect(x,{ui::GetWindowWidth()-u(465),x.y+u(25)},true);
+                ui::Text("%u × %u    ·    %s",state.width,state.height,state.source.c_str());
+                ui::PopClipRect();
+            }
+            ui::SameLine(ui::GetWindowWidth()-u(435));
+            if (!direct || state.live)
+                ui::TextColored(muted,"D3D12    ·    NR %.2f ms    ·    VRAM %u Mio",state.ms,state.vram);
+        }
+        ui::End();
+    }
+};
+
+LRESULT CALLBACK events(HWND window, UINT msg, WPARAM w, LPARAM l) {
+    auto* p=reinterpret_cast<Panel*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+    if (p && ImGui_ImplWin32_WndProcHandler(window,msg,w,l)) return 1;
+    switch (msg) {
+    case WM_ERASEBKGND: return 1;
+    case WM_GETMINMAXINFO: {
+        auto* info=reinterpret_cast<MINMAXINFO*>(l);
+        info->ptMinTrackSize={LONG(u(965)),LONG(u(685))};
+        return 0;
+    }
+    case WM_CLOSE:
+        if (p) p->close=true;
+        return 0;
+    case WM_HOTKEY:
+        if (p) p->shortcut(w);
+        return 0;
+    case Overlay::geometryChanged:
+        if (p) p->studio.update(p->settings,p->lens.view());
+        return 0;
+    case WM_DROPFILES: {
+        auto drop=reinterpret_cast<HDROP>(w);
+        wchar_t path[32768]{};
+        if (p && !p->direct && !p->finishing && !p->state.running &&
+            DragQueryFileW(drop,0,path,DWORD(std::size(path)))) {
+            p->offset={}; p->zoomFactor=1;
+            p->request({Task::Load,0,path});
+        }
+        DragFinish(drop);
+        return 0;
+    }
+    }
+    return DefWindowProcW(window,msg,w,l);
+}
+
+HWND createPanel(HINSTANCE instance) {
+    WNDCLASSEXW c{};
+    c.cbSize=sizeof(c);
+    c.hInstance=instance;
+    c.lpfnWndProc=events;
+    c.lpszClassName=L"DLSS5IT.Studio";
+    c.hCursor=LoadCursorW(nullptr,IDC_ARROW);
+    RegisterClassExW(&c);
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
+    const int width=work.right-work.left, height=work.bottom-work.top;
+    scale=std::max(1.f,std::min({GetDpiForSystem()/96.f,width/1450.f,height/895.f,2.5f}));
+    const int w=std::min(int(u(1170)),width), h=std::min(int(u(860)),height);
+    const auto hwnd=CreateWindowExW(WS_EX_LAYERED,c.lpszClassName,L"DLSS5IT   ·   Laboratoire et lentille",
+        WS_OVERLAPPEDWINDOW,work.right-w-std::min(40,width-w),work.top+(height-h)/2,
+        w,h,nullptr,nullptr,instance,nullptr);
+    if (!hwnd) throw std::runtime_error("Fenêtre indisponible");
+    SetLayeredWindowAttributes(hwnd,0,255,LWA_ALPHA);
+    const BOOL useDark=TRUE;
+    DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&useDark,sizeof(useDark));
+    return hwnd;
+}
+
+#ifdef LENS_UI_TEST
+#include "ui_smoke.hpp"
+#endif
+
+int run(HINSTANCE instance, std::wstring_view mode) {
+    auto hwnd=createPanel(instance);
+    IMGUI_CHECKVERSION();
+    ui::CreateContext();
+    std::string error;
+    {
+        Panel p(hwnd);
+        p.init();
+        SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(&p));
+        ShowWindow(hwnd,SW_SHOWNORMAL);
+        ShowWindow(hwnd,SW_SHOW);
+        if (mode==L"--demo") p.request(Task::Run);
+#ifdef LENS_UI_TEST
+        std::unique_ptr<Smoke> test;
+        if (mode==L"--smoke" || mode==L"--preview-test") test=std::make_unique<Smoke>(p,mode==L"--smoke");
+#else
+        (void)mode;
+#endif
+        while (!p.close) {
+            MSG msg{};
+            while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
+                if (msg.message==WM_QUIT) p.close=true;
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if (p.close) break;
+            try {
+                p.tick();
+                const bool visible=!IsIconic(hwnd);
+                if (visible) {
+                    ImGui_ImplDX11_NewFrame();
+                    ImGui_ImplWin32_NewFrame();
+                    ui::NewFrame();
+                    p.draw();
+                    ui::Render();
+                    p.renderer.render(hwnd);
+                }
+#ifdef LENS_UI_TEST
+                if (test) test->poll(p);
+#endif
+                if (visible) {
+                    const auto hr=p.renderer.swap->Present(1,0);
+                    check(hr);
+                    if (hr==DXGI_STATUS_OCCLUDED) Sleep(20);
+                } else MsgWaitForMultipleObjectsEx(0,nullptr,15,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            } catch (const std::exception& e) { error=e.what(); break; }
+        }
+        // DXGI can synchronously message its HWND when presenting or releasing
+        // a swap chain. Keep servicing those messages until the worker exits.
+        p.lens.hide();
+        p.studio.shutdown();
+        ShowWindow(hwnd,SW_HIDE);
+        while (!p.studio.done()) {
+            MSG msg{};
+            while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            MsgWaitForMultipleObjectsEx(0,nullptr,10,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+        }
+        SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);
+        ImGui_ImplDX11_Shutdown();
+        ImGui_ImplWin32_Shutdown();
+    }
+    ui::DestroyContext();
+    DestroyWindow(hwnd);
+    if (!error.empty()) throw std::runtime_error(error);
+    return 0;
+}
+} // namespace
+
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const auto init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    int result=1;
+    try {
+        result=run(instance,args);
+    } catch (const std::exception& e) {
+        if (std::wstring_view(args).starts_with(L"--")) {
+            std::ofstream(projectRoot()/"local/ui-test.log",std::ios::app)<<"FAIL "<<e.what()<<'\n';
+        } else {
+            wchar_t message[2048]{};
+            MultiByteToWideChar(CP_UTF8,0,e.what(),-1,message,int(std::size(message)));
+            MessageBoxW(nullptr,message,L"DLSS5IT",MB_OK|MB_ICONERROR);
+        }
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    return result;
+}
