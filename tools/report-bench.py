@@ -106,7 +106,7 @@ def unwrapped(code, origin):
     return origin + (code - origin + 32768) % 65536 - 32768
 
 
-def journal(folder):
+def journal(folder, interrupted=False):
     """Match the companion log saved by tools/sources.ps1, never the transient UI log."""
     paths = [folder / "ui-test.log", *folder.parent.glob("sources-*/*-video/ui-test.log")]
     for path in paths:
@@ -116,13 +116,21 @@ def journal(folder):
             header = file.readline().strip()
             if header.startswith(folder.name + " "):
                 rows = [line.strip() for line in file if line.strip()]
-                require(rows and rows.pop() == "OK", "journal sans confirmation de fermeture")
+                if interrupted:
+                    require(rows and rows.pop() == "FAIL Invalid geometry or interruption in benchmark",
+                            "la série précédente ne se termine pas sur une interruption de capture")
+                    require(rows and rows[-1].startswith("discard incomplete trial at "),
+                            "dernière tentative non identifiée")
+                else:
+                    require(rows and rows.pop() == "OK", "journal sans confirmation de fermeture")
                 complete = []
                 discards = 0
                 for i, row in enumerate(rows):
                     if row.startswith("discard incomplete trial at "):
-                        require(complete and complete[-1].startswith("warm ") and i + 1 < len(rows)
-                                and complete[-1] == rows[i+1], "reprise de mesure incohérente")
+                        require(complete and complete[-1].startswith("warm ")
+                                and ((interrupted and i+1 == len(rows)) or
+                                     (i+1 < len(rows) and complete[-1] == rows[i+1])),
+                                "reprise de mesure incohérente")
                         complete.pop()
                         discards += 1
                     else:
@@ -140,10 +148,25 @@ class Series:
     notes: str
 
 
-def load(folder, duration, repeats, native):
+def load(folder, duration, repeats, native, continuation=()):
     quick = repeats == 1
-    frames = read_csv(folder / "frames.csv", Frame, quick)
-    resources = read_csv(folder / "resources.csv", Load, quick)
+    frames, resources, logs = {}, {}, []
+    require(not (quick and continuation), "reprise interdite pour les mesures courtes")
+    for i, part in enumerate([folder, *continuation]):
+        samples = read_csv(part / "frames.csv", Frame, quick)
+        counters = read_csv(part / "resources.csv", Load, quick)
+        require(list(samples) == list(counters) and not (frames.keys() & samples.keys()),
+                "relevés incomplets ou en double dans la reprise")
+        trace = journal(part, i < len(continuation))
+        require(not continuation or trace, "journal de reprise absent")
+        if trace:
+            path, header, lines, discards = trace
+            require(len(lines) == 2 * len(samples), "journal incompatible avec le nombre d’essais")
+            require(not logs or header.split(" ", 1)[1] == logs[0][1].split(" ", 1)[1],
+                    "changement de configuration entre sessions")
+            logs.append(trace)
+        frames.update(samples)
+        resources.update(counters)
     require((0, 1) in frames and (0, 1) in resources, "profil initial absent")
     first = frames[0, 1][0]
     monitor = first.passes == 1
@@ -157,19 +180,24 @@ def load(folder, duration, repeats, native):
     expected = [(i, n) for i in range(len(sizes)) for n in range(1, repeats + 1)]
     require(list(frames) == expected == list(resources),
             f"profils ou essais incomplets, {len(sizes)} profils × {repeats} essai(s) attendus")
-    trace = journal(folder)
+    trace = logs[0] if logs else None
     notes = "Journal compagnon absent. Les profils sont déduits des CSV."
     if trace:
-        path, header, lines, discards = trace
+        path, header = trace[:2]
+        lines = [line for log in logs for line in log[2]]
+        discards = sum(log[3] for log in logs)
         pattern = rf"\S+ window=(\d+x\d+) monitor={int(monitor)} quick={int(quick)} cores={cores}"
         match = re.fullmatch(pattern, header)
         require(match and len(lines) == 2 * len(expected), "journal incompatible avec la série")
         require(monitor or match[1] == f"{first.width}x{first.height}", "fenêtre et capture de tailles différentes")
-        notes = f"Fenêtre {match[1]}, journal `{path.parent.relative_to(folder.parent).as_posix()}/ui-test.log`."
+        notes = f"Fenêtre {match[1]}. "
+        for log, identity, pairs_, _ in logs:
+            notes += (f"Série `{identity.split()[0]}`, {len(pairs_)//2} essai(s) complet(s), "
+                      f"journal `{log.parent.relative_to(folder.parent).as_posix()}/ui-test.log`. ")
         if discards:
-            notes += f" Le banc a écarté puis relancé {discards} tentative(s) interrompue(s)."
+            notes += f"Le banc a écarté {discards} tentative(s) interrompue(s)."
         video = path.with_name("video.log")
-        if video.is_file():
+        if len(logs) == 1 and video.is_file():
             match = re.fullmatch(r"present_calls=(\d+) timer_skips=(\d+) last_index=(\d+)",
                                  video.read_text(encoding="utf-8").strip())
             if match:
@@ -364,14 +392,19 @@ def main():
     parser.add_argument("folders", nargs="+", type=Path, help="dossiers runs/bench-…")
     parser.add_argument("--quick", action="store_true", help="un seul essai de 3,5 s par profil")
     parser.add_argument("--native-height", type=int, default=2160, help="hauteur native attendue en plein écran")
+    parser.add_argument("--resume", nargs=2, action="append", default=[], type=Path, metavar=("INITIAL", "SUITE"),
+                        help="session interrompue présente dans la liste et dossier de sa reprise")
     parser.add_argument("-o", "--output", type=Path, help="fichier Markdown, sinon sortie standard")
     args = parser.parse_args()
     duration, repeats = (3500, 1) if args.quick else (60000, 3)
     series = []
+    if any(first not in args.folders for first, _ in args.resume):
+        parser.error("la session initiale de chaque reprise doit figurer dans la liste des séries")
     for folder in args.folders:
         try:
             require(args.native_height >= 720, "hauteur native inférieure à 720")
-            series.append(load(folder, duration, repeats, args.native_height))
+            series.append(load(folder, duration, repeats, args.native_height,
+                               [part for first, part in args.resume if first == folder]))
         except (OSError, ValueError, OverflowError, csv.Error) as exc:
             parser.error(f"{folder} — {exc}")
     text = report(series, duration, repeats)

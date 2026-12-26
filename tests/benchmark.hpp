@@ -99,6 +99,17 @@ struct Benchmark {
                 if (h<=GetSystemMetrics(SM_CYSCREEN) && (runs.empty() || runs.back().height!=h))
                     runs.push_back({1,false,false,h});
         } else runs={{0},{1},{2},{3},{1,true,false},{1,true,true}};
+        // Continue a long series at the first trial which was not flushed
+        // before a foreground interruption. Always use a new output folder.
+        if (const auto sep=arg.find(L"=");sep!=arg.npos) {
+            const auto part=arg.substr(sep+1);
+            if (quick || part.empty() || part.size()>2 || part.find_first_not_of(L"0123456789")!=arg.npos)
+                throw std::invalid_argument("Invalid benchmark offset");
+            const auto skip=std::stoul(std::wstring(part));
+            if (skip>=runs.size()*3) throw std::invalid_argument("Offset beyond benchmark");
+            index=skip/3;
+            trial=1+int(skip%3);
+        }
         p.studio.measureClip(source.win);
         p.direct=true;
         deadline=GetTickCount64()+35000;
@@ -139,7 +150,8 @@ struct Benchmark {
             return;
         }
         const auto run=runs.at(index);
-        if (!source.ready(p,mode) || s.livePasses!=run.n || (full && int(s.height)!=run.height)) {
+        if (!source.ready(p,mode) || s.livePasses!=run.n || GetForegroundWindow()!=source.win ||
+            (full && int(s.height)!=run.height)) {
             if (start || now>deadline) {
                 log<<"discard incomplete trial at "<<(start && now>start ? now-start : 0)
                    <<" ms active="<<p.lens.active()<<" visible="<<IsWindowVisible(p.lens.handle())
