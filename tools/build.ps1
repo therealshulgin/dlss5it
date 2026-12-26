@@ -1,0 +1,23 @@
+param(
+    [ValidateSet('Debug', 'Release')] [string]$Config = 'Release',
+    [switch]$WithoutNgx,
+    [switch]$GpuTests
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vs) { throw 'MSVC x64 tools not found' }
+$bin = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin'
+$cmake = Join-Path $bin 'cmake.exe'
+$ctest = Join-Path $bin 'ctest.exe'
+$ngx = if ($WithoutNgx) { 'OFF' } else { 'ON' }
+$build = Join-Path $root "build/$Config-$ngx"
+& $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A x64 "-DLENS_NGX=$ngx"
+if ($LASTEXITCODE) { throw 'Configure failed' }
+& $cmake --build $build --config $Config --parallel 1
+if ($LASTEXITCODE) { throw 'Build failed' }
+$filter = if (-not $GpuTests) { @('-LE','gpu') } else { @() }
+& $ctest --test-dir $build -C $Config --output-on-failure @filter
+if ($LASTEXITCODE) { throw 'Tests failed' }
+Write-Output "Ready: $build\$Config\lens-bench.exe"

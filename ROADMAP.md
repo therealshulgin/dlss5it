@@ -2,14 +2,14 @@
 
 [Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État initial du 26 décembre 2026
 
-**Prochaine décision** — Valider une passe de DLSS-NR sur la RTX 4090 avec un PNG local. L’objectif prioritaire est de pouvoir observer une dérive sur dix générations contrôlées. La fluidité en jeu constitue une seconde validation indépendante.
+**J1 validé sur RTX 4090** — [Mesures et commandes](docs/BANC.md). La prochaine expérience compare la dérive sur dix générations contrôlées. La fluidité en jeu constitue une seconde validation indépendante.
 
 ## Vue d’ensemble
 
 | Jalon | Livrable observable | Dépend de | État |
 |---|---|---|---|
 | J0 | Conception, inventaire et protocole | — | Documenté |
-| [J1](#j1) | Une image traitée par le modèle, avec preuve d’exécution | J0 | À faire en premier |
+| [J1](#j1) | Une image traitée par le modèle, avec preuve d’exécution | J0 | Validé |
 | [J2](#j2) | Dix passes comparables, réglages isolés et exports | J1 | À faire |
 | [J3](#j3) | Laboratoire interactif, feedback et séries longues | J2 | À faire |
 | [J4](#j4) | Lentille alignée et traversante, sans traitement neuronal | J0 | Indépendant de J1 |
@@ -30,12 +30,12 @@ L’ordre conseillé pour une personne est J1 → J2 → J3 → J4 → J5 → J6
 
 ### Premier lot de travail, dans l’ordre
 
-1. [ ] Créer le projet CMake C++20 x64, un exécutable de test et une cible de tests automatisés. Vérifier la compilation depuis un dossier de build vide en Debug et Release. Documenter les commandes réellement validées.
-2. [ ] Énumérer les adaptateurs, sélectionner explicitement la 4090 et produire un journal GPU, pilote, LUID, versions SDK, budget mémoire et mode de diagnostic D3D12.
-3. [ ] Générer une mire SDR avec repères dans les coins, aplats et dégradés. Valider le trajet PNG → texture → copie → PNG puis les conversions seules. Comparer les pixels décodés, sans comparer les octets compressés.
-4. [ ] Vérifier séparément le chemin, l’architecture x64, l’empreinte, la signature et les dépendances du modèle choisi. Tester les cas chemin absent et empreinte inattendue avant tout chargement. Vérifier l’interface NGX et la gestion de durée de vie.
-5. [ ] Initialiser le modèle dans le banc, créer la fonctionnalité, évaluer une image texturée puis attendre la fin du travail GPU avant lecture. Journaliser les codes de retour de chaque étape. Libérer les ressources et recommencer dans un processus neuf.
-6. [ ] Produire l’original, la conversion témoin, la sortie NR et une carte des différences. Mesurer temps de création, coût GPU d’une passe après chauffe, variation de mémoire et répétabilité.
+1. [x] Créer le projet CMake C++20 x64, un exécutable de test et une cible de tests automatisés. Vérifier la compilation depuis un dossier de build vide en Debug et Release. Documenter les commandes réellement validées.
+2. [x] Énumérer les adaptateurs, sélectionner explicitement la 4090 et produire un journal GPU, pilote, LUID, versions SDK, budget mémoire et mode de diagnostic D3D12.
+3. [x] Générer une mire SDR avec repères dans les coins, aplats et dégradés. Valider le trajet PNG → texture → copie → PNG puis les conversions seules. Comparer les pixels décodés, sans comparer les octets compressés.
+4. [x] Vérifier séparément le chemin, l’architecture x64, l’empreinte, la signature et les dépendances du modèle choisi. Tester les cas chemin absent et empreinte inattendue avant tout chargement. Vérifier l’interface NGX et la gestion de durée de vie.
+5. [x] Initialiser le modèle dans le banc, créer la fonctionnalité, évaluer une image texturée puis attendre la fin du travail GPU avant lecture. Journaliser les codes de retour de chaque étape. Libérer les ressources et recommencer dans un processus neuf.
+6. [x] Produire l’original, la conversion témoin, la sortie NR et une carte des différences. Mesurer temps de création, coût GPU d’une passe après chauffe, variation de mémoire et répétabilité.
 
 **Pour passer à J2**, la copie brute doit être fidèle au pixel près. La sortie NR doit être écrite, de taille correcte, finie, non uniforme sur la scène texturée, et distincte de la conversion seule au-delà du bruit de répétition. Vérifier sur au moins deux scènes et exclure une simple erreur de gamma ou de canaux. Le chemin en échec doit produire un code de sortie non nul et nommer l’étape fautive.
 
@@ -127,4 +127,5 @@ Prioriser ces pistes à partir des mesures, sans retarder la première preuve.
 
 | Date | Jalon | Révision ou repère | Résultat et preuve |
 |---|---|---|---|
-| 2026-12-26 | J0 | Conception initiale | Inventaire statique, architecture et protocole consignés. [Empreintes et limites](docs/TECHNIQUE.md#inventaire). Aucun essai d’inférence. |
+| 2026-12-26 | J0 | `d820f88` | Inventaire statique, architecture et protocole consignés. [Empreintes et limites](docs/TECHNIQUE.md#inventaire). Aucun essai d’inférence. |
+| 2026-12-26 | J1 | Banc initial | [Essais J1](docs/BANC.md) sur RTX 4090, pilote 621.01. Debug et Release testés, modèle 310.8.0.0. Rejeu du lac identique dans un processus neuf. |

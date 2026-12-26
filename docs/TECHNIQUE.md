@@ -2,7 +2,7 @@
 
 [Accueil](../README.md) · [Feuille de route](../ROADMAP.md) · Révision initiale du 26 décembre 2026
 
-**Décision à prendre au premier essai** — La RTX 4090 peut-elle produire une image DLSS 5 Neural Rendering vérifiable depuis notre propre processus Direct3D 12, avec la DLL locale et sans jeu lancé ? Tout le traitement neuronal du projet dépend de cette preuve.
+**J1 validé le 26 décembre 2026** — [Le banc D3D12](BANC.md) a produit une image DLSS 5 Neural Rendering vérifiable sur RTX 4090 avec la DLL locale, sans jeu lancé. Les sections suivantes décrivent la conception cible. La [feuille de route](../ROADMAP.md) indique ce qui a été exécuté.
 
 [Expérience utilisateur](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Performances](#mesures) · [Risques](#risques)
 
@@ -31,7 +31,7 @@ Un raccourci global de sortie doit rester actif même en mode traversant. En cas
 
 ### Vérifié localement
 
-Relevé en lecture seule le 26 décembre 2026. Aucune DLL des archives n’a été chargée. Les empreintes portent sur les **fichiers décompressés en mémoire**, ce qui permet de les reconnaître si les archives changent de nom.
+Relevé en lecture seule le 26 décembre 2026. Lors de cet inventaire initial, aucune DLL des archives n’a été chargée. Les essais suivants sont documentés dans le [journal du banc](BANC.md). Les empreintes portent sur les **fichiers décompressés en mémoire**, ce qui permet de les reconnaître si les archives changent de nom.
 
 | Élément | Valeur relevée |
 |---|---|
@@ -39,7 +39,7 @@ Relevé en lecture seule le 26 décembre 2026. Aucune DLL des archives n’a ét
 | GPU | GeForce RTX 4090, 24 564 Mio signalés par `nvidia-smi`, pilote 621.01 |
 | Compilation | Visual Studio Build Tools 2022, MSVC 19.44, CMake 3.31.6 fourni par Visual Studio, Ninja présent |
 | Shaders | Windows SDK 10.0.26100.0, DXC 1.8.2502.11 |
-| À vérifier lors du premier build | En-têtes et bibliothèques NGX nécessaires, versions choisies, compilation et exécution d’un test D3D12 |
+| Premier build vérifié | NGX API 0x15, MSVC 19.44, Debug et Release, test D3D12 réussi |
 
 Le chemin source a pour dernier dossier `DLSS5 pour Mango\DLSS5 modded files`. Il reste externe au dépôt. La configuration locale devra accepter un chemin explicite sans dépendre d’une lettre de lecteur.
 
