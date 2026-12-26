@@ -1,69 +1,147 @@
-# DLSS5IT
+<p align="center">
+  <img src="assets/dlss5it.svg" width="82" height="82" alt="">
+</p>
 
-Une lentille Windows pour appliquer **DLSS 5 Neural Rendering** à une zone du bureau et observer comment l’image évolue quand le modèle retraite sa propre sortie.
+<h1 align="center">DLSS5IT</h1>
 
-**V1.1 locale · 26 décembre 2026** · Les trois modes proposent **NVIDIA Optical Flow**, une **stabilisation temporelle** et la **protection du HUD**. Chaque option possède son propre interrupteur. Le direct permet de choisir **1 à 100 passes par image**. Le dépôt ne fournit ni modèle ni bibliothèque NVIDIA.
+<p align="center">
+  <strong>Apply DLSS 5 Neural Rendering to a Windows app, then see what happens on the next pass.</strong>
+</p>
 
-## Essayer la lentille
+<p align="center">
+  <a href="#build">Build</a> ·
+  <a href="#add-your-own-dll">Bring your own DLL</a> ·
+  <a href="#first-run">First run</a> ·
+  <a href="#shortcuts">Shortcuts</a> ·
+  <a href="docs/STUDIO.md">Guide en français</a>
+</p>
 
-Sur ce poste, ouvrir **`build/V1.1/Release/DLSS5IT.exe`**. L’interface démarre en anglais. Le sélecteur **EN / FR** en haut à droite permet de passer au français à tout moment. Le choix reste enregistré. En anglais, choisir **Live → Floating window → Open window**.
+![DLSS5IT Lab comparing the original Canal scene on the left with its tenth neural rendering pass on the right](docs/images/lab-canal.png)
 
-Commencer à **1×**. La capture démarre uniquement à la demande. Laisser l’exécutable dans le projet à côté de son adaptateur `lens-nvngx.dll`. Le modèle privé est chargé depuis `local/model/`.
+*The built-in Canal scene after ten passes. Look at the windows, then the reflections. In Lab you can drag the divider and step back to see when the details started to change.*
 
-| Pour… | Choisir | Puis… |
-|---|---|---|
-| Déplacer des photos, fenêtres ou vidéos sous une loupe fixe | **Fenêtre flottante** | Cliquer sur **Ouvrir la fenêtre**, la placer par la barre de titre et régler **Opacité**. Les bords permettent de la redimensionner. |
-| Suivre un jeu fenêtré | **Fenêtre suivie** | Choisir le jeu dans **Source**, cliquer sur **Suivre la fenêtre** puis **Jouer** |
-| Étendre le traitement à l’écran | **Plein écran** | Sur l’écran 4K de test, essayer 33 % pour un calcul 720p. Cliquer sur **Activer le plein écran** |
+**Live** puts a transparent, resizable window over a game, photo or video. **Lab** lets you freeze a frame, feed the output back into the model and compare individual passes. Both use the final pixels Windows can capture. DLSS5IT runs outside the game, with no access to its geometry, depth buffer or native motion vectors.
 
-**Bureau à distance** est activé par défaut dans **Direct → Rendu**. Le panneau reste ouvert à côté de la fenêtre flottante, qui traite automatiquement une application à la fois. Pour inclure tout le bureau en local, désactiver cette option avant la capture. Windows peut alors masquer DLSS5IT dans une diffusion.
+> [!IMPORTANT]
+> This experimental build targets **Windows 11 x64 and a GeForce RTX 4090**. The [GPU selector](src/gpu.cpp) explicitly looks for `RTX 4090`. Neural rendering requires one specific, modified **`nvngx_dlssnr.dll`**. The repository and build scripts **do not include or download the model DLL**. [Check compatibility](#add-your-own-dll) before you build.
 
-**Ctrl + Alt + X** arrête la capture. **Ctrl + Alt + L** bascule le verrou de la fenêtre flottante ou affiche et masque le panneau dans les deux autres modes. **Ctrl + Alt + F** étend au moniteur et revient au mode précédent. **Ctrl + Alt + E** coupe ou réactive l’effet.
+## Live
 
-Dans **Direct → Rendu**, commencer avec **Équilibré** pour le mouvement et **0,60** pour la stabilité. Activer **Protection du HUD** puis tracer sur l’aperçu les zones à garder intactes. **Terminer le tracé** ferme l’éditeur et laisse la protection active. [Guide des trois réglages](docs/STUDIO.md#effets).
+| Floating window | HUD protection |
+|:---:|:---:|
+| [![Live tab with the floating window controls, opacity and pass count](docs/images/live.png)](docs/images/live.png) | [![Live HUD editor with one protected region and motion controls enabled](docs/images/hud-editor.png)](docs/images/hud-editor.png) |
+| Move the window by its title bar, resize it by the edges and blend the result with the original. | Draw up to four regions to keep text, health bars or subtitles unchanged. |
 
-Pour faire varier la force, ouvrir **Modèle**. Pour réinjecter le résultat, choisir **10×** ou ajuster le nombre de passes. **Ctrl + Alt + Page haut** ajoute une passe et **Ctrl + Alt + Page bas** en retire une. Chaque nouvelle capture amorce sa propre série, sauf si l’on active volontairement la boucle.
+Choose a capture mode in **Live**.
 
-**Ctrl + Alt + C** envoie l’image brute au laboratoire et calcule la première passe. Choisir dix passes puis **Reprendre**, et glisser le séparateur. **Boucle** continue jusqu’à la pause. **Retour au direct** reprend la capture.
+- **Floating window** → **Open window** opens a second window and keeps the controls visible. Place it over a game, photo or video. No source picker is needed.
+- **Track window** → choose a **Source** → **Start tracking** follows the app as it moves or resizes. Tracking pauses when the app is minimized or loses the foreground to another app.
+- **Full screen** → **Go full screen** hides the panel. Press **Ctrl + Alt + L** to bring it back.
 
-## Documentation
+In all three modes, use **Rendering** to change the pass count from **1 to 100** while capture is running. You can toggle **NVIDIA Optical Flow** (optional build), **Temporal stabilization** and **HUD protection** independently. Open **Model** to adjust intensity, tone and structure.
 
-| Pour… | Ouvrir |
+Leave **Remote desktop** on for Moonlight, Parsec or screen sharing. This is the default. Floating and full-screen modes process one application at a time, prioritizing the window under the center. The rest stays transparent. Window capture can reveal parts of that application covered by other windows.
+
+For the whole desktop on a local monitor, stop capture and turn **Remote desktop** off. Windows then excludes DLSS5IT from desktop capture to prevent feedback. This can hide the panel and output from a remote viewer. **Ctrl + Alt + X** stops capture and restores the panel.
+
+## Build
+
+Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK. The tested SDK is `10.0.26100.0`.
+
+```powershell
+git clone https://github.com/therealshulgin/dlss5it.git
+Set-Location dlss5it
+.\tools\get-ngx.ps1
+.\tools\build.ps1 -Studio -Config Release
+```
+
+[The NGX setup script](tools/get-ngx.ps1) fetches pinned SDK headers and link libraries. [The build script](tools/build.ps1) prepares Dear ImGui, compiles the app and runs the CPU tests. These dependencies are verified locally under `local/`. You can build and run the tests without the model.
+
+**Optional NVIDIA Optical Flow** requires the CUDA Toolkit. With the toolkit installed, use the following build command to enable hardware motion estimation and run the GPU tests. Temporal stabilization and HUD protection also work without Optical Flow.
+
+```powershell
+.\tools\build.ps1 -Studio -Optical -Config Release -GpuTests
+```
+
+## Add your own DLL
+
+The [loader](src/model_file.cpp) accepts a single x64 build of `nvngx_dlssnr.dll` (file version `310.8.0.0`). Other files can have the same name and version. The **SHA-256 must match**.
+
+> [!WARNING]
+> The tested community build is modified. Windows reports an Authenticode `HashMismatch`. A matching SHA-256 identifies the exact file tested here. It cannot establish that the file is safe. Only use a copy you trust and are authorized to use.
+
+1. From the repository root, create the private model directory.
+   ```powershell
+   New-Item -ItemType Directory -Force -Path .\local\model | Out-Null
+   ```
+2. Copy your own file to **`local\model\nvngx_dlssnr.dll`**. Keep the generated `lens-nvngx.dll` next to the executable. That file is the project's adapter.
+3. Check the model before launching.
+   ```powershell
+   Get-FileHash -LiteralPath .\local\model\nvngx_dlssnr.dll -Algorithm SHA256
+   ```
+
+Compare the result with this SHA-256 value. Uppercase and lowercase letters are equivalent.
+
+```text
+8270b350cd82de5ce89806872cdd6b6a9249b80836b91bbeb3573470744cc206
+```
+
+If the digest differs, stop here. The loader will reject that file. Keep the model private and out of commits, release archives and issue attachments.
+
+```text
+dlss5it/
+├── local/model/
+│   └── nvngx_dlssnr.dll      Your private copy
+└── build/Release-ON/Release/
+    ├── DLSS5IT.exe           Desktop app
+    └── lens-nvngx.dll        Built from this repository
+```
+
+## First run
+
+Launch from the repository root. Opening the panel does not start desktop capture.
+
+```powershell
+.\build\Release-ON\Release\DLSS5IT.exe
+```
+
+1. **Check the model.** Open **Lab** and click **+ 1 pass** on the built-in Canal scene. Choose **Compare** and drag the divider. This exercises the model without capturing your desktop.
+2. **Try the overlay.** Open a photo, then choose **Live → Floating window → Open window**. Start at **1×** and **100%** scale. Cover half of the photo and press **Ctrl + Alt + E** to compare.
+3. **Explore repeated passes.** Try **3×** or **10×**. Each new live frame starts a fresh sequence. **Live loop** carries feedback across frames. Higher pass counts cost frames per second and can invent detail.
+4. **Inspect a result.** Press **Ctrl + Alt + C** to bring the unprocessed frame into Lab. Use **Run**, **Loop** or **+ 1 pass**. Export a PNG and its settings before returning to Live.
+
+**EN / FR** switches languages immediately. **Reset settings** restores the rendering, model and display defaults. It keeps saved profiles, language and Lab history. An active Lab series pauses and live capture continues.
+
+## Shortcuts
+
+| While capturing | Action |
 |---|---|
-| Installer, régler et dépanner l’application | [Guide d’utilisation](docs/STUDIO.md) |
-| Examiner les dérives de la première à la 200ᵉ passe | [Dérives visuelles](docs/DERIVES.md) |
-| Comparer les vecteurs nuls et le mouvement estimé | [Mesures de stabilité temporelle](docs/MOUVEMENT.md) |
-| Choisir un profil de mouvement | [Optical Flow en direct et banc de comparaison](docs/OPTICAL-FLOW.md) |
-| Comprendre le délai de la V1.1 après capture et entre applications | [Mesures de latence](docs/LATENCE.md) |
-| Voir les contrôles d’alignement, les erreurs provoquées et les limites | [Rapport de validation](docs/VALIDATION.md) |
-| Vérifier les sources et les nombres de passes essayés dans chaque mode | [Matrice de compatibilité](docs/COMPATIBILITE.md) |
-| Choisir un réglage pour jouer, traiter des photos ou regarder des vidéos | [Recommandations et performances RTX 4090](docs/PERFORMANCES.md) |
-| Comprendre les choix techniques, les trois modes d’affichage et les expériences | [Dossier technique](docs/TECHNIQUE.md) |
-| Suivre le développement, ses dépendances et ses critères de validation | [Feuille de route](ROADMAP.md) |
-| Examiner les effets sur une capture de jeu et une photo | [Corpus et mesures J2](docs/CORPUS.md) |
-| Identifier la bonne DLL locale | [Inventaire et empreintes](docs/TECHNIQUE.md#inventaire) |
-| Comparer dix passes dans des conditions reproductibles | [Protocole expérimental](docs/TECHNIQUE.md#protocole) |
-| Consulter le détail du premier jalon | [Premier lot de travail](ROADMAP.md#premier-lot) |
+| **Ctrl + Alt + X** | Stop capture and restore the panel |
+| **Ctrl + Alt + E** | Toggle neural rendering |
+| **Ctrl + Alt + Page Up / Page Down** | Add or remove one pass, from 1 to 100 |
+| **Ctrl + Alt + L** | Lock or unlock the floating window, or toggle the panel in the other modes |
+| **Ctrl + Alt + F** | Switch to full screen or return to the previous mode |
+| **Ctrl + Alt + C** | Freeze the original frame in Lab |
 
-## Lancer une série locale
+## Experiments and limits
 
-Après la [configuration du banc](docs/BANC.md), lancer cette commande dans PowerShell 7, puis ouvrir le fichier `comparaison.html` indiqué à la fin.
+Windowed and borderless apps on a single SDR display are the tested setup. Exclusive full screen, HDR and mixed-DPI displays remain unverified. Protected content may appear black. Capturing a finished frame also means motion must be estimated and the model receives a constant depth value.
+
+To compare four ten-pass series on the same scene, run the command below and open `comparaison.html` in the new `runs/lab-*` directory. Generated images, logs and local settings stay outside Git.
 
 ```powershell
 .\tools\lab.ps1 -Scene canal -Passes 10
 ```
 
-[Explorer 100 passes, ajuster la force ou utiliser son propre PNG](docs/BANC.md#laboratoire).
+The engineering notes and measurement reports are in French.
 
-## Deux usages
+| Topic | Documentation |
+|---|---|
+| Getting started | [User guide](docs/STUDIO.md) · [Compatibility](docs/COMPATIBILITE.md) · [Validation](docs/VALIDATION.md) |
+| Image experiments | [Visual drift up to 200 passes](docs/DERIVES.md) · [Test images](docs/CORPUS.md) · [Command-line lab](docs/BANC.md) |
+| Motion and timing | [Optical Flow](docs/OPTICAL-FLOW.md) · [Motion estimation](docs/MOUVEMENT.md) · [Latency](docs/LATENCE.md) · [Performance](docs/PERFORMANCES.md) |
+| Internals | [Architecture](docs/TECHNIQUE.md) · [Test sources](docs/SOURCES.md) · [Roadmap](ROADMAP.md) · [Test plan](docs/PLAN-V1.md) |
 
-- **Direct** · Suivre une fenêtre de jeu ou traiter une zone du moniteur avec une fenêtre flottante transparente, déplaçable et extensible à tout l’écran.
-- **Laboratoire** · Figer une image, pousser les réglages, avancer passe par passe, comparer avec l’original et exporter le PNG sélectionné. En boucle continue, régler la part de la sortie précédente réinjectée à chaque étape. Le banc en ligne de commande permet d’exporter toute la séquence.
+## License
 
-## Première mesure
-
-Une passe de DLSS-NR sur deux scènes de 512 × 512 pixels prend environ 2,26 ms GPU après chauffe, hors capture et transferts. Les cinq répétitions d’une même scène donnent un écart RGB nul. [Résultats et protocole](docs/BANC.md).
-
-## Dépôt local
-
-Le projet cible Windows x64, C++20, CMake, Direct3D 12, HLSL et Dear ImGui. Les fichiers privés restent hors du suivi Git. Les entrées de test personnelles vont dans `local/`, les résultats dans `runs/` et les compilations dans `build/`. Conserver les archives tierces à leur emplacement d’origine.
+DLSS5IT's original code is available under the [MIT License](LICENSE). Third-party SDKs, libraries and the user-supplied model remain subject to their own terms. This is an independent project with no NVIDIA affiliation.

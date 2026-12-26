@@ -40,7 +40,7 @@ Les trois modes du panneau **Direct** partagent le même moteur de traitement. L
 | Shaders | DXC 1.8.2502.11 installé. Le projet compile ses shaders HLSL avec `D3DCompile`, cible `cs_5_1`. |
 | Intégration | API NGX 0x15, fonctionnalité 18, Dear ImGui 1.91.9b |
 
-L’inventaire initial des archives du dossier externe `DLSS5 pour Mango\DLSS5 modded files` s’est fait en lecture seule. Les empreintes portent sur les fichiers décompressés. Les [essais J1](BANC.md) documentent ensuite le chargement effectif de la variante retenue.
+L’inventaire initial des archives privées hors dépôt s’est fait en lecture seule. Les empreintes portent sur les fichiers décompressés. Les [essais J1](BANC.md) documentent ensuite le chargement effectif de la variante retenue.
 
 | Archive abrégée | Fichier | Version | Utilisation |
 |---|---|---|---|

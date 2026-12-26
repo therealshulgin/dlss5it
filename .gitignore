@@ -6,7 +6,9 @@
 /logs/
 /external/private/
 *.local.json
-*.dll
+*.[dD][lL][lL]
+*.[dD][lL][lL].*
+*.download
 *.addon64
 *.rar
 *.zip

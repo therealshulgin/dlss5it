@@ -2,7 +2,7 @@
 
 [Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État du 26 décembre 2026
 
-**V1.1 locale disponible sur RTX 4090, sous Windows 11 avec un moniteur SDR.** Ouvrir `build/V1.1/Release/DLSS5IT.exe`. [Régler les trois effets](docs/STUDIO.md#effets) · [Validation de la mise à jour](docs/VALIDATION.md#version11) · [Mesures de latence](docs/LATENCE.md) · [Compatibilité de la V1](docs/COMPATIBILITE.md).
+**V1.1 testée sur RTX 4090, sous Windows 11 avec un moniteur SDR.** [Compiler et lancer l’application](README.md#build) · [Régler les trois effets](docs/STUDIO.md#effets) · [Validation de la mise à jour](docs/VALIDATION.md#version11) · [Mesures de latence](docs/LATENCE.md) · [Compatibilité de la V1](docs/COMPATIBILITE.md).
 
 ## Vue d’ensemble
 

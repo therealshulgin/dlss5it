@@ -1,4 +1,4 @@
-# Only needed to compile the offline comparison, never by the studio.
+# Optical Flow headers for the optional Studio backend and offline comparison.
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '..\local\nvof-2'
 $rev = 'edb50da3cf849840d680249aa6dbef248ebce2ca'

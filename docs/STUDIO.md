@@ -4,7 +4,7 @@
 
 ## Premier essai en une minute
 
-Ouvrir `build/V1.1/Release/DLSS5IT.exe` depuis l’Explorateur. L’interface s’ouvre en anglais par défaut. Choisir **FR** en haut à droite pour retrouver les libellés de ce guide. **EN** rétablit l’anglais. Le changement est immédiat dans **Live** (Direct) et **Lab** (Laboratoire), y compris pendant une capture. DLSS5IT mémorise ce choix pour tous les profils. Les commandes natives des boîtes de dialogue suivent la langue de Windows.
+Après la [compilation](../README.md#build) et l’[ajout du modèle local](../README.md#add-your-own-dll), ouvrir `build/Release-ON/Release/DLSS5IT.exe` depuis l’Explorateur. L’interface s’ouvre en anglais par défaut. Choisir **FR** en haut à droite pour retrouver les libellés de ce guide. **EN** rétablit l’anglais. Le changement est immédiat dans **Live** (Direct) et **Lab** (Laboratoire), y compris pendant une capture. DLSS5IT mémorise ce choix pour tous les profils. Les commandes natives des boîtes de dialogue suivent la langue de Windows.
 
 Au premier lancement, **Direct** est sélectionné. Les lancements suivants restaurent les derniers réglages sans démarrer la capture. L’option `--direct` force l’onglet Direct et `--demo` calcule dix passes sur Canal dans le labo.
 
