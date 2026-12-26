@@ -1,17 +1,19 @@
-# DLSS5IT 1.0 · Guide d’utilisation
+# DLSS5IT 1.1 · Guide d’utilisation
 
 [Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#j4)
 
 ## Premier essai en une minute
 
-Après la [compilation](../README.md#build) et l’[ajout du modèle local](../README.md#add-your-own-dll), ouvrir `build/Release-ON/Release/DLSS5IT.exe` depuis l’Explorateur. L’interface s’ouvre en anglais par défaut. Choisir **FR** en haut à droite pour retrouver les libellés de ce guide. **EN** rétablit l’anglais. Le changement est immédiat dans **Live** (Direct) et **Lab** (Laboratoire), y compris pendant une capture. DLSS5IT mémorise ce choix pour tous les profils. Les commandes natives des boîtes de dialogue suivent la langue de Windows.
+Télécharger [DLSS5IT 1.1 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.1/DLSS5IT-1.1-windows-x64.zip), extraire l’archive dans un dossier accessible en écriture et [ajouter le modèle local](../README.md#add-your-own-dll). Ouvrir `DLSS5IT.exe` depuis ce dossier. Après une [compilation depuis les sources](../README.md#build), ouvrir `build/Release-ON/Release/DLSS5IT.exe`.
 
-Au premier lancement, **Direct** est sélectionné. Les lancements suivants restaurent les derniers réglages sans démarrer la capture. L’option `--direct` force l’onglet Direct et `--demo` calcule dix passes sur Canal dans le labo.
+L’interface s’ouvre en anglais par défaut. Choisir **FR** en haut à droite pour retrouver les libellés de ce guide. **EN** rétablit l’anglais. La langue change immédiatement, même pendant une capture. DLSS5IT mémorise ce choix pour tous les profils. Les commandes natives des boîtes de dialogue suivent la langue de Windows.
+
+L’application s’ouvre sur **Live** (**Direct**), même si les anciennes préférences indiquaient l’onglet **Lab**. Elle restaure les réglages sans démarrer la capture. La première image capturée remplace le paysage de démonstration.
 
 1. Ouvrir une photo bien détaillée. Dans **Direct → Fenêtre flottante**, choisir **1×** et une échelle de **100 %**.
 2. Cliquer sur **Ouvrir la fenêtre**. Le panneau reste ouvert. Faire glisser la barre de titre de la nouvelle fenêtre pour couvrir la moitié de la photo. Tirer sur un bord pour ajuster ses dimensions. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
-3. Appuyer sur **Ctrl + Alt + E** pour voir la source, puis une seconde fois pour réactiver l’effet. Essayer ensuite **Ctrl + Alt + Page haut**. La nouvelle valeur s’affiche brièvement après le calcul.
-4. Appuyer sur **Ctrl + Alt + C** pour envoyer l’original au labo et calculer la première passe. Choisir dix passes, puis **Reprendre**. Déplacer le séparateur et utiliser la molette pour examiner les détails. **Retour au direct** redémarre la capture avec un historique propre.
+3. Appuyer sur **Ctrl + Alt + E** pour voir la source, puis une seconde fois pour réactiver l’effet. Essayer **Ctrl + Alt + Page haut**. En mode verrouillé, le nouveau nombre de passes s’affiche brièvement après le calcul.
+4. Cliquer sur **Figer l’image** ou appuyer sur **Ctrl + Alt + C**. L’inspection s’ouvre sur l’original et sa première passe. Choisir dix passes, puis **Reprendre**. Déplacer le séparateur et utiliser la molette pour examiner les détails. **Retour au direct** redémarre la capture dans le même mode.
 
 **Ctrl + Alt + X arrête immédiatement la capture et rappelle le panneau.** Les commandes de traitement s’interrompent entre deux évaluations GPU. L’arrêt de la surcouche est indépendant du temps de calcul.
 
@@ -27,11 +29,13 @@ Au premier lancement, **Direct** est sélectionné. Les lancements suivants rest
 
 **Bureau à distance** est activé au lancement dans **Direct → Rendu**. Le panneau, la fenêtre et le résultat restent visibles dans les captures du bureau Windows. En mode flottant, les clics traversent le centre dès l’ouverture. Faire glisser la fenêtre transparente sur le jeu, la photo ou la vidéo. DLSS5IT privilégie l’application sous le centre et traite une seule fenêtre à la fois. La partie qui dépasse reste transparente. La capture par fenêtre peut montrer des parties de l’application recouvertes par une autre fenêtre. Sans source compatible, la barre reste disponible. Le fond d’écran et la barre des tâches ne sont pas traités.
 
+**Déplacer le panneau ou la source.** Avec **Bureau à distance**, faire glisser le panneau sous une lentille active conserve la source. La fenêtre flottante reste au-dessus du panneau. Si la vidéo glisse sous la lentille et couvre toujours la même zone, le rendu reste visible. Placer la lentille sur le panneau sans source active suspend le rendu pour éviter que DLSS5IT se capture lui-même. Replacer la lentille sur une application pour reprendre.
+
 Pour traiter plusieurs applications et le fond du bureau ensemble sur un écran local, arrêter la capture puis désactiver **Bureau à distance**. En capture locale, Windows peut masquer entièrement DLSS5IT dans une retransmission. **Ctrl + Alt + X** arrête la capture et rétablit le panneau.
 
 **Transparence de la fenêtre flottante.** Lors de l’ouverture à distance, la fenêtre se place à côté du panneau si sa position enregistrée le recouvre et si la place suffit. Le curseur **Opacité** se trouve à droite des dimensions. À 100 %, elle affiche les pixels traités de la zone située dessous. À 50 %, Windows les mélange avec le fond. À 0 %, l’intérieur est transparent et la barre reste accessible. Ce réglage revient à 100 % au démarrage. L’aperçu montre le résultat avant ce mélange. Pour suspendre aussi le calcul, utiliser **Ctrl + Alt + E**.
 
-Pendant le déplacement et le redimensionnement, l’image traitée s’efface puis revient à la nouvelle position. La croix de la barre de titre arrête la capture sans fermer le panneau. **Ctrl + Alt + L** déverrouille la fenêtre si la barre a été masquée.
+Quand on déplace ou redimensionne la fenêtre flottante elle-même, l’image traitée s’efface puis revient à la nouvelle position. La croix de la barre de titre arrête la capture sans fermer le panneau. **Ctrl + Alt + L** déverrouille la fenêtre si la barre a été masquée.
 
 En suivi, rouvrir **Source** pour actualiser la liste. Le survol indique le titre complet et le PID. Le panneau peut rester au premier plan pour régler l’effet. Pendant un changement de taille, la scène originale réapparaît brièvement. Après 100 ms de stabilité, la première nouvelle capture compatible autorise le retour de la lentille. La fermeture de la cible arrête le suivi. Si le jeu recrée sa fenêtre, la sélectionner de nouveau. Pour choisir une nouvelle cible, arrêter la lentille puis rouvrir la liste.
 
@@ -44,7 +48,7 @@ Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. 
 | **Ctrl + Alt + F** | Étendre au moniteur ou revenir au mode précédent |
 | **Ctrl + Alt + E** | Désactiver ou réactiver le traitement sans perdre les réglages |
 | **Ctrl + Alt + Page haut / Page bas** | Quand l’effet est actif, ajouter ou retirer une passe dans les limites de 1 à 100 |
-| **Ctrl + Alt + C** | Figer la dernière source brute et calculer la première passe au labo |
+| **Ctrl + Alt + C** | Figer l’image brute et ouvrir l’inspection sur la première passe |
 
 Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si E ou les touches de pages sont indisponibles, utiliser **Activer le modèle** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
 
@@ -66,7 +70,7 @@ Dans **Direct → Rendu**, les trois interrupteurs fonctionnent en fenêtre flot
 2. Cliquer sur **+** pour ajouter une zone, jusqu’à quatre. Sélectionner un numéro puis **Retirer** pour l’enlever. Pour suspendre toutes les zones, éteindre l’interrupteur.
 3. Choisir **Terminer le tracé**. **Modifier les zones** rouvre l’éditeur sans perdre les coordonnées.
 
-Avant l’ouverture, le paysage est une illustration. Après l’ouverture, régler les zones sur l’aperçu réel. Les rectangles suivent les proportions de la zone traitée, quelle que soit l’échelle de calcul. Si un jeu déplace ses éléments d’interface, ajuster les rectangles manuellement. Le laboratoire reçoit toujours l’original brut.
+Une fois la capture lancée, régler les zones sur l’aperçu réel. Les rectangles suivent les proportions de la zone traitée, quelle que soit l’échelle de calcul. Si un jeu déplace ses éléments d’interface, ajuster les rectangles manuellement. La commande **Figer l’image** conserve toujours l’original brut.
 
 ## Régler le direct
 
@@ -78,17 +82,19 @@ Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures d
 
 **Modèle → Historique.** Sans Optical Flow et à une passe, cocher l’historique temporel pour garder l’état entre les captures. **Estimation standard** ajoute un guidage calculé sur les images brutes. Tester sur un panoramique lent. Désactiver l’historique en présence de traînées. À partir de deux passes par image, hors boucle et sans Optical Flow, **Historique entre les passes** agit au sein de chaque série. La capture suivante repart avec un historique vierge.
 
-**Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinitialiser**. Une coupe détectée réamorce le calcul depuis la scène courante. Pour examiner une dérive sur un original unique, figer au labo.
+**Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinitialiser**. Une coupe détectée réamorce le calcul depuis la scène courante. Pour examiner une dérive sur un original unique, choisir **Figer l’image**.
 
-**Profils locaux.** Choisir **Direct**, **Laboratoire** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v3.txt`. Si ce fichier est absent, DLSS5IT lit `local/preferences-v2.txt`, puis à défaut `local/preferences-v1.txt`. Les anciens fichiers restent intacts. Les effets et leurs zones font partie des profils. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
+**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. Le deuxième profil, auparavant nommé **Laboratoire**, conserve les réglages enregistrés. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v3.txt`. Si ce fichier est absent, DLSS5IT lit `local/preferences-v2.txt`, puis à défaut `local/preferences-v1.txt`. Les anciens fichiers restent intacts. Les effets et leurs zones font partie des profils. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
 
-**Réinitialiser les réglages** (**Reset settings**) reste accessible en bas du panneau de droite dans le direct et le laboratoire. Un clic rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La capture en cours continue. Au laboratoire, la série se met en pause et les passes déjà calculées restent consultables. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
+**Réinitialiser les réglages** (**Reset settings**) reste accessible en bas du panneau de droite en direct et pendant l’inspection. Un clic rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La capture en cours continue. En inspection, la série se met en pause et les passes déjà calculées restent consultables. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
 
 **Statistiques.** Le panneau donne le débit de captures WGC distinctes, les trames écartées à la lecture, les temps GPU et la mémoire du processus. Le p95 porte sur les dernières présentations, jusqu’à 240. **NR total** additionne les évaluations de la dernière image complète. **Après capture** mesure le temps entre acquisition de l’image et appel de présentation. Survoler les deux lignes pour lire les temps du mouvement et de la stabilisation ainsi que l’écart signé à l’horodatage WGC. Le [délai entre applications](LATENCE.md) exige une source instrumentée. Le débit du jeu peut être différent.
 
 ## Explorer une image
 
-Glisser un PNG sur le panneau, utiliser **Ouvrir PNG**, ou choisir une scène. Les images Wesnoth et Curiosity apparaissent dans **Scènes** quand leurs [PNG locaux](CORPUS.md) sont présents. Utiliser de préférence un PNG SDR opaque de 64 à 8192 pixels par côté, dans la limite de 16 mégapixels. La DLL peut refuser certains formats.
+L’onglet **Lab** a été retiré. Depuis une capture active, choisir **Figer l’image** (**Ctrl + Alt + C**). Pour explorer une scène sans capturer le bureau, lancer `.\build\Release-ON\Release\DLSS5IT.exe --demo` depuis la racine du dépôt et laisser les dix passes sur Canal se terminer. **Retour au direct** reprend la capture précédente ou affiche le panneau Direct après la démo.
+
+Dans la vue d’inspection, une fois le calcul arrêté, glisser un PNG sur le panneau, utiliser **Ouvrir PNG** ou choisir une scène. Les images Wesnoth et Curiosity apparaissent dans **Scènes** quand leurs [PNG locaux](CORPUS.md) sont présents. Utiliser de préférence un PNG SDR opaque de 64 à 8192 pixels par côté, dans la limite de 16 mégapixels. La DLL peut refuser certains formats.
 
 - **Lancer** démarre une série de 1 à 100 passes. **Reprendre** poursuit une série en cours jusqu’au nombre demandé. Si la série est déjà terminée, elle repart de l’original. **Relancer** repart toujours du début. La cadence est une limite, le calcul et la lecture GPU prennent aussi du temps.
 - **Boucle** continue jusqu’à **Pause** ou **Effacer**. **+ 1 passe** prolonge la dernière étape calculée. **Effacer** revient à l’original sans modifier les réglages.
@@ -108,24 +114,24 @@ L’historique temporel du modèle et la réinjection d’images sont indépenda
 
 Le [gain externe](BANC.md#gain) agit sur l’affichage et l’export de 0 à 4. Il laisse les entrées suivantes intactes. Les intensités supérieures à 1 ont parfois donné exactement les mêmes pixels qu’à 1. Les réglages extrêmes peuvent écrêter des couleurs ou dégrader l’image.
 
-## Limites de la version 1.0
+## Limites de la version 1.1
 
 Consulter la [compatibilité GPU](COMPATIBILITE.md#gpu) pour distinguer les cartes visées et la configuration testée.
 
 Le modèle reçoit une profondeur constante de 0,5. Les mouvements estimés proviennent des deux dernières images et restent approximatifs. Le suivi se suspend sous 64 pixels par côté. Le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé. Le logiciel n’intervient pas dans le processus du jeu.
 
-La capture vers le laboratoire reprend le recadrage brut à sa résolution d’origine. Un passage au direct efface l’historique du labo. Exporter d’abord les résultats à conserver. Les images du bureau restent en mémoire, sauf export volontaire. Les journaux du processus restent sous `local/cache/`.
+L’image figée reprend le recadrage brut à sa résolution d’origine. La reprise de la capture efface l’historique de l’inspection. Exporter d’abord les résultats à conserver. Les images du bureau restent en mémoire, sauf export volontaire. Les journaux du processus restent sous `local/cache/`.
 
 ### En cas de problème
 
 - **Écran noir ou contenu absent** · Arrêter par Ctrl + Alt + X. Vérifier la compatibilité avec la capture Windows et choisir une application fenêtrée non protégée.
 - **Fichier manquant ou empreinte inattendue** · Vérifier la présence et l’empreinte de `local/model/nvngx_dlssnr.dll` avec [l’inventaire](TECHNIQUE.md#inventaire). La variante Streamline du même nom est distincte. Relancer le calcul avec le fichier local retenu.
 - **Capture interrompue** · Le traitement tente de reconnecter la même source. Si elle reste indisponible, la lentille se ferme. Restaurer la fenêtre puis relancer.
-- **Périphérique graphique indisponible** · Utiliser **Réinitialiser le moteur** si le panneau le propose. La reprise conserve l’original du laboratoire et vide l’historique. Si le panneau lui-même a perdu le périphérique, rouvrir l’application.
+- **Périphérique graphique indisponible** · Utiliser **Réinitialiser le moteur** si le panneau le propose. La reprise conserve l’image d’origine et vide l’historique. Si le panneau lui-même a perdu le périphérique, rouvrir l’application.
 
 ## Compiler et vérifier
 
-Le [rapport de validation](VALIDATION.md#effets-direct) décrit la compilation de DLSS5IT 1.0 sans sondes. Les commandes ci-dessous créent la version de développement et les exécutables de test dans un dossier distinct.
+Le [rapport de validation](VALIDATION.md#version-1-1) décrit les contrôles de la version 1.1. Les commandes ci-dessous créent la version de développement et les exécutables de test dans un dossier distinct.
 
 Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit CUDA. L’option `-Optical` prépare également les en-têtes NVIDIA. Sans cette option, seul l’interrupteur matériel devient indisponible. Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
 
@@ -167,7 +173,7 @@ Le test du labo compare les 40 sorties à `runs/j2-canal/` si ce dossier existe.
 
 ## Premiers essais locaux du 26 décembre 2026
 
-Ces relevés correspondent aux versions de développement. Les [contrôles récents](VALIDATION.md) incluent ensuite le rendu de toute la surface du moniteur, la détection des erreurs et le retour du plein écran vers la cible suivie.
+Ces relevés datent du développement de la version 1.0. Les [contrôles récents](VALIDATION.md) incluent ensuite le rendu de toute la surface du moniteur, la détection des erreurs et le retour du plein écran vers la cible suivie.
 
 Windows 11, RTX 4090, pilote 621.01, modèle 310.8.0.0, échelle Windows 250 %. Le profil Release a servi pour les essais avec modèle.
 

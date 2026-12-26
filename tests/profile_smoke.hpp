@@ -82,6 +82,12 @@ struct ProfileSmoke {
         p.lens.restoreManual(manual);
         p.savePreferences();
         expect(p.warning.empty(),"Last session save failed");
+        expect(Preferences::load(file).direct,"A frozen frame must not become the startup screen");
+        if (mode==ViewMode::Track) {
+            auto legacy=Preferences::load(file);
+            legacy.direct=false;
+            legacy.save(file);
+        }
 
         // Clear all in-memory copies so the next load must use the file.
         p.prefs=Preferences{};
@@ -98,8 +104,8 @@ struct ProfileSmoke {
         p.restorePreferences();
         verify(p,last);
         expect(p.persistence && p.autoSave && p.prefs.slot==1 && p.mode==mode
-            && p.direct==(mode!=ViewMode::Track) && !p.showStats && p.display==2,
-            "Last tab, mode or view not restored");
+            && p.direct && !p.showStats && p.display==2,
+            "Expected Live with the restored capture mode and comparison setting");
         box=p.lens.manualRect();
         expect(EqualRect(&box,&manual),"Manual frame not restored in physical pixels");
         log<<"Last session mode="<<int(mode)<<" rect="<<box.left<<','<<box.top<<','

@@ -2,14 +2,14 @@
   <img src="assets/dlss5it.svg" width="82" height="82" alt="">
 </p>
 
-<h1 align="center">DLSS5IT 1.0</h1>
+<h1 align="center">DLSS5IT 1.1</h1>
 
 <p align="center">
   <strong>Drag a transparent window over a game, photo or video to apply DLSS 5 Neural Rendering in real time.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.0/DLSS5IT-1.0-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
+  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.1/DLSS5IT-1.1-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
   <a href="#live">Live</a> ·
   <a href="#build">Build</a> ·
   <a href="#add-your-own-dll">Bring your own DLL</a> ·
@@ -20,15 +20,15 @@
 
 [![Live with Floating window selected, the Open window button and live rendering controls](docs/images/live.png)](docs/images/live.png)
 
-In **Live**, choose **Floating window → Open window**. A second window opens alongside the controls. Drag it over part of a game or video, resize it by the edges and compare the result with the original right next to it. DLSS5IT runs outside the game and works with the pixels Windows can capture.
+DLSS5IT opens directly in **Live**. Choose **Floating window → Open window**. A second window opens alongside the controls. Drag it over part of a game or video and compare the result with the original right next to it. DLSS5IT runs outside the game and works with the pixels Windows can capture.
 
-On **Windows 11 x64**, DLSS5IT 1.0 should work with **GeForce RTX 40 Series and newer** GPUs. **RTX 30 Series** cards are also likely to work with the same model. So far, we've [verified rendering on an RTX 4090](docs/COMPATIBILITE.md#gpu).
+On **Windows 11 x64**, DLSS5IT should work with **GeForce RTX 40 Series and newer** GPUs. **RTX 30 Series** cards are also likely to work with the same model. So far, we've [verified rendering on an RTX 4090](docs/COMPATIBILITE.md#gpu).
 
 **Bring your own model.** DLSS5IT uses a specific modified version of `nvngx_dlssnr.dll`. The project never bundles or downloads it.
 
 ## Get started on Windows
 
-1. Download **DLSS5IT-1.0-windows-x64.zip** from the [1.0 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0) and extract it to a writable folder. Optical Flow is built in.
+1. Download **DLSS5IT-1.1-windows-x64.zip** from the [1.1 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) and extract it to a writable folder. Optical Flow is built in.
 2. [Verify your model](#add-your-own-dll) and place it in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
 3. Open **DLSS5IT.exe** and try the [floating window](#floating-window). If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
@@ -36,7 +36,9 @@ On **Windows 11 x64**, DLSS5IT 1.0 should work with **GeForce RTX 40 Series and 
 
 ### Floating window
 
-Move the window by its title bar. Use **Opacity** to blend the processed image with the original, or press **Ctrl + Alt + E** to switch between them. Once the window is in place, press **Ctrl + Alt + L** to lock it, hide the title bar and send clicks to the app underneath. Press the shortcut again to move or resize it.
+Move the window by its title bar and resize it by the edges. In **1.1**, the floating result stays above the controls even when you drag the panel underneath it. The overlay keeps showing the current source and leaves keyboard focus with the active app.
+
+Use **Opacity** to blend the processed image with the original, or press **Ctrl + Alt + E** to switch between them. Once the window is in place, press **Ctrl + Alt + L** to lock it, hide the title bar and send clicks to the app underneath. Press the shortcut again to move or resize it.
 
 To follow a moving or resizable game, select **Track window**, choose the **Source** and click **Start tracking**. Tracking pauses when the app is minimized or loses the foreground to another app. To cover the display, choose **Full screen → Go full screen**. Press **Ctrl + Alt + L** to bring the panel back.
 
@@ -122,7 +124,7 @@ Open **DLSS5IT.exe** in the extracted folder. Opening the panel does not start d
 2. **Compare the effect.** Center the floating window on the photo or game and press **Ctrl + Alt + E** to toggle processing. Try **3×** or **10×**. Each new frame starts a fresh sequence. **Live loop** carries feedback across frames.
 3. **Return to your game.** Press **Ctrl + Alt + L** to lock the window. Press **Ctrl + Alt + X** when you want to stop capture.
 
-**EN / FR** switches languages immediately. **Reset settings** restores the rendering, model and display defaults. It keeps saved profiles, language and Lab history. An active Lab series pauses and live capture continues.
+**EN / FR** switches languages immediately. **Reset settings** restores the rendering, model and display defaults. It keeps saved profiles, language and pass history. An active series pauses and live capture continues.
 
 ## Shortcuts
 
@@ -133,13 +135,13 @@ Open **DLSS5IT.exe** in the extracted folder. Opening the panel does not start d
 | **Ctrl + Alt + Page Up / Page Down** | Add or remove one pass, from 1 to 100 |
 | **Ctrl + Alt + L** | Lock or unlock the floating window, or toggle the panel in the other modes |
 | **Ctrl + Alt + F** | Switch to full screen or return to the previous mode |
-| **Ctrl + Alt + C** | Freeze the original frame in Lab |
+| **Ctrl + Alt + C** | Freeze the original frame for review |
 
 ## Experiments and limits
 
 Windowed and borderless apps on a single SDR display are the tested setup. Exclusive full screen, HDR and mixed-DPI displays remain unverified. Protected content may appear black. Capturing a finished frame also means motion must be estimated and the model receives a constant depth value.
 
-To inspect an individual frame, press **Ctrl + Alt + C** while Live is running. **Lab** opens with the original frame. Step through individual passes, drag the comparison divider or export a PNG with its settings.
+To inspect an individual frame, press **Ctrl + Alt + C** during capture or choose **Freeze frame**. Step through individual passes, drag the comparison divider or export a PNG with its settings. Choose **Back to live** to resume capture. The next launch always starts in Live with capture off.
 
 With a source build, you can compare four ten-pass series on the same scene. Run the command below and open `comparaison.html` in the new `runs/lab-*` directory. Generated images, logs and local settings stay outside Git.
 

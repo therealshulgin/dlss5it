@@ -104,7 +104,7 @@ struct PanelRenderer {
         context->ClearRenderTargetView(target.Get(),&dark.x);
         ImGui_ImplDX11_RenderDrawData(ui::GetDrawData());
     }
-    // Only the laboratory's own render target is read for the UI test.
+    // The UI test only reads the panel's own render target.
     void screenshot(const fs::path& path) {
         ComPtr<ID3D11Texture2D> back, staging;
         check(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
@@ -234,7 +234,8 @@ struct Panel {
         settings=prefs.current.settings;
         extreme=prefs.current.extended;
         mode=prefs.mode;
-        direct=prefs.direct;
+        // A frozen frame is temporary, including when reading older profiles.
+        direct=true;
         showStats=prefs.stats;
         display=prefs.comparison;
         lens.restoreManual(prefs.manual);
@@ -247,7 +248,7 @@ struct Panel {
             next.current={settings,extreme};
             if (explicitSave) next.profiles[next.slot]=next.current;
             next.mode=mode;
-            next.direct=direct;
+            next.direct=true;
             next.stats=showStats;
             next.comparison=display;
             next.manual=lens.manualRect();
@@ -587,30 +588,22 @@ struct Panel {
                 line(i,j*.84f,i,.33f*j);
             }
             if (id==0) d->AddRect(point(-.54f,-.39f),point(.54f,.39f),color,u(1),0,u(1.3f));
-        } else if (id==3) {
+        } else {
             d->AddCircle(point(0,0),u(r),color,32,u(1.4f));
             d->AddTriangleFilled(point(-.25f,-.46f),point(-.25f,.46f),point(.5f,0),color);
-        } else {
-            line(-.44f,-.9f,.44f,-.9f);
-            for (float k : {-1.f,1.f}) {
-                line(k*.27f,-.9f,k*.27f,-.19f);
-                line(k*.27f,-.19f,k*.88f,.76f);
-                line(k*.88f,.76f,k*.75f,.92f);
-            }
-            line(-.75f,.92f,.75f,.92f);
-            line(-.54f,.26f,.54f,.26f);
         }
     }
 
     bool tab(const char* label,int id,bool active,float width,float height=39) {
         const auto s=ui::GetCursorScreenPos();
         ImVec2 size{width<0 ? ui::GetContentRegionAvail().x : u(width),u(height)};
-        const bool pressed=ui::InvisibleButton(label,size,ImGuiButtonFlags_EnableNav);
-        const bool hover=ui::IsItemHovered();
+        const bool top=id==3;
+        if (top) ui::Dummy(size);
+        const bool pressed=!top && ui::InvisibleButton(label,size,ImGuiButtonFlags_EnableNav);
+        const bool hover=!top && ui::IsItemHovered();
         if (hover) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
         auto* d=ui::GetWindowDrawList();
         const ImVec2 end{s.x+size.x,s.y+size.y};
-        const bool top=id>=3;
         const auto col=ui::GetColorU32(active ? accent : hover ? ink : muted);
         if (top) {
             if (active) d->AddRectFilled({s.x,end.y-u(2)},end,col,u(1));
@@ -633,7 +626,7 @@ struct Panel {
         const float width=u(42),height=u(30);
         draw->AddRectFilled(start,{start.x+2*width,start.y+height},ui::GetColorU32(grey),u(8));
         for (int i=0;i<2;++i) {
-            if (i) ui::SameLine(0,0);
+            if (i) ui::SetCursorScreenPos({start.x+width,start.y});
             const char* label=i ? "FR" : "EN";
             const auto pos=ui::GetCursorScreenPos();
             if (ui::InvisibleButton(label,{width,height},ImGuiButtonFlags_EnableNav) && prefs.english!=(i==0)) {
@@ -660,14 +653,21 @@ struct Panel {
     }
 
     void header() {
-        if (tab(tr("Live","Direct"),3,direct,101,42)) {
-            if (!direct && state.running) request(Task::Stop);
-            direct=true;
-        }
-        ui::SameLine();
-        if (tab(tr("Lab","Laboratoire"),4,!direct,prefs.english ? 92.f : 142.f,42)) {
-            stopLens();
-            direct=false;
+        if (direct) {
+            tab(tr("Live","Direct"),3,true,101,42);
+        } else {
+            ui::BeginDisabled(finishing || state.live || state.busy);
+            if (button(tr("Back to live","Retour au direct"),158,1,39)) {
+                if (state.running) request(Task::Stop);
+                if (canResume) resumeLens();
+                // Allow picking a new source if the tracked app closed.
+                direct=true;
+                if (!lens.active()) canResume=false;
+            }
+            ui::EndDisabled();
+            if (canResume && ui::IsItemHovered())
+                ui::SetTooltip("%s",tr("Resume capture and clear the pass history.",
+                                       "Reprendre la capture et effacer l’historique des passes."));
         }
         const float right=ui::GetWindowWidth()-u(124);
         const bool compact=ui::GetWindowWidth()<u(1080);
@@ -682,15 +682,6 @@ struct Panel {
                     m.intensity,m.tone,m.structure);
         }
         if (!direct) {
-            if (canResume) {
-                ui::SameLine(0,u(14));
-                ui::BeginDisabled(finishing || state.live || state.busy);
-                if (button(compact ? tr("Back","Retour") : tr("Back to live","Retour au direct"),
-                           compact ? 98.f : 158.f,1,36)) resumeLens();
-                ui::EndDisabled();
-                if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Resume capture and clear the lab history.",
-                                                                "Reprendre la capture. L’historique du labo sera effacé."));
-            }
             ui::SameLine(right-u(358));
             ui::BeginDisabled(finishing || state.running || state.live);
             ui::SetNextItemWidth(u(110));
@@ -1170,7 +1161,7 @@ struct Panel {
             ui::EndDisabled();
             ui::SameLine();
             ui::BeginDisabled(!ready);
-            if (button(tr("Freeze to Lab","Figer au labo"),size,0,39)) stopLens(true);
+            if (button(tr("Freeze frame","Figer l’image"),size,0,39)) stopLens(true);
             ui::EndDisabled();
             ui::SameLine();
             if (button(tr("Stop","Arrêter"),-1,0,39)) stopLens();
@@ -1211,7 +1202,7 @@ struct Panel {
         noticeUntil=GetTickCount64()+2200;
     }
     void profileControls() {
-        const char* names[]{tr("Live","Direct"),tr("Lab","Laboratoire"),tr("Experimental","Expérimental")};
+        const char* names[]{tr("Live","Direct"),tr("Still image","Image fixe"),tr("Experimental","Expérimental")};
         ui::SetNextItemWidth(u(avail()-161));
         ui::Combo("##profil",&prefs.slot,names,int(std::size(names)));
         if (ui::IsItemHovered())
@@ -1416,8 +1407,8 @@ struct Panel {
             ui::SameLine(ui::GetWindowWidth()-u(106));
             languageSwitch();
             ui::TextWrapped("%s",uiMessage(state.error,prefs.english).c_str());
-            ui::TextWrapped("%s",tr("Check that the NVIDIA GPU is available. Resetting keeps the lab source and clears the pass history.",
-                                   "Vérifier la disponibilité de la carte NVIDIA. La reprise conserve la source du laboratoire et efface les passes."));
+            ui::TextWrapped("%s",tr("Check that the NVIDIA GPU is available. Resetting keeps the source image and clears the pass history.",
+                                   "Vérifier la disponibilité de la carte NVIDIA. La reprise conserve l’image source et efface les passes."));
             if (button(tr("Reset engine","Réinitialiser le moteur"),240,1)) request(Task::Reinitialize);
             ui::End();
             return;
@@ -1447,10 +1438,10 @@ struct Panel {
         resetPoint={resetStart.x+resetSize.x*.5f,resetStart.y+resetSize.y*.5f};
 #endif
         if (ui::IsItemHovered())
-            ui::SetTooltip("%s",tr("Restore rendering, model and display defaults. This pauses a running Lab series.\n"
-                                   "Keeps your capture mode, Lab history, language and saved profiles.",
+            ui::SetTooltip("%s",tr("Restore rendering, model and display defaults. This pauses a running series.\n"
+                                   "Keeps your capture mode, pass history, language and saved profiles.",
                                    "Rétablir les réglages de rendu, du modèle et de l’affichage. La série en cours se met en pause.\n"
-                                   "Le mode de capture, l’historique du labo, la langue et les profils sont conservés."));
+                                   "Le mode de capture, l’historique des passes, la langue et les profils sont conservés."));
         ui::EndDisabled();
         ui::EndChild();
         ui::Separator();

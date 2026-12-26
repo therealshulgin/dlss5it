@@ -1,6 +1,22 @@
-# DLSS5IT 1.0 · Rapport de validation locale
+# DLSS5IT · Rapport de validation locale
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
+
+<a id="version-1-1"></a>
+
+## 1.1 · Fenêtre flottante et interface
+
+Essais du 26 décembre 2026, Windows 11, RTX 4090, écran SDR à 250 %. La compilation avec Optical Flow a réussi les 11 tests CPU et GPU de CTest. Les [captures du README](../README.md#live) proviennent du rendu interne du panneau en anglais. Le paysage illustre le placement de la fenêtre.
+
+| Contrôle | Résultat et trace locale |
+|---|---|
+| [Superposition locale](../tests/free_visibility.hpp) | Déplacement du panneau et passage forcé au premier plan. La barre de titre et le rendu reprennent le dessus, le panneau garde le focus. Vérification des quatre bords, de l’opacité, du verrouillage et du retour de plein écran. `local/cache/free-visibility-test-55880.log`. |
+| [Bureau à distance](../tests/stream_test.hpp) | Après déplacement du panneau sous la fenêtre active, la source vidéo reste identique et la génération de capture ne change pas. Une capture indépendante du moniteur retrouve les 61 440 pixels traités sur 61 440 dans la zone de 320 × 192 px. Le déplacement de la vidéo au premier plan conserve le rendu et l’accès à la barre de titre. La partie flottante réussit, puis le passage au suivi expire en phase 15. `runs/sources-20261226-224909-917-20720/1-video/ui-test.log`. |
+| [Suivi](../tests/window_smoke.hpp) | La mire reste en arrière-plan lors de la dernière exécution et le test expire avant la sélection. `local/cache/window-test-48588.log`. La reprise du suivi après l’inspection d’une image et le passage au plein écran ont été vérifiés sur la préversion 1.1, avant le retour à l’interface d’origine. `local/cache/window-test-67876.log` et `runs/sources-20261226-220219-405-38640/1-video/ui-test.log`. |
+| [Interface](../tests/design_test.hpp) et [profils](../tests/profile_smoke.hpp) | Contrôles EN et FR, icônes à 96 et 240 ppp, tracé du HUD, réinitialisation et fenêtre de taille minimale. Les trois profils sont préservés. Une ancienne préférence d’ouverture sur Lab ramène à Direct sans capturer d’image. `local/cache/design-test-61540.log` et `local/cache/profile-test-68704.log`. |
+| Application sans sondes | L’exécutable et son adaptateur indiquent 1.1 dans les propriétés Windows. L’archive extraite hors du dépôt démarre sans modèle et sans capture automatique. Le même binaire avec le modèle local termine dix passes sur la scène Canal et se ferme normalement. Processus 52728 et 62328. |
+
+Le test de diffusion vérifie la composition du bureau Windows sur cette machine. Il ne couvre ni l’encodage réseau, ni l’affichage sur un client distant. Les résultats des sections suivantes concernent la version 1.0 et ses étapes de développement.
 
 ## Banc du 26 décembre 2026
 
@@ -16,7 +32,7 @@ Pour amorcer la matrice, le [lanceur](SOURCES.md) a effectué un clic Windows au
 
 La compilation Release avec Optical Flow a réussi les 11 tests CPU et GPU. Le [test du sélecteur](../tests/bench_tests.cpp) vérifie la priorité des GeForce RTX 40 et 50 et le repli sur la série 30 à partir de noms d’adaptateurs. Seule la RTX 4090 a fait l’objet d’un test de rendu sur matériel. Avec le nouvel identifiant moteur `dlss5it-1.0`, les quatre séries de dix passes sur Canal ont abouti dans `runs/lab-20261226-213130-797-50376`.
 
-Le [test du panneau](../tests/design_test.hpp) a reproduit à l’octet près les deux captures anglaises du README, [fenêtre flottante](images/live.png) et [protection du HUD](images/hud-editor.png). Les propriétés Windows indiquent la version 1.0 pour `DLSS5IT.exe`, `lens-nvngx.dll` et `lens-bench.exe`. La compilation sans sondes dans `build/1.0/Release` a également été vérifiée pour l’application et son adaptateur.
+Le [test du panneau](../tests/design_test.hpp) a reproduit à l’octet près les deux captures anglaises du [README de la version 1.0](https://github.com/therealshulgin/dlss5it/blob/v1.0/README.md). Les propriétés Windows indiquent la version 1.0 pour `DLSS5IT.exe`, `lens-nvngx.dll` et `lens-bench.exe`. La compilation sans sondes dans `build/1.0/Release` a également été vérifiée pour l’application et son adaptateur.
 
 ## Fenêtre transparente et diffusion du bureau
 

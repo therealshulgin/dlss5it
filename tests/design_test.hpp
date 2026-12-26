@@ -96,7 +96,7 @@ struct DesignTest {
             p.prefs=Preferences{};
             p.prefs.english=!english;
             p.restorePreferences();
-            if (p.prefs.english!=english || s.livePasses!=7 || p.direct!=!english)
+            if (p.prefs.english!=english || s.livePasses!=7 || !p.direct)
                 throw std::runtime_error("Language not restored with last session");
             log<<(english ? "English" : "French")<<" selected by click and restored, 7 passes retained\n";
             p.direct=false;
@@ -135,6 +135,18 @@ struct DesignTest {
                 throw std::runtime_error("Reset failed to restore defaults or modified profiles or language");
             log<<"French Model reset with effect disabled, profile and capture mode preserved\n";
             p.persistence=false;
+            p.modelPage=false;
+            p.selectWindow(nullptr);
+            p.warning.clear();
+            if (!SetWindowPos(p.window,nullptr,0,0,int(u(965)),int(u(685)),
+                              SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOMOVE))
+                throw std::runtime_error("Cannot inspect the compact window");
+        }
+        if (frame==70) {
+            if (!p.direct || p.prefs.english || p.languagePoints[0].y!=p.languagePoints[1].y ||
+                p.openPoint.x<=0 || p.openPoint.y<=0 || p.openPoint.y>=ui::GetIO().DisplaySize.y)
+                throw std::runtime_error("Invalid compact Live layout");
+            p.renderer.screenshot(p.root/"local"/std::format("compact-fr-{}.png",GetCurrentProcessId()));
             log<<"PASS\n";
             p.close=true;
         }

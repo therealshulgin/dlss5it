@@ -1,10 +1,18 @@
-# DLSS5IT 1.0 · Feuille de route
+# DLSS5IT 1.1 · Feuille de route
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · État du 26 décembre 2026
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
 
-**DLSS5IT 1.0 réunit les trois modes de capture dans la première version publique.** Les essais ont été réalisés sur une GeForce RTX 4090, sous Windows 11 avec un moniteur SDR. [Compatibilité GPU](docs/COMPATIBILITE.md#gpu) · [Compiler et lancer l’application](README.md#build) · [Régler les trois effets](docs/STUDIO.md#effets) · [Validation du direct](docs/VALIDATION.md#effets-direct) · [Mesures de latence](docs/LATENCE.md).
+**La fenêtre flottante reste au premier plan quand on déplace le panneau de réglages.** La version 1.1 conserve les trois modes de capture et s’ouvre sur **Direct**. Les essais ont été réalisés sur une GeForce RTX 4090, sous Windows 11 avec un moniteur SDR. [Compatibilité GPU](docs/COMPATIBILITE.md#gpu) · [Compiler et lancer l’application](README.md#build) · [Régler les trois effets](docs/STUDIO.md#effets) · [Validation du direct](docs/VALIDATION.md#effets-direct) · [Mesures de latence](docs/LATENCE.md).
 
-## Vue d’ensemble
+<a id="version-1-1"></a>
+
+## DLSS5IT 1.1 · Fenêtre flottante et inspection d’images
+
+- **Fenêtre flottante.** En mode **Bureau à distance**, la lentille reste au-dessus du panneau et conserve sa source quand le panneau glisse dessous. Une vidéo peut se déplacer sous une zone de taille constante sans interruption du rendu. Placer la lentille sur le panneau sans source active suspend le rendu pour éviter l’autocapture. Le verrouillage et les clics traversants restent inchangés. [Fonctionnement](docs/TECHNIQUE.md#capture).
+- **Inspection.** L’application démarre sur **Direct**, y compris avec les anciens profils. **Figer l’image** (**Ctrl + Alt + C**) ouvre l’inspection à la place de l’ancien onglet Lab. **Retour au direct** reprend la capture. Le profil 2 devient **Image fixe** et `--demo` reste disponible. [Guide d’utilisation](docs/STUDIO.md).
+- **Vérification.** [Tests de superposition et de restauration des profils](docs/VALIDATION.md#version-1-1) sur Windows 11 et RTX 4090.
+
+## Vue d’ensemble de la version 1.0
 
 | Jalon | Livrable observable | Dépend de | État |
 |---|---|---|---|
@@ -135,7 +143,7 @@ Les [48 essais du protocole long](docs/PERFORMANCES.md) comparent le suivi en 72
 - [x] Refaire le panneau, séparer rendu et modèle, vérifier le tracé et préserver les profils enregistrés au format initial.
 - [x] Réduire la [latence médiane](docs/LATENCE.md) de 64,53 à 56,96 ms en suivi 1080p à une passe. Maintenir environ 60 images distinctes par seconde sur trois essais de 60 s.
 
-## Après la version 1.0
+## Pistes pour la suite
 
 | Piste | Condition pour l’ouvrir |
 |---|---|
