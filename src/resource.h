@@ -1,0 +1,1 @@
+#define IDI_DLSS5IT 101

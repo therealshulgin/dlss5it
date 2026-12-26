@@ -3,8 +3,33 @@
 struct DesignTest {
     std::ofstream log;
     int frame=0;
+    void checkIcons(HWND window,UINT dpi) {
+        for (const auto kind : {ICON_SMALL,ICON_BIG}) {
+            const auto icon=reinterpret_cast<HICON>(SendMessageW(window,WM_GETICON,kind,dpi));
+            ICONINFOEXW info{};
+            info.cbSize=sizeof(info);
+            if (!icon || !GetIconInfoExW(icon,&info)) throw std::runtime_error("Window icon missing");
+            BITMAP bitmap{};
+            GetObjectW(info.hbmColor,sizeof(bitmap),&bitmap);
+            DeleteObject(info.hbmColor);
+            DeleteObject(info.hbmMask);
+            const int size=GetSystemMetricsForDpi(kind==ICON_SMALL ? SM_CXSMICON : SM_CXICON,dpi);
+            log<<"Icon "<<info.wResID<<" at "<<dpi<<" dpi: "<<bitmap.bmWidth<<"x"<<bitmap.bmHeight<<'\n';
+            if (info.wResID!=IDI_DLSS5IT || bitmap.bmWidth!=size || bitmap.bmHeight!=size)
+                throw std::runtime_error("Unexpected icon resource or size");
+        }
+    }
     explicit DesignTest(Panel& p) : log(p.root/"local/ui-test.log") {
         log<<std::unitbuf<<"Design "<<GetCurrentProcessId()<<" dpi="<<GetDpiForWindow(p.window)<<'\n';
+        for (auto window : {p.window,p.lens.shellHandle()}) {
+            const auto dpi=GetDpiForWindow(window);
+            checkIcons(window,dpi);
+            const UINT other=dpi==96 ? 240 : 96;
+            setAppIcons(window,other);
+            checkIcons(window,other);
+            setAppIcons(window,dpi);
+            checkIcons(window,dpi);
+        }
         p.direct=true;
         p.settings=Settings{};
     }

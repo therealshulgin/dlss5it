@@ -1,4 +1,5 @@
 #pragma once
+#include "resource.h"
 #include "studio.hpp"
 #include <windowsx.h>
 #include <dwmapi.h>
@@ -6,6 +7,18 @@
 #include <stdexcept>
 
 namespace lens {
+// Load the matching artwork for each monitor. User32 owns the shared handles.
+inline void setAppIcons(HWND window,UINT dpi) {
+    const auto instance=GetModuleHandleW(nullptr);
+    auto apply=[&](WPARAM kind,int metric) {
+        const auto size=GetSystemMetricsForDpi(metric,dpi);
+        const auto icon=LoadImageW(instance,MAKEINTRESOURCEW(IDI_DLSS5IT),IMAGE_ICON,size,size,LR_SHARED);
+        if (icon) SendMessageW(window,WM_SETICON,kind,reinterpret_cast<LPARAM>(icon));
+    };
+    apply(ICON_SMALL,SM_CXSMICON);
+    apply(ICON_BIG,SM_CXICON);
+}
+
 class Overlay {
     HWND panel = nullptr;
     HWND hwnd = nullptr;
@@ -52,6 +65,7 @@ class Overlay {
         }
         if (!p) return DefWindowProcW(window,msg,w,l);
         switch (msg) {
+        case WM_DPICHANGED: setAppIcons(window,LOWORD(w)); break;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_CLOSE: PostMessageW(p->panel,WM_HOTKEY,stopKey,0); return 0;
         case WM_NCLBUTTONDBLCLK: if (w==HTCAPTION) return 0; break;
@@ -293,6 +307,7 @@ public:
             DestroyWindow(hwnd);
             throw std::runtime_error("Fenêtre flottante indisponible");
         }
+        setAppIcons(shell,GetDpiForWindow(shell));
         const BOOL useDark=TRUE;
         const COLORREF outline=RGB(102,227,201);
         DwmSetWindowAttribute(shell,DWMWA_USE_IMMERSIVE_DARK_MODE,&useDark,sizeof(useDark));

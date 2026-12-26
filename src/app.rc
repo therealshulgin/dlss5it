@@ -1,0 +1,3 @@
+#include "resource.h"
+
+IDI_DLSS5IT ICON "../assets/dlss5it.ico"

@@ -1358,6 +1358,7 @@ LRESULT CALLBACK events(HWND window, UINT msg, WPARAM w, LPARAM l) {
         if (p) p->studio.update(p->settings,p->lens.view());
         return 0;
     case WM_DPICHANGED:
+        setAppIcons(window,LOWORD(w));
         if (p && !IsIconic(window) && !IsZoomed(window)) {
             const auto& box=*reinterpret_cast<const RECT*>(l);
             SetWindowPos(window,nullptr,box.left,box.top,box.right-box.left,box.bottom-box.top,
@@ -1403,6 +1404,7 @@ HWND createPanel(HINSTANCE instance) {
         WS_OVERLAPPEDWINDOW,work.right-w-std::min(40,width-w),work.top+(height-h)/2,
         w,h,nullptr,nullptr,instance,nullptr);
     if (!hwnd) throw std::runtime_error("Fenêtre indisponible");
+    setAppIcons(hwnd,GetDpiForWindow(hwnd));
     SetLayeredWindowAttributes(hwnd,0,255,LWA_ALPHA);
     const BOOL useDark=TRUE;
     DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&useDark,sizeof(useDark));
