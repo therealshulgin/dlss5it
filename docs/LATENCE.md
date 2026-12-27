@@ -2,6 +2,33 @@
 
 [Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole initial](PERFORMANCES.md)
 
+<a id="gate-run"></a>
+
+## Gate Run · capture directe d’un jeu Direct3D 11
+
+Essais du 27 décembre 2026 avec une RTX 4090, Windows 11, écran 4K SDR à 60 Hz, ReShade 6.8.0 et le [jeu du dépôt](../tests/sources/game.cpp). Le jeu dessine une scène animée en RGBA8 et appelle `Present(1,0)`. DLSS5IT traite une passe à résolution native, sans historique, mouvement, stabilisation ni masque HUD. **Bureau à distance** reste coché pour isoler la fenêtre du jeu dans les deux modes.
+
+Le tableau réunit deux sessions avec l’[option de file courte](FLUX-GPU.md#file-dxgi). L’extension réduit la file de trois images à une pendant le partage. En capture Windows, la file revient à trois. Chaque ligne regroupe 360 images distinctes. Les percentiles sont calculés sur l’ensemble de ces images.
+
+| Mode | Entrée | Médiane | p95 | Sous 20 ms | Images distinctes/s par essai |
+|---|---|---:|---:|---:|---:|
+| Suivi 1 920 × 1 080 | Windows | 58,64 ms | 67,66 ms | 0/360 | 60,01 et 59,37 |
+| Suivi 1 920 × 1 080 | GPU direct | **21,69 ms** | 23,65 ms | 1/360 | 59,97 et 59,97 |
+| Sans bordure 3 840 × 2 160 | Windows | 68,25 ms | 73,93 ms | 0/360 | 60,12 et 59,97 |
+| Sans bordure 3 840 × 2 160 | GPU direct | **29,06 ms** | 30,38 ms | 0/360 | 59,97 et 59,63 |
+
+**Contrôle sans modification de la file.** Dans la même compilation avec l’option désactivée, Windows et le GPU gardent tous deux une file à trois. Sur 180 images par cas, la médiane en suivi 1080p passe de 60,11 à 21,57 ms, à environ 60 images/s. En 4K, elle passe de 68,86 à 44,81 ms, mais le débit tombe de 59,87 à 29,99 images/s en direct. Une série préliminaire avait aussi donné 30 images/s en 1080p sans limitation. Le gain de régularité de la file courte compte donc autant que son gain de temps en 4K. L’option reste désactivée par défaut, ses effets peuvent varier selon le jeu.
+
+**Ce qui est chronométré.** Le [banc](../tests/game_benchmark.hpp) lit un numéro de 16 bits sur une ligne de l’entrée brute, sous le bandeau de démarrage de ReShade. Après chaque série, il associe ce numéro au relevé QPC du jeu. Le délai va de l’appel à `Present` du jeu à celui de DLSS5IT pour cette même image. Il inclut le passage dans ReShade et la copie du producteur. Il exclut les entrées, la simulation, le travail du jeu antérieur à cet appel, la composition suivante, le balayage et la retransmission réseau. Ni l’âge WGC ni le seul temps du modèle ne mesurent ce délai. Sur le chemin GPU à file courte, le travail GPU de DLSS5IT représente en médiane 4,54 ms en 1080p et 11,41 ms en 4K.
+
+**Reproduction.** Préparer [Gate Run](FLUX-GPU.md#jeux), laisser le bureau libre et lancer le test avec puis sans `LimitFrameQueue=1`. À chaque démarrage, le jeu suit la même trajectoire. Les phases successives du vol ont des contenus différents. Le test relève 180 codes croissants après au moins 1,2 s de chauffe par phase, GPU puis Windows en suivi, Windows puis GPU en plein écran. Après retour en fenêtre, il vérifie la restitution de la file initiale. La [comparaison des pixels](VALIDATION.md#jeu-d3d11) utilise un test distinct sur image immobile.
+
+```powershell
+.\tools\sources.ps1 -App .\build\Release-ON\Release\DLSS5IT.exe -Source game -GameDirectory .\local\GateRun -Argument '--game-benchmark'
+```
+
+Les relevés restent locaux dans `local/cache/game-present-<PID>.csv`, avec un journal par essai sous `runs/`. Les PID 47200 et 67464 correspondent à la file courte, dossiers `sources-20261227-114146-521-11828` et `sources-20261227-114324-096-53484`. Le témoin sans limitation porte le PID 69804, dossier `sources-20261227-114229-030-11828`. Ces séries courtes portent sur un seul jeu de test. L’objectif de 20 ms en médiane reste ouvert.
+
 <a id="gpu-direct"></a>
 
 ## Comparaison locale du GPU direct et de la capture Windows

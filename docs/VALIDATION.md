@@ -15,9 +15,30 @@ Essais locaux du 27 décembre 2026 sous Windows 11 x64, RTX 4090, écran SDR à 
 | Mire de 400 × 400 | Série de 100 passes terminée. Après changement de la mire derrière la fenêtre figée, les pixels RVB du rideau correspondent aux passes 1 et 10 de référence, hors séparateur. La reprise retrouve la nouvelle mire. Arrêt d’urgence pendant une autre série de 100 passes. `local/cache/smoke-19808.log`. |
 | Interface et profils | Les essais du HUD, du changement de langue EN/FR, du format compact, des trois profils et de la remise à zéro réussissent. Visibilité et bords de la fenêtre flottante vérifiés. `local/cache/design-test-56472.log`, `preview-test-49160.log`, `profile-test-70092.log` et `free-visibility-test-41456.log`. |
 | Moteur et GPU | 11 tests CTest réussis, dont les trois vues, les zones du HUD, les dimensions impaires, le zoom et la migration des préférences v1 à v3. Les références hors ligne T1 à T4 et la reprise après perte simulée du périphérique passent dans `studio-tests`. |
-| Limites de cette session | La cible du test de suivi n’a pas obtenu le premier plan. Le suivi est resté en pause dans la démo autonome. La vidéo du parcours complet de diffusion était masquée au démarrage. Le gel en suivi et en plein écran reste à revalider. `local/cache/window-test-33620.log`, `runs/sources-20261227-103929-869-8280` et `runs/sources-20261227-104225-351-33548`. |
+| Suivi et plein écran local | La mire suit le déplacement et le redimensionnement. Changement de premier plan, réduction et reprise contrôlés. En suivi, comparaison figée des passes 1 et 3 puis vérification des nouveaux pixels du HUD après reprise. En plein écran 3 840 × 2 160 à trois passes et échelle interne 25 %, un échantillon de 64 × 64 reste identique après modification de la mire puis change à la reprise. Retour à la bonne cible et à sa géométrie, arrêt à sa fermeture. `local/cache/window-test-58192.log`. |
+| Suivi GPU de la démo autonome | PNG fixe, forçage Windows, reconnexion, animation, passage à 800 × 450 et désactivation du partage. Comparaison des passes 2 et 5, zoom, écarts, export PNG et reprise de la même fenêtre. `runs/sources-20261227-113240-257-43184/1-gpu/ui-test.log`. |
+| Bureau à distance | Vidéo du lecteur de test en GPU direct, bascule vers Windows et retour au GPU. Les 61 440 pixels de la zone de contrôle de 320 × 192 coïncident. Fenêtre flottante, remise à zéro, suivi, puis plein écran sur une fenêtre avec titre, qui impose la capture Windows. `runs/sources-20261227-113248-555-43184/1-video/ui-test.log`. |
+
+Les premières tentatives de suivi et de diffusion avaient été interrompues par un défaut de premier plan ou une vidéo masquée. Les contrôles ont été repris sur bureau libre. Seuls les tests attendent plus longtemps l’activation initiale. La suspension de l’application quand la cible passe en arrière-plan reste inchangée.
 
 Le test `--floating-compare-test` utilise une vidéo dédiée placée sous la fenêtre flottante sans exiger le focus. Les [commandes du guide](STUDIO.md) permettent d’exécuter successivement les deux variantes. Ce parcours mesure la fidélité de la comparaison. Il ne mesure pas la latence en jeu.
+
+Après intégration de l’extension, les cinq parcours passent à nouveau. Le contrôle de suivi et de plein écran se trouve dans `local/cache/window-test-12448.log`. Les quatre journaux du processus 54260 sous `runs/sources-20261227-*` couvrent la démo autonome, la diffusion complète, puis la comparaison flottante par GPU et par Windows. Les 12 contrôles CTest réussissent, dont le [test des formats et des demandes](../tests/game_frame_tests.cpp) qui couvre RGBA8 et BGRA8 linéaires et sRGB, alpha, état du périphérique, tailles impaires, adaptateurs et fermeture du dernier lecteur. Les essais du moteur T1 à T4, les séries de 20, 50 et 100 passes, la gestion d’un échec d’export et la reprise après perte simulée du périphérique passent également.
+
+<a id="jeu-d3d11"></a>
+
+## Capture d’un jeu Direct3D 11 par ReShade
+
+Sur Windows 11, RTX 4090, écran SDR à 60 Hz et mise à l’échelle de 250 %, [Gate Run](../tests/sources/game.cpp) dessine dans sa propre chaîne DXGI en RGBA8. Son exécutable ne contient ni le protocole de partage ni le traitement neuronal. Seule l’[extension](../src/reshade_game.cpp) chargée par ReShade 6.8.0 fournit les images à DLSS5IT. L’installation de test est isolée du panneau et des jeux personnels.
+
+| Vérification | Résultat |
+|---|---|
+| Début et fin du partage | Aucune texture annoncée avant la demande. Sur le dernier essai, le retour manuel à Windows et le retrait du partage sont constatés au bout de 313 ms. Après fermeture de la fenêtre flottante, le partage cesse en 125 ms pendant que le jeu continue. |
+| Vérification sur image figée | Dans la zone de 480 × 270, les entrées GPU et Windows ont les mêmes valeurs RVB sur 129 600 pixels, avec une erreur maximale nulle. La première passe modifie 129 244 pixels. Les sondes lisent uniquement la zone du jeu. |
+| Reprise et taille | L’image change après la reprise du vol. Passage de 960 × 540 à 800 × 450, plein écran sans bordure à 3 840 × 2 160, puis retour à 800 × 450. Au moins dix horodatages GPU distincts vérifiés après chaque changement de taille. Le recadrage flottant reste à 480 × 270. |
+| Image entière | Le [test chronométré](LATENCE.md#gate-run) traite la zone cliente 1080p en suivi puis les 3 840 × 2 160 pixels en plein écran sans bordure. Retour à la fenêtre initiale. File DXGI mesurée à 3 par défaut, à 1 pendant le partage avec option, puis à 3 après bascule sur Windows et après arrêt. |
+
+Le [parcours de capture](../tests/game_capture_test.hpp) est consigné sous `runs/sources-20261227-114404-587-53484/1-game/ui-test.log`. Le premier essai, avant la restriction par adaptateur et dimensions, figure sous `runs/sources-20261227-113159-648-25556`. Les [commandes](FLUX-GPU.md#jeux) permettent de répéter les contrôles. Le jeu ne teste ni le plein écran exclusif, ni un moteur commercial, ni la latence physique de l’écran.
 
 <a id="direct-gpu"></a>
 

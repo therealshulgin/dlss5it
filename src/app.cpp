@@ -5,6 +5,7 @@
 #include "ui_messages.hpp"
 #include "window_source.hpp"
 #ifdef LENS_UI_TEST
+#include "gpu_feed.hpp"
 #include "presenter.hpp"
 #include "capture.hpp"
 #include <roapi.h>
@@ -1547,6 +1548,8 @@ HWND createPanel(HINSTANCE instance) {
 #include "peer_smoke.hpp"
 #include "peer_fixture.hpp"
 #include "controlled_source.hpp"
+#include "game_capture_test.hpp"
+#include "game_benchmark.hpp"
 #include "gpu_source_test.hpp"
 #include "stream_test.hpp"
 #include "benchmark.hpp"
@@ -1587,6 +1590,10 @@ int run(HINSTANCE instance, std::wstring_view mode) {
             p.streaming=false;
         std::unique_ptr<StreamTest> streamTest;
         std::unique_ptr<GpuSourceTest> gpuTest;
+        std::unique_ptr<GameCaptureTest> gameTest;
+        std::unique_ptr<GameBenchmark> gameBenchmark;
+        if (mode==L"--game-benchmark") gameBenchmark=std::make_unique<GameBenchmark>(p);
+        if (mode==L"--game-capture-test") gameTest=std::make_unique<GameCaptureTest>(p);
         if (mode==L"--gpu-source-test") gpuTest=std::make_unique<GpuSourceTest>(p);
         if (mode==L"--stream-test" || compareTest) streamTest=std::make_unique<StreamTest>(p,compareTest);
         std::unique_ptr<Smoke> test;
@@ -1650,6 +1657,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 if (freeVisibility) freeVisibility->poll(p);
                 if (streamTest) streamTest->poll(p);
                 if (gpuTest) gpuTest->poll(p);
+                if (gameTest) gameTest->poll(p);
+                if (gameBenchmark) gameBenchmark->poll(p);
                 if (peerTest) peerTest->poll(p);
                 if (bench) bench->poll(p);
                 if (features) features->poll(p);

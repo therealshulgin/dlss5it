@@ -3,7 +3,8 @@
 struct WindowSmoke {
     enum Phase { init, select, first, moved, resized, panelFocus, minimized,
                  suspended, restored, locked, lockedMove, background, resumed, unlocked, effect, hudResized,
-                 full, panelUp, panelDown, frozenFull, resumedFull, backToWindow, closed };
+                 frozenTrack, heldTrack, resumedTrack, full, panelUp, panelDown, frozenFull,
+                 heldFull, resumedFull, backToWindow, closed };
     Phase phase=init;
     HWND board=nullptr;
     HWND other=nullptr;
@@ -11,6 +12,8 @@ struct WindowSmoke {
     std::ofstream log;
     ULONGLONG since=GetTickCount64();
     uint64_t pausedFrames=0,monitorGeneration=0;
+    uint64_t heldDistinct=0;
+    std::shared_ptr<const TestProbe> frozenPatch;
     unsigned width=0, height=0, revision=0, hits=0;
     std::vector<uint32_t> bgra;
     std::string mismatch;
@@ -67,6 +70,14 @@ struct WindowSmoke {
         return {a.x,a.y,b.x,b.y};
     }
 
+    RECT sampleBox() const {
+        const auto box=client();
+        const LONG x=(box.left+box.right)/2, y=(box.top+box.bottom)/2;
+        for (auto dx : {-32L,0L,31L}) for (auto dy : {-32L,0L,31L})
+            expect(WindowFromPoint({x+dx,y+dy})==board,"Full-screen probe outside the visible test fixture");
+        return {x-32,y-32,x+32,y+32};
+    }
+
     void repaint() {
         // A new colour ramp on every move/restore rules out a stale preview
         // even when the size is unchanged. Every one-pixel shift changes RGB.
@@ -120,7 +131,7 @@ struct WindowSmoke {
         SetWindowLongPtrW(board,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(this));
         place(0,0,432,304);
         ShowWindow(board,SW_SHOWNORMAL);
-        SetForegroundWindow(board);
+        if (!SetForegroundWindow(board)) log<<"Waiting for the test window to be activated\n";
         UpdateWindow(board);
         DwmFlush();
     }
@@ -210,7 +221,7 @@ struct WindowSmoke {
         const auto elapsed=GetTickCount64()-since;
         if (phase!=closed && !s.error.empty()) throw std::runtime_error(s.error);
         if (phase!=closed && !p.warning.empty()) throw std::runtime_error(p.warning);
-        if (elapsed>(phase==effect ? 45000u : 15000u))
+        if (elapsed>(phase==effect || phase==select ? 45000u : 15000u))
             throw std::runtime_error(std::format("Window phase {} timeout, active={} visible={} live={} "
                 "frames={} passes={} foreground target={} panel={} {}",int(phase),p.lens.active(),
                 IsWindowVisible(p.lens.handle()),s.live,s.frames,s.livePasses,GetForegroundWindow()==board,
@@ -222,6 +233,7 @@ struct WindowSmoke {
             advance(select);
             break;
         case select:
+            if (GetForegroundWindow()==p.window) SetForegroundWindow(board);
             if (GetForegroundWindow()!=board) return;
             {
                 const auto windows=WindowSource::list();
@@ -339,6 +351,32 @@ struct WindowSmoke {
             break;
         case hudResized:
             if (!hudPreview(p)) return;
+            monitorGeneration=s.generation;
+            p.shortcut(713);
+            advance(frozenTrack);
+            break;
+        case frozenTrack:
+            if (!s.frozen || s.passesDone || !hudPreview(p)) return;
+            heldDistinct=s.distinct;
+            repaint();
+            p.settings.compareLive=true;
+            p.settings.referencePass=1;
+            p.settings.comparison.view=CompareView::Pair;
+            pausedFrames=s.frames;
+            advance(heldTrack);
+            break;
+        case heldTrack:
+            if (s.frames<=pausedFrames || elapsed<300) return;
+            expect(s.frozen && s.distinct==heldDistinct && s.generation==monitorGeneration &&
+                   p.lens.current(s) && aligned(p) && s.livePasses==3,"Tracked comparison lost the held input");
+            p.settings.compareLive=false;
+            p.shortcut(713);
+            advance(resumedTrack);
+            break;
+        case resumedTrack:
+            if (s.frozen || !hudPreview(p) || s.distinct==heldDistinct) return;
+            expect(s.generation==monitorGeneration,"Resume recreated window capture");
+            log<<"Tracked freeze, pass 1 vs 3, resume with new HUD pixels OK\n";
             p.settings.scale=.25f;
             p.shortcut(712);
             advance(full);
@@ -369,14 +407,39 @@ struct WindowSmoke {
                    p.lens.full() && p.lens.locked() && p.lens.fromWindow() && IsIconic(p.window) &&
                    IsWindowVisible(p.lens.handle()),"Monitor freeze lost tracked source or lock");
             if (!s.frozen || s.passesDone || s.livePasses!=3) return;
+            heldDistinct=s.distinct;
+            p.studio.probe(sampleBox());
+            advance(heldFull);
+            break;
+        case heldFull:
+            if (!frozenPatch) {
+                frozenPatch=p.studio.probe();
+                if (!frozenPatch) return;
+                repaint();
+                p.settings.compareLive=true;
+                p.settings.comparison.view=CompareView::Difference;
+                p.updateWorker();
+                p.studio.probe(sampleBox());
+                return;
+            }
+            if (!p.studio.probe() || elapsed<300) return;
+            expect(s.frozen && s.distinct==heldDistinct && s.generation==monitorGeneration &&
+                   p.studio.probe()->original==frozenPatch->original, "Full-screen input changed while frozen");
+            p.settings.compareLive=false;
             p.shortcut(713);
+            p.studio.probe(sampleBox());
             advance(resumedFull);
             break;
         case resumedFull:
             if (s.frozen || !p.lens.current(s) || s.livePasses!=3 || elapsed<250) return;
+            if (const auto patch=p.studio.probe(); !patch || patch->original==frozenPatch->original) {
+                p.studio.probe(sampleBox());
+                return;
+            }
             expect(p.lens.full() && p.lens.locked() && p.lens.fromWindow() &&
                    s.generation==monitorGeneration && IsIconic(p.window),"Monitor resume lost tracked source");
-            log<<"Monitor freeze and resume in place, return target preserved\n";
+            log<<"Monitor "<<s.presentedWidth<<'x'<<s.presentedHeight
+               <<" freeze: identical input after repaint, fresh input after resume, return target preserved\n";
             p.settings.scale=1.f;
             p.shortcut(712);
             advance(backToWindow);

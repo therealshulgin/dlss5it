@@ -130,7 +130,10 @@ public:
     void update(const Settings&, const Viewport&);
     Status state();
     std::deque<FrameSample> takeMeasurements();
-    void measureClip(HWND video) { measureClip_=video; }
+    void measureClip(HWND video, UINT markerOffsetY=0) {
+        if (video) markerY_=markerOffsetY;
+        measureClip_=video;
+    }
 #ifdef LENS_STUDIO_PROBES
     void probe(RECT region, bool refresh=true);
     std::shared_ptr<const TestProbe> probe();
@@ -151,6 +154,7 @@ private:
     bool quit_ = false;
     std::atomic<bool> done_ = false;
     std::atomic<HWND> measureClip_ = nullptr;
+    std::atomic<UINT> markerY_ = 0;
 #ifdef LENS_STUDIO_PROBES
     RECT sample_{};
     std::shared_ptr<const TestProbe> probe_;

@@ -1,6 +1,6 @@
 #requires -Version 7.4
 param(
-    [ValidateSet('photo','text','win32','video','emulator','chart','animated','d3d','gpu')]
+    [ValidateSet('photo','text','win32','video','emulator','chart','animated','d3d','gpu','game')]
     [string[]] $Source = @('photo','text','win32','video','emulator','chart','animated','d3d'),
     [string] $App,
     [string] $Argument = '--source-test',
@@ -12,7 +12,8 @@ param(
     [switch] $DirectGpu,
     [switch] $WindowsFirst,
     [switch] $Check,
-    [string] $CompareApp
+    [string] $CompareApp,
+    [string] $GameDirectory
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -28,6 +29,9 @@ $shortFloating = $Argument -cin @('--benchmark-float-latency-quick','--benchmark
 if ($DirectGpu -and ($Source.Count -ne 1 -or $Source[0] -ne 'video')) { throw 'DirectGpu nécessite -Source video.' }
 if ($WindowsFirst -and !($CompareApp -and $DirectGpu)) { throw 'WindowsFirst nécessite -CompareApp et -DirectGpu.' }
 if ('gpu' -in $Source -and ($Check -or $Argument -ne '--gpu-source-test')) { throw 'Utiliser -Source gpu -Argument --gpu-source-test.' }
+if ('game' -in $Source -and ($Check -or $Source.Count -ne 1 -or $Argument -notin '--game-capture-test','--game-benchmark' -or !$GameDirectory)) {
+    throw 'Utiliser -Source game -Argument --game-capture-test ou --game-benchmark -GameDirectory <dossier de Gate Run avec ReShade>.'
+}
 if ($CompareApp) {
     if ($Check -or $Prepare -or $Source.Count -ne 1 -or $Source[0] -ne 'video' -or !$shortFloating) {
         throw 'La comparaison nécessite uniquement le test vidéo court en fenêtre flottante.'
@@ -201,6 +205,16 @@ function Invoke-LensSource([string]$Kind,[string]$Folder) {
         $binary=Join-Path (Split-Path $App) 'DLSS5IT-Source.exe'
         $arguments=@(('"{0}"' -f (Join-Path $root 'docs/images/live.png')))
     }
+    if ($Kind -eq 'game') {
+        $binary=(Resolve-Path -LiteralPath (Join-Path $GameDirectory 'GateRun.exe')).Path
+        foreach ($name in 'GateRun.exe','DLSS5IT-Game.addon64') {
+            $expected=Get-FileHash -LiteralPath (Join-Path (Split-Path $App) $name)
+            if ((Get-FileHash -LiteralPath (Join-Path $GameDirectory $name)).Hash -ne $expected.Hash) {
+                throw "Version de test différente de la compilation indiquée pour $name"
+            }
+        }
+        $arguments=if ($Argument -eq '--game-benchmark') { '--benchmark' } else { '--test' }
+    }
     $variables = @{}
     if ($DirectGpu) { $variables.DLSS5IT_TEST_SOURCE_GPU='1' }
     if ($FixtureMouse) { $variables.DLSS5IT_FIXTURE_MOUSE='1' }
@@ -262,6 +276,7 @@ HideMenu = TRUE
         }
         $trace = Join-Path $Folder 'source.log'
         "$Kind pid=$($target.Id) hwnd=$window $([LensTestTarget]::Describe($window))" | Tee-Object -FilePath $trace
+        if ($Kind -eq 'game') { "Gate Run $arguments" | Tee-Object -FilePath $trace -Append }
         if ($isEmulator -and [LensTestTarget]::Caption($window) -notlike 'grid - Snes9x*') {
             throw 'Snes9x démarré sans la carte de test'
         }

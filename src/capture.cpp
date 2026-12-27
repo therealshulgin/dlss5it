@@ -1,5 +1,6 @@
 #include "capture.hpp"
 #include "gpu_feed.hpp"
+#include "game_request.hpp"
 
 #include <d3d11_4.h>
 #include <dwmapi.h>
@@ -283,6 +284,7 @@ struct Capture::Impl {
     Resync cadence;
     winrt::event_token readyToken{};
     std::unique_ptr<feed::Consumer> reader;
+    feed::GameRequest gameRequest;
     bool preferDirect = false;
     int64_t nextProbe = 0;
 
@@ -529,11 +531,15 @@ struct Capture::Impl {
         if (!reader) {
             if (now<nextProbe) return {};
             nextProbe=now+250000;
-            if (!feed::available(target)) return {};
         }
         RECT client{}, clipped{};
         if (!clientRect(target,client) || !IntersectRect(&clipped,&client,&rect) ||
-            !EqualRect(&clipped,&rect) || (!cropFrame && !EqualRect(&client,&rect))) return {};
+            !EqualRect(&clipped,&rect) || (!cropFrame && !EqualRect(&client,&rect))) {
+            gameRequest.clear();
+            return {};
+        }
+        gameRequest.update(target,device.Get(),UINT(client.right-client.left),UINT(client.bottom-client.top));
+        if (!reader && !feed::available(target)) return {};
         if (!reader) reader=std::make_unique<feed::Consumer>(device.Get(),target);
         if (reader->width()!=UINT(client.right-client.left) ||
             reader->height()!=UINT(client.bottom-client.top)) return {};

@@ -22,10 +22,10 @@
 
 *These screenshots show the development build. The [1.1 download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) uses the previous theme. The two features below require a [local build](#build).*
 
-- **Direct GPU input** reads a shared texture from an app that opts in. Run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. The status bar shows **Direct GPU** or **Windows capture**. Games without a [compatible producer](docs/FLUX-GPU.md) keep using Windows capture.
+- **Direct GPU input** reads a shared texture from a compatible app or the optional [ReShade add-on for DirectX 11 games](#game-capture). To try it without modifying a game, run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. Watch the status bar switch between **Direct GPU** and **Windows capture**.
 - **Compare passes in Live.** Turn on **Compare** to see how the picture changes between passes. Try the split view on a moving scene or freeze a frame to inspect a small detail. The [same controls](docs/STUDIO.md#comparer) work in the floating window, tracked window and full screen.
 
-DLSS5IT opens directly in **Live**. Choose **Floating window → Open window**. A second window opens alongside the controls. Drag it over part of a game or video and compare the result with the original right next to it. DLSS5IT runs outside the game and works with the pixels Windows can capture.
+DLSS5IT opens directly in **Live**. Choose **Floating window → Open window**. A second window opens alongside the controls. Drag it over part of a game or video and compare the result with the original right next to it. Neural rendering runs in DLSS5IT. The default Windows capture path requires no changes to the game.
 
 On **Windows 11 x64**, DLSS5IT should work with **GeForce RTX 40 Series and newer** GPUs. **RTX 30 Series** cards are also likely to work with the same model. So far, we've [verified rendering on an RTX 4090](docs/COMPATIBILITE.md#gpu).
 
@@ -63,7 +63,7 @@ For the whole desktop on a local monitor, stop capture and turn **Remote desktop
 
 ## Build
 
-Skip this section if you downloaded the Windows app.
+The [1.1 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) is ready to use with Windows capture. Build the current source for the optional game add-on and the new Live controls.
 
 Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK. The tested SDK is `10.0.26100.0`.
 
@@ -81,6 +81,26 @@ Set-Location dlss5it
 ```powershell
 .\tools\build.ps1 -Studio -Optical -Config Release -GpuTests
 ```
+
+<a id="game-capture"></a>
+
+### Direct GPU capture for games
+
+Use this optional path only with **64-bit DirectX 11 games** that explicitly allow ReShade and third-party add-ons. Start with a windowed or borderless SDR game that already has **ReShade 6.8.0 with full add-on support**. For games with anti-cheat or restrictions on add-ons, keep using Windows capture.
+
+After the NGX setup above, run this from the source directory. The [SDK script](tools/get-reshade-sdk.ps1) checks the pinned headers and license. The build leaves ReShade installation and game files untouched.
+
+```powershell
+.\tools\build.ps1 -Studio -ReShade -Config Release
+```
+
+1. Close the game. From `build\Release-ON\Release\`, copy **only** `DLSS5IT-Game.addon64` and `LICENSE-ReShade.txt` next to the game's ReShade runtime. Keep `lens-nvngx.dll` beside DLSS5IT and the NVIDIA model in [its private folder](#add-your-own-dll). Never copy either DLL into the game.
+2. Launch the game and check that **DLSS5IT** appears in ReShade's add-on list. Close the ReShade overlay because it can appear in the captured image. Run the freshly built **DLSS5IT.exe** on the same GPU, under the same Windows account and session.
+3. In **Live → Track window**, select the game's rendering window, turn on **Rendering → Prefer direct GPU input** and click **Start tracking**. Let the game draw several frames. **Ctrl + Alt + L** brings the panel back. Check the status bar for **Direct GPU**.
+
+The add-on shares the game's final image on demand. It accepts a single-sample SDR RGBA8 or BGRA8 back buffer matching the client size. DLSS5IT falls back to **Windows capture** if the shared texture is missing or incompatible. Turn off **Prefer direct GPU input** to force Windows capture, or press **Ctrl + Alt + X** to stop. To uninstall, close the game and remove only the two files you added.
+
+The [French setup guide](docs/FLUX-GPU.md#jeux) covers compatible formats, floating-window crops, troubleshooting and the [Gate Run](tests/sources/game.cpp) test game. The optional [one-frame queue](docs/FLUX-GPU.md#file-dxgi) is off by default. It affects the game's D3D11 device while sharing. To try it, close the game and add `LimitFrameQueue=1` under `[DLSS5IT]` in its ReShade configuration. Use `0` to disable it. See [measurements on the test game](docs/LATENCE.md#gate-run) for frame rates and presentation delays.
 
 ## Add your own DLL
 

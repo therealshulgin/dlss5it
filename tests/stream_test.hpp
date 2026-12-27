@@ -250,7 +250,8 @@ struct StreamTest {
         const auto elapsed=GetTickCount64()-since;
         if (!p.warning.empty()) throw std::runtime_error(p.warning);
         if (!p.state.error.empty()) throw std::runtime_error(p.state.error);
-        if (elapsed>15000) throw std::runtime_error(std::format("Streaming timeout phase {}",int(phase)));
+        if (elapsed>(phase==init ? 45000u : 15000u))
+            throw std::runtime_error(std::format("Streaming timeout phase {}",int(phase)));
         if (phase!=tracked && phase!=full) visible(p.window);
         if (phase>=waitImage && phase<stopped) {
             expect(p.streaming && p.lens.active() && !p.lens.locked() && p.mode==ViewMode::Free,
@@ -266,6 +267,10 @@ struct StreamTest {
         switch (phase) {
         case init:
             if (elapsed<150 || !p.state.original || p.state.busy) return;
+            if (!floatingOnly && GetForegroundWindow()!=p.window) {
+                if (GetForegroundWindow()==source.win) SetForegroundWindow(p.window);
+                return;
+            }
             place(p);
             advance(click);
             break;

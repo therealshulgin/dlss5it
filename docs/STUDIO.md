@@ -8,6 +8,8 @@ La [compilation de développement](../README.md#build) regroupe toutes les comma
 
 ### Choisir l’entrée GPU directe
 
+Pour un **jeu DirectX 11 x64 en SDR** qui autorise les extensions, suivre le [guide ReShade](FLUX-GPU.md#jeux). Ouvrir **Fenêtre suivie**, choisir le jeu et lancer le suivi. En plein écran sans bordure, la zone cliente peut couvrir tout l’écran. Avec **Bureau à distance**, une fenêtre flottante contenue dans cette zone peut lire le même flux GPU. Une capture du bureau complet utilise Windows. Le modèle reste dans DLSS5IT.
+
 Ouvrir **DLSS5IT-Source.exe** à côté de **DLSS5IT.exe**, puis choisir **Fenêtre suivie → DLSS5IT Source → Suivre la fenêtre**. La case **Priorité au GPU direct** est cochée à chaque démarrage. La décocher pour forcer la capture Windows pendant cette session. La barre d’état indique la voie utilisée lorsque le panneau est visible. **Ctrl + Alt + L** rappelle le panneau s’il est réduit.
 
 Dans la fenêtre source, **G** coupe et rétablit le partage. **Espace** suspend l’animation. Déposer un PNG dans cette fenêtre pour afficher une image fixe et **R** pour revenir à la planète. Avec **Bureau à distance**, la fenêtre flottante peut lire la texture lorsqu’elle tient dans l’image de la source. Une zone qui inclut la barre de titre utilise la capture Windows. Les jeux sans intégration continuent à fonctionner comme avant. [Guide du flux D3D11](FLUX-GPU.md).

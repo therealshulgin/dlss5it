@@ -3,7 +3,8 @@ param(
     [switch]$WithoutNgx,
     [switch]$GpuTests,
     [switch]$Studio,
-    [switch]$Optical
+    [switch]$Optical,
+    [switch]$ReShade
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -17,9 +18,11 @@ $ngx = if ($WithoutNgx) { 'OFF' } else { 'ON' }
 $build = Join-Path $root "build/$Config-$ngx"
 if ($Studio) { & (Join-Path $PSScriptRoot 'get-imgui.ps1') }
 if ($Optical) { & (Join-Path $PSScriptRoot 'get-nvof.ps1') }
+if ($ReShade) { & (Join-Path $PSScriptRoot 'get-reshade-sdk.ps1') }
+$game = if ($ReShade) { 'ON' } else { 'OFF' }
 $flow = if ($Optical) { 'ON' } else { 'OFF' }
 $interactive = if ($Studio) { 'ON' } else { 'OFF' }
-& $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A x64 "-DLENS_NGX=$ngx" "-DLENS_STUDIO=$interactive" "-DLENS_OPTICAL=$flow"
+& $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A x64 "-DLENS_NGX=$ngx" "-DLENS_STUDIO=$interactive" "-DLENS_OPTICAL=$flow" "-DLENS_RESHADE=$game"
 if ($LASTEXITCODE) { throw 'Configure failed' }
 & $cmake --build $build --config $Config --parallel 1
 if ($LASTEXITCODE) { throw 'Build failed' }
@@ -28,3 +31,4 @@ $filter = if (-not $GpuTests) { @('-LE','gpu') } else { @() }
 if ($LASTEXITCODE) { throw 'Tests failed' }
 Write-Output "Ready: $build\$Config\lens-bench.exe"
 if ($Studio) { Write-Output "Ready: $build\$Config\DLSS5IT.exe" }
+if ($ReShade) { Write-Output "Ready: $build\$Config\DLSS5IT-Game.addon64" }

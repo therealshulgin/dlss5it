@@ -587,7 +587,7 @@ struct Studio::Worker {
                 offset.y-=box.top;
             }
             if (offset.x<0 || offset.y<0) throw std::runtime_error("Video marker outside lens");
-            clip.record(gpu,batch,raw,UINT(offset.x),UINT(offset.y));
+            clip.record(gpu,batch,raw,UINT(offset.x),UINT(offset.y)+host.markerY_.load());
         }
         const auto beforeCopy=Clock::now();
         const auto timed=output->copy(batch);

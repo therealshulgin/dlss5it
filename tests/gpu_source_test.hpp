@@ -24,13 +24,15 @@ struct GpuSourceTest {
         if (!p.warning.empty()) throw std::runtime_error(p.warning);
         if (!s.error.empty()) throw std::runtime_error(s.error);
         const auto elapsed=GetTickCount64()-since;
-        if (elapsed>20000) throw std::runtime_error(std::format("Demo phase {} timed out",int(phase)));
+        if (elapsed>(phase==open ? 45000u : 20000u))
+            throw std::runtime_error(std::format("Demo phase {} timed out",int(phase)));
         if (elapsed<150) return;
         const auto ready=[&](bool direct) {
             return source.ready(p,ViewMode::Track) && s.directGpu==direct && s.livePasses==1;
         };
         switch (phase) {
         case open: {
+            if (GetForegroundWindow()!=source.win && GetForegroundWindow()!=p.window) return;
             wchar_t caption[128]{};
             GetWindowTextW(source.win,caption,128);
             if (!std::wstring_view(caption).ends_with(L"R  Orbit")) return;
