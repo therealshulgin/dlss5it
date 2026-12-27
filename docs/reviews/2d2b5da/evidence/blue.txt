@@ -1,0 +1,8 @@
+B1 half=0 mfg=1 compare=0->1 paused=1 loop=1 halfEffective=0 mfgEffective=0 poll=0 eval=0 iterations=3->3
+B1 half=1 mfg=1 compare=0->1 paused=1 loop=1 halfEffective=0 mfgEffective=0 poll=0 eval=1 iterations=3->1
+B1 half=0 mfg=2 compare=0->1 paused=1 loop=1 halfEffective=0 mfgEffective=0 poll=0 eval=1 iterations=3->1
+B1 half=0 mfg=1 compare=1->0 paused=1 loop=1 halfEffective=0 mfgEffective=0 poll=0 eval=0 iterations=3->3
+B1 half=1 mfg=1 compare=1->0 paused=1 loop=1 halfEffective=0 mfgEffective=0 poll=0 eval=1 iterations=3->1
+B1 half=0 mfg=2 compare=1->0 paused=1 loop=1 halfEffective=0 mfgEffective=0 poll=0 eval=1 iterations=3->1
+B2 badge before=1 after=0 live=1 error=Create new PNG failed (HRESULT 0x80070003)
+B3 full=1 suspended=1 backDisabled=1 waitingFor=90000ms timeoutAge=0ms

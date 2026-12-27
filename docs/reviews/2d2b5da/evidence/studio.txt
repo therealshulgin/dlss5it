@@ -1,0 +1,15 @@
+beta=0 temporal=false passes=10 oldest=1 vram=359
+T1 checks passed
+beta=1 temporal=false passes=10 oldest=1 vram=362
+Gain 0, 1, 2 exports verified in studio-gain-56892-563870343
+T2 checks passed
+beta=0 temporal=true passes=10 oldest=1 vram=362
+T3 checks passed
+beta=1 temporal=true passes=10 oldest=1 vram=362
+T4 checks passed
+beta=0.5 temporal=false passes=20 oldest=1 vram=362
+beta=0.9 temporal=false passes=50 oldest=1 vram=362
+beta=1 temporal=false passes=100 oldest=1 vram=362
+Expected export failure: Create new PNG failed (HRESULT 0x80070003)
+Simulated device loss, source recovery and first pass verified
+Studio tests passed

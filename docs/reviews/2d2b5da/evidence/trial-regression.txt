@@ -1,0 +1,2 @@
+Half Rate RGB residual, BGRA conversion, occlusions and edges OK
+2x to 6x, scaled flow, subpixel motion, occlusion and HUD OK

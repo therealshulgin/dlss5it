@@ -1,0 +1,9 @@
+same_timestamp=0 frames=2 distinct=2 inferences=2 input1=64 input2=192 output2=192
+same_timestamp=1 frames=2 distinct=1 inferences=1 input1=64 input2=192 output2=64
+B1 half=0 mfg=1 compare=1 frozen=1 paused=1 iterations=3->3 modelCalls=9->9
+B1 half=0 mfg=1 compare=0 frozen=1 paused=1 iterations=3->3 modelCalls=9->9
+B1 half=1 mfg=1 compare=1 frozen=1 paused=1 iterations=3->1 modelCalls=9->12
+B1 half=1 mfg=1 compare=0 frozen=1 paused=1 iterations=1->1 modelCalls=12->15
+B1 half=0 mfg=2 compare=1 frozen=1 paused=1 iterations=3->1 modelCalls=9->12
+B1 half=0 mfg=2 compare=0 frozen=1 paused=1 iterations=1->1 modelCalls=12->15
+B2 distinct=1->7 live=1 error=Create new PNG failed (HRESULT 0x80070003) persistent=1

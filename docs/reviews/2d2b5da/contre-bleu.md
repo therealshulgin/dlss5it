@@ -1,0 +1,23 @@
+# Contre-revue rouge · 2d2b5da
+
+Recompilation indépendante de [blue.py](probes/blue.py) dans `build/review-red/blue-replay`, puis comparaison des huit lignes de résultat. [Les huit résultats](evidence/contre-bleu.txt) sont identiques au relevé bleu. J’ai vérifié séparément les chemins qui mènent aux trois états simulés dans le panneau et le worker. Pas d’essai avec fenêtre, jeu, modèle ni périphérique à la taille limite.
+
+## B1 · Confirmé, priorité haute pour l’examen des dérives
+
+Le panneau laisse coexister Demi-cadence ou MFG, la boucle et Comparer (`src/app.cpp:1434-1449,1521-1528,1646-1659`). Les options mémorisées restent actives dans les réglages même si le calcul de cadence est suspendu. `tests/stream_test.hpp:493-515` atteste que l’itération tenue doit rester inchangée. À référence 0, aucune nouvelle référence n’est nécessaire. La bascule modifie néanmoins `liveChanged` et impose une évaluation malgré la pause. La sonde reproduit 3 → 1 dans les deux sens, contre 3 → 3 sans ces options. La valeur de pixel perdue n’est pas mesurée dans la sonde bleue. L’itération perdue est prouvée.
+
+**Réserve sur le correctif.** Inhiber uniquement le motif de redémarrage lié à Comparer lors de la boucle, sans annuler les autres motifs. Couvrir aussi la référence déjà calculée. Ne jamais ignorer une demande de référence non disponible.
+
+## B2 · Confirmé, priorité moyenne
+
+**Enregistrer PNG** est accessible pendant le suivi sans gel (`src/app.cpp:797-803`). La boîte impose un chemin présent à la validation (:634-640). Le dossier doit donc disparaître entre sélection et écriture pour obtenir précisément l’erreur simulée, ou l’écriture peut échouer pour une autre raison. Le test WIC constate effectivement `0x80070003`. La chaîne `s.error` survit aux captures, contrairement aux commandes suivantes, et entraîne le masquage des indicateurs (:611-616). Le statut de rendu reste valide. La sonde démontre une décision du panneau, sans mesurer la fenêtre réelle. Le correctif séparant les deux canaux d’erreur est pertinent. Tester également une défaillance de capture réelle pour maintenir le masquage dans ce cas.
+
+## B3 · Confirmé, priorité basse
+
+Quand le mode diffusé passe en plein écran, `fullscreen()` appelle `resetCrop()`. Si toutes les sources sont réduites ou inéligibles, `syncUnderlay()` garde la pause. `current()` devient faux (`src/overlay.hpp:404-443,601-631`). Le programme écarte explicitement son propre panneau et le bureau. Le bouton Retour partage le verrou de disponibilité du traitement et les onglets ne permettent pas la bascule (`src/app.cpp:1044,1282-1289`). Les 90 secondes du test sont un temps simulé. Le raccourci Ctrl + Alt + F reste disponible, réservé dès l’ouverture (:474 dans overlay), et Arrêter reste accessible. Exclure Retour du verrou pendant l’attente, conserver la protection contre le double-clic et le contrôle de validité de l’ancienne cible.
+
+## Trace de l’arbitre · Défaillance D3D12 confirmée, causalité à limiter
+
+Lecture seule du [protocole](incident.md) et de la [trace](evidence/dxgi.txt). Les huit paires jusqu’à 65 × 64 inclus sont identiques dans cet essai. Ensuite la boucle demande la création exacte à 64 × 64. La trace contient `nr.create -> 0x00000001` puis `creation gpu_ms=9.2969`, et aucune ligne `exact 64x64`. Le GPU signale `0x887A0006` à un contrôle de fin de commande (`src/gpu.cpp:162`, DXGI_ERROR_DEVICE_HUNG dans le SDK local). L’échec est donc constaté après la création et avant que la première passe exacte n’ait été journalisée. Les transferts de mouvement et de profondeur suivent la création (`src/nr.cpp:249-257`). Le journal ne permet pas de choisir entre ces opérations et l’évaluation, ni de départager dimension, historique des redimensionnements et pilote. Il ne prouve aucun défaut de la capacité réservée 1920 × 1080 pour 64 × 64 puisqu’on n’atteint pas cette étape.
+
+**Joignabilité et décision.** Le panneau autorise 12,5 % (`src/app.cpp:1416`), la capture en suivi accepte un petit client (`src/window_source.hpp:95`) et les deux axes sont bornés séparément à 64 (`src/studio.cpp:663-669`). Un client ordinaire de 480 × 320 à 12,5 % donne bien une demande et une capacité de 64 × 64. Le cas est donc accessible par l’interface, même si la source de l’essai de l’arbitre était une mire 1920 × 1080. Priorité haute avant diffusion. Refuser provisoirement la dimension à risque avant toute commande NR, indiquer comment agrandir la source ou augmenter l’échelle et ajouter un test à blanc sur ces calculs. Une seule trace ne fixe pas une dimension minimale sûre pour toutes les cartes. Aucune réexécution de cet essai.

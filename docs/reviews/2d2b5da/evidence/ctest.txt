@@ -1,0 +1,17 @@
+ 1/14 Test  #1: gpu-game-frame ...................   Passed    0.39 sec
+ 2/14 Test  #2: gpu-optical ......................   Passed    1.96 sec
+ 3/14 Test  #3: preferences ......................   Passed    0.07 sec
+ 4/14 Test  #4: gpu-motion .......................   Passed    0.79 sec
+ 5/14 Test  #5: performance-policies .............   Passed    0.06 sec
+ 6/14 Test  #6: png ..............................   Passed    0.13 sec
+ 7/14 Test  #7: controls .........................   Passed    0.06 sec
+ 8/14 Test  #8: invalid-intensity ................   Passed    0.08 sec
+ 9/14 Test  #9: invalid-pass-count ...............   Passed    0.03 sec
+10/14 Test #10: invalid-series ...................   Passed    0.03 sec
+11/14 Test #11: gpu-copy .........................   Passed    0.36 sec
+12/14 Test #12: gpu-synthesis ....................   Passed    0.51 sec
+13/14 Test #13: gpu-stabilizer ...................   Passed    0.62 sec
+14/14 Test #14: gpu-blend ........................   Passed    0.93 sec
+100% tests passed, 0 tests failed out of 14
+gpu    =   5.56 sec*proc (7 tests)
+Total Test time (real) =   6.06 sec

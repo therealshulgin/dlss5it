@@ -1,0 +1,6 @@
+queued=11 [cache occupied by test file]
+reset attempt 1 recovered=1 cache recreated=1
+queued=12 [cache occupied by test file]
+reset attempt 1 recovered=0 cache recreated=0
+reset attempt 2 recovered=0 cache recreated=0
+reset attempt 3 recovered=0 cache recreated=0

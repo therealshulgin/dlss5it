@@ -1,0 +1,110 @@
+NGX API 21, feature 18, project 6146f5c2-6180-4b79-9c46-a10897749730
+core.init -> 0x00000001
+core.allocate -> 0x00000001
+Loading explicitly selected NR runtime
+nr.init -> 0x00000001
+CopyResource: exact RGBA8, gpu_ms=0.011264
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=8.18278
+exact 1679x944 init=251.952 ms, NR=3.19898 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=10.3035
+capacity 1920x1080 init=183.714 ms, NR=3.65978 ms
+capacity 1679x944 init=8.6803 ms, NR=3.17645 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=6.26995
+exact 1599x899 init=165.022 ms, NR=4.1175 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=6.47168
+capacity 1920x1080 init=176.501 ms, NR=3.68128 ms
+capacity 1599x899 init=8.1873 ms, NR=4.49434 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=6.56384
+exact 1353x761 init=176.217 ms, NR=2.77299 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=8.22579
+capacity 1920x1080 init=187.817 ms, NR=3.66694 ms
+capacity 1353x761 init=11.8273 ms, NR=2.74637 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=7.6544
+exact 963x542 init=178.892 ms, NR=2.42176 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=7.38611
+capacity 1920x1080 init=191.014 ms, NR=3.6567 ms
+capacity 963x542 init=8.7633 ms, NR=2.43098 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=7.89914
+exact 961x541 init=198.944 ms, NR=3.00646 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=7.18643
+capacity 1920x1080 init=185.696 ms, NR=3.67104 ms
+capacity 961x541 init=10.8604 ms, NR=2.42483 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=7.27347
+exact 480x270 init=163.748 ms, NR=2.20262 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=6.80755
+capacity 1920x1080 init=182.161 ms, NR=3.6864 ms
+capacity 480x270 init=8.6102 ms, NR=2.45146 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=10.0577
+exact 127x71 init=168.63 ms, NR=2.15962 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=7.04819
+capacity 1920x1080 init=183.582 ms, NR=5.25824 ms
+capacity 127x71 init=5.9492 ms, NR=2.17395 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=7.35949
+exact 65x64 init=158.803 ms, NR=2.40845 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=8.11315
+capacity 1920x1080 init=182.385 ms, NR=3.67206 ms
+capacity 65x64 init=4.4942 ms, NR=2.49037 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=9.2969
+nr.release -> 0x1
+nr.shutdown -> 0x1
+core.destroy -> 0x1
+core.shutdown -> 0x1
+D3D12 device status failed (HRESULT 0x887A0006)

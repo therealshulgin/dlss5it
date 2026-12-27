@@ -1,0 +1,57 @@
+NGX API 21, feature 18, project 6146f5c2-6180-4b79-9c46-a10897749730
+core.init -> 0x00000001
+core.allocate -> 0x00000001
+Loading explicitly selected NR runtime
+nr.init -> 0x00000001
+CopyResource: exact RGBA8, gpu_ms=0.012288
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=5.96275
+exact 1680x945 init=259.137 ms, NR=3.62086 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=6.84544
+capacity 1920x1080 init=195.016 ms, NR=4.71859 ms
+capacity 1680x945 init=10.767 ms, NR=3.85946 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=6.53824
+exact 1440x810 init=204.323 ms, NR=3.49594 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=7.10554
+capacity 1920x1080 init=220.457 ms, NR=3.66694 ms
+capacity 1440x810 init=8.9966 ms, NR=2.89792 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=9.16685
+exact 1200x675 init=197.368 ms, NR=2.70438 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=7.47622
+capacity 1920x1080 init=189.064 ms, NR=4.59469 ms
+capacity 1200x675 init=7.4231 ms, NR=2.74125 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=12.7355
+exact 960x540 init=198.417 ms, NR=2.38797 ms
+nr.release -> 0x00000001
+Creating feature 18
+nr.create -> 0x00000001
+creation gpu_ms=6.5024
+capacity 1920x1080 init=193.464 ms, NR=4.43085 ms
+capacity 960x540 init=10.9245 ms, NR=2.42278 ms
+MAE 0 max 0 pixels 0
+nr.release -> 0x1
+nr.shutdown -> 0x1
+core.destroy -> 0x1
+core.shutdown -> 0x1

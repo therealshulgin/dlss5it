@@ -1,0 +1,24 @@
+same_timestamp=0 frames=2 distinct=2 inferences=2 input1=64 input2=192 output2=192
+same_timestamp=1 frames=2 distinct=1 inferences=1 input1=64 input2=192 output2=64
+120 samples gpu=480ms dt=500ms scale=0.5 limited=1
+120 samples gpu=480ms dt=501ms scale=1 limited=0
+120 samples gpu=499ms dt=550ms scale=1 limited=0
+120 samples gpu=500ms dt=550ms scale=0.5 limited=1
+120 samples gpu=15ms dt=2000ms scale=1 limited=0
+setting=0 dt=29.99ms display=60Hz avg requested=33.3444/s
+setting=6 dt=29.99ms display=60Hz avg requested=33.3444/s
+setting=0 dt=30ms display=60Hz avg requested=66.6667/s
+setting=6 dt=30ms display=60Hz avg requested=66.6667/s
+setting=0 dt=31.25ms display=60Hz avg requested=64/s
+setting=6 dt=31.25ms display=60Hz avg requested=64/s
+setting=0 dt=33.3333ms display=60Hz avg requested=59.64/s
+setting=6 dt=33.3333ms display=60Hz avg requested=60/s
+raw R=96 B=96 confidence=1 prior R=1.25 reused R=1.25 RGB8 R at gain .5=242 same=12288/12288
+raw R=96 B=97 confidence=1 prior R=1.25 reused R=1 RGB8 R at gain .5=197 same=12288/12288
+raw R=96 B=96 confidence=1 prior R=1.25 reused R=1.25 RGB8 R at gain .5=242 same=12288/12288
+queued=11 [cache occupied by test file]
+reset attempt 1 recovered=1 cache recreated=1
+queued=12 [cache occupied by test file]
+reset attempt 1 recovered=0 cache recreated=0
+reset attempt 2 recovered=0 cache recreated=0
+reset attempt 3 recovered=0 cache recreated=0
