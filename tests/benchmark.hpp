@@ -72,7 +72,7 @@ struct Benchmark {
     uint64_t retryTime=0;
     struct Run { int n; bool history=false,motion=false; int height=0; unsigned features=0; };
     std::vector<Run> runs;
-    bool quick,full,latency;
+    bool quick,full,latency,floating;
     int trial=1;
     size_t index=0;
     uint64_t deadline=0,start=0,lastSystem=0,prevFrame=0,count=0,unique=0;
@@ -82,7 +82,8 @@ struct Benchmark {
     explicit Benchmark(Panel& p,std::wstring_view arg) :
         log(p.root/"local/ui-test.log"),quick(arg.ends_with(L"-quick")),full(arg.starts_with(L"--benchmark-full")),
         latency(arg.find(L"-latency")!=arg.npos),
-        mode(full ? ViewMode::Monitor : ViewMode::Track) {
+        floating(arg.starts_with(L"--benchmark-float-latency")),
+        mode(full ? ViewMode::Monitor : floating ? ViewMode::Free : ViewMode::Track) {
         if (source.kind!=L"video") throw std::runtime_error("Benchmark requires test clip");
         const auto folder=p.root/"runs"/std::format("bench-{}-{}",GetCurrentProcessId(),GetTickCount64());
         if (!fs::create_directories(folder)) throw std::runtime_error("Benchmark folder already exists");
@@ -96,7 +97,16 @@ struct Benchmark {
         const auto r=source.client();
         log<<std::unitbuf<<folder.filename().string()<<" window="<<r.right-r.left<<"x"<<r.bottom-r.top
            <<" monitor="<<full<<" quick="<<quick<<" cores="<<GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)<<'\n';
-        if (latency && arg.find(L"-fx")!=arg.npos) {
+        if (floating) {
+            // Use the ordinary window-only path over the test player. No
+            // foreground requirement, but reject any other capture source.
+            if (!SetWindowPos(source.win,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE))
+                throw std::runtime_error("Cannot position the test video");
+            ShowWindow(p.window,SW_MINIMIZE);
+            p.streaming=true;
+            log<<"floating=1 streaming=1\n";
+            runs={{1},{3},{10},{20}};
+        } else if (latency && arg.find(L"-fx")!=arg.npos) {
             for (unsigned flags : {0u,1u,2u,4u,7u,15u})
                 runs.push_back({1,false,false,1080,flags});
         } else if (latency) {
@@ -162,7 +172,13 @@ struct Benchmark {
             return;
         }
         const auto run=runs.at(index);
-        if (!source.ready(p,mode) || s.livePasses!=run.n || GetForegroundWindow()!=source.win ||
+        if (floating) {
+            const auto view=p.lens.view();
+            const auto rect=source.client();
+            if (!view.streaming || view.target!=source.win || !EqualRect(&rect,&view.rect))
+                throw std::runtime_error("Floating benchmark lost the video crop");
+        }
+        if (!source.ready(p,mode) || s.livePasses!=run.n || (!floating && GetForegroundWindow()!=source.win) ||
             (full && int(s.height)!=run.height)) {
             if (start || now>deadline) {
                 log<<"discard incomplete trial at "<<(start && now>start ? now-start : 0)

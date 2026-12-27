@@ -9,7 +9,8 @@ param(
     [ValidateRange(1,10800)] [int] $Timeout = $(switch -Wildcard ($Argument) { '--benchmark*' {1800} '--soak*' {2200} default {180} }),
     [switch] $Prepare,
     [switch] $FixtureMouse,
-    [switch] $Check
+    [switch] $Check,
+    [string] $CompareApp
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -21,6 +22,13 @@ $fixture = Join-Path $build 'Release/source-fixture.exe'
 $player = Join-Path $cache 'snes9x-x64.exe'
 $playerHash = 'C843D906C1FA1FEFA672E99CFD218041D229EF7598BCE720465FE7A0905F3A4B'
 $null = New-Item -ItemType Directory -Force $cache
+if ($CompareApp) {
+    if ($Check -or $Prepare -or $Source.Count -ne 1 -or $Source[0] -ne 'video' -or
+        $Argument -ne '--benchmark-float-latency-quick') {
+        throw 'La comparaison nécessite uniquement le test vidéo court en fenêtre flottante.'
+    }
+    $CompareApp = (Resolve-Path -LiteralPath $CompareApp).Path
+}
 
 if ($Prepare) {
     $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -269,20 +277,37 @@ HideMenu = TRUE
             }
         } else {
             $envs = @{DLSS5IT_TEST_SOURCE=$Kind;DLSS5IT_TEST_PID="$($target.Id)";DLSS5IT_TEST_HWND="$window"}
-            $before = [DateTime]::UtcNow
-            $test = Start-Process -FilePath $App -ArgumentList $Argument -Environment $envs -WorkingDirectory $root -WindowStyle Hidden -PassThru
-            $null = [LensTestTarget]::AllowSetForegroundWindow($test.Id)
-            if (!$test.WaitForExit($Timeout*1000)) {throw "Délai dépassé, test $Kind"}
-            if (!(Test-Path -LiteralPath $uiLog) -or (Get-Item -LiteralPath $uiLog).LastWriteTimeUtc -lt $before) {
-                throw "Aucun nouveau journal du test $Kind"
+            # Keep the same player and presentation clock across both builds.
+            $destination = $Folder
+            foreach ($binaryPath in @($App,$CompareApp)) {
+                if (!$binaryPath) {continue}
+                if ($test) {
+                    $destination = Join-Path $run '2-video'
+                    $null = New-Item -ItemType Directory $destination
+                    Copy-Item -LiteralPath $trace -Destination $destination
+                }
+                $before = [DateTime]::UtcNow
+                $test = Start-Process -FilePath $binaryPath -ArgumentList $Argument -Environment $envs -WorkingDirectory $root -WindowStyle Hidden -PassThru
+                $null = [LensTestTarget]::AllowSetForegroundWindow($test.Id)
+                if (!$test.WaitForExit($Timeout*1000)) {throw "Délai dépassé, test $Kind"}
+                if (!(Test-Path -LiteralPath $uiLog) -or (Get-Item -LiteralPath $uiLog).LastWriteTimeUtc -lt $before) {
+                    throw "Aucun nouveau journal du test $Kind"
+                }
+                Copy-Item -LiteralPath $uiLog -Destination $destination
+                $last=Get-Content -LiteralPath $uiLog -Tail 1
+                if ($test.ExitCode -ne 0 -or $last -notmatch '\bOK\s*$') {throw "Échec $Kind ($($test.ExitCode)) $last"}
+                if ($CompareApp) {
+                    $id = (Get-Content -LiteralPath $uiLog -TotalCount 1).Split(' ')[0]
+                    $adapter = Join-Path (Split-Path $binaryPath) 'lens-nvngx.dll'
+                    "$id $((Get-FileHash -LiteralPath $binaryPath).Hash) $((Get-FileHash -LiteralPath $adapter).Hash)" |
+                        Tee-Object -FilePath (Join-Path $destination 'build.log')
+                }
             }
-            Copy-Item -LiteralPath $uiLog -Destination $Folder
-            $last=Get-Content -LiteralPath $uiLog -Tail 1
-            if ($test.ExitCode -ne 0 -or $last -notmatch '\bOK\s*$') {throw "Échec $Kind ($($test.ExitCode)) $last"}
         }
     } finally {
         try { Close-LensTestProcess $test } finally { Close-LensTestProcess $target }
     }
+    if ($CompareApp) { Copy-Item -LiteralPath (Join-Path $Folder 'video.log') -Destination $destination }
     "OK $Kind" | Tee-Object -FilePath $trace -Append
 }
 $index=0
