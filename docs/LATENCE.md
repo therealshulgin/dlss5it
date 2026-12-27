@@ -2,6 +2,8 @@
 
 [Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole initial](PERFORMANCES.md)
 
+Les essais sur Gate Run et sur le lecteur vidéo en fenêtre flottante datent du développement de DLSS5IT 1.2. Ils mesurent les délais entre les appels de présentation des applications sur la configuration indiquée. Les mesures de la 1.0 en suivi de fenêtre figurent en fin de rapport. La latence physique à l’écran et les délais sur d’autres jeux restent à mesurer. [Pistes pour la V2](../ROADMAP.md#v2).
+
 <a id="jeux-explicites"></a>
 
 ## Gate Run · DirectX 12 et Vulkan
@@ -70,7 +72,7 @@ Le tableau réunit deux sessions avec l’[option de file courte](FLUX-GPU.md#fi
 
 **Ce qui est chronométré.** Le [banc](../tests/game_benchmark.hpp) lit un numéro de 16 bits sur une ligne de l’entrée brute, sous le bandeau de démarrage de ReShade. Après chaque série, il associe ce numéro au relevé QPC du jeu. Le délai va de l’appel à `Present` du jeu à celui de DLSS5IT pour cette même image. Il inclut le passage dans ReShade et la copie du producteur. Il exclut les entrées, la simulation, le travail du jeu antérieur à cet appel, la composition suivante, le balayage et la retransmission réseau. Ni l’âge WGC ni le seul temps du modèle ne mesurent ce délai. Sur le chemin GPU à file courte, le travail GPU de DLSS5IT représente en médiane 4,54 ms en 1080p et 11,41 ms en 4K.
 
-**Reproduction.** Préparer [Gate Run](FLUX-GPU.md#jeux), laisser le bureau libre et lancer le test avec puis sans `LimitFrameQueue=1`. À chaque démarrage, le jeu suit la même trajectoire. Les phases successives du vol ont des contenus différents. Le test relève 180 codes croissants après au moins 1,2 s de chauffe par phase, GPU puis Windows en suivi, Windows puis GPU en plein écran. Après retour en fenêtre, il vérifie la restitution de la file initiale. La [comparaison des pixels](VALIDATION.md#jeu-d3d11) utilise un test distinct sur image immobile.
+**Reproduction.** Préparer [Gate Run](FLUX-GPU.md#gate-run), laisser le bureau libre et lancer le test avec puis sans `LimitFrameQueue=1`. À chaque démarrage, le jeu suit la même trajectoire. Les phases successives du vol ont des contenus différents. Le test relève 180 codes croissants après au moins 1,2 s de chauffe par phase, GPU puis Windows en suivi, Windows puis GPU en plein écran. Après retour en fenêtre, il vérifie la restitution de la file initiale. La [comparaison des pixels](VALIDATION.md#jeu-d3d11) utilise un test distinct sur image immobile.
 
 ```powershell
 .\tools\sources.ps1 -App .\build\Release-ON\Release\DLSS5IT.exe -Source game -GameDirectory .\local\GateRun -Argument '--game-benchmark'
@@ -191,7 +193,7 @@ python -B tools/report-floating.py --before runs/bench-60544-513854062 runs/benc
 
 Remplacer les dossiers de la dernière commande par ceux des essais, en conservant l’ordre des paires. Le [rapport](../tools/report-floating.py) vérifie la correspondance des marqueurs avec `video-present.csv`, les versions et les paramètres du lecteur. Les traces restent locales sous `runs/bench-*`.
 
-| Source | Référence | Compilation locale |
+| Source | Référence | Compilation intermédiaire |
 |---|---|---|
 | Flip | `60544-513854062`, `47132-513889843` | `20692-513863578`, `61084-513880312` |
 | Flip cadencé | `40012-513840078`, `65748-513904078` | `48608-513830765`, `55032-513913906` |
@@ -200,9 +202,9 @@ Remplacer les dossiers de la dernière commande par ceux des essais, en conserva
 
 <a id="flottante"></a>
 
-## Fenêtre flottante · essai local après la 1.1
+## Fenêtre flottante · comparaison avec la version 1.1
 
-Le [banc de test](../tests/benchmark.hpp) compare le moteur de la version publiée `v1.1` et le moteur modifié sur une RTX 4090, sous Windows 11. Le lecteur de test produit une vidéo SDR 1 920 × 1 080 à 60 Hz. La fenêtre flottante verrouillée couvre sa zone cliente à 100 %, en mode **Bureau à distance**. L’historique, Optical Flow, la stabilisation, le HUD et la boucle sont désactivés.
+Le [banc de test](../tests/benchmark.hpp) compare le moteur de la version publiée `v1.1` et une compilation intermédiaire de la 1.2 sur une RTX 4090, sous Windows 11. Le lecteur de test produit une vidéo SDR 1 920 × 1 080 à 60 Hz. La fenêtre flottante verrouillée couvre sa zone cliente à 100 %, en mode **Bureau à distance**. L’historique, Optical Flow, la stabilisation, le HUD et la boucle sont désactivés.
 
 Chaque paire conserve le même lecteur ouvert pendant les deux exécutions. L’ordre est inversé pour la deuxième paire. Chaque configuration comporte 1,2 s de chauffe et 3,5 s de mesure par exécution. Le tableau regroupe les trois essais par version. Les valeurs sont la médiane et le 95ᵉ percentile en millisecondes.
 

@@ -6,24 +6,30 @@ DLSS5IT peut lire une texture D3D11 partagée avant la composition du bureau Win
 
 ## Jeux DirectX 11, DirectX 12 et Vulkan avec ReShade
 
-La même extension locale prend en charge les trois API pour les jeux **Windows x64 en SDR**, en fenêtre ou en plein écran sans bordure. Le jeu doit autoriser ReShade et les extensions tierces. Ce guide suppose que **ReShade 6.8.0 avec prise en charge complète des extensions** (*full add-on support*) est déjà configuré pour ce jeu. Si le jeu utilise un système anti-triche ou si les règles sont incertaines, gardez la capture Windows sans ajouter de fichiers au jeu.
+L’extension de DLSS5IT 1.2 prend en charge les trois API pour les jeux **Windows x64 en SDR**, en fenêtre ou en plein écran sans bordure. Le jeu doit autoriser ReShade et les extensions tierces. Ce guide suppose que **ReShade 6.8.0 avec prise en charge complète des extensions** (*full add-on support*) est déjà configuré pour ce jeu. Si le jeu utilise un système anti-triche ou si les règles sont incertaines, gardez la capture Windows sans ajouter de fichiers au jeu.
 
-### Compiler et activer
+### Installer l’extension fournie avec la version 1.2
 
-1. Depuis la racine du dépôt, après avoir installé les [outils de compilation](../README.md#build), préparez le SDK NGX puis compilez l’application et l’extension ensemble.
-
-   ```powershell
-   .\tools\get-ngx.ps1
-   .\tools\build.ps1 -Studio -ReShade -Vulkan
-   ```
-
-   Avec `-ReShade` seul, l’extension gère DirectX 11 et 12. Le [script du SDK ReShade](../tools/get-reshade-sdk.ps1) vérifie les empreintes SHA-256 des en-têtes et de la licence dans `local\reshade-6.8.0\`. L’option `-Vulkan` ajoute la troisième API au même fichier. Le [script Vulkan](../tools/get-vulkan.ps1) prépare les en-têtes et le compilateur de shaders DXC dans `local\vulkan\`. Il nécessite le chargeur `vulkan-1.dll` du pilote graphique. Les deux scripts récupèrent les dépendances manquantes et acceptent individuellement `-Offline`. La compilation n’installe ni ReShade ni l’extension et n’enregistre aucune couche Vulkan dans Windows.
-2. Fermez le jeu. Depuis `build\Release-ON\Release\`, copiez uniquement **`DLSS5IT-Game.addon64`** et **`LICENSE-ReShade.txt`** à côté du module ReShade local ou dans le dossier des extensions configuré pour ce jeu. N’écrasez aucun fichier d’une autre extension. En Vulkan, limitez la couche ReShade au jeu ciblé, sans activation globale ni ajout de `dxgi.dll`. Conservez `lens-nvngx.dll` à côté de `DLSS5IT.exe` et le [modèle NVIDIA personnel](../README.md#add-your-own-dll) dans `local\model\nvngx_dlssnr.dll` du dépôt. Ne copiez aucune de ces deux DLL dans le jeu.
+1. Extrayez [DLSS5IT-1.2-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.2/DLSS5IT-1.2-windows-x64.zip) dans un dossier accessible en écriture. Conservez `lens-nvngx.dll` à côté de `DLSS5IT.exe` et ajoutez [votre modèle](../README.md#add-your-own-dll) dans `local\model\nvngx_dlssnr.dll` à partir de ce dossier. Seule l’extension est incluse. ReShade et le modèle s’obtiennent séparément.
+2. Fermez le jeu. Depuis le sous-dossier **`ReShade`** de l’archive extraite, copiez uniquement **`DLSS5IT-Game.addon64`** et **`LICENSE-ReShade.txt`** à côté du module ReShade local ou dans le dossier des extensions configuré pour ce jeu. N’écrasez aucun fichier d’une autre extension. Ne copiez aucune DLL de DLSS5IT dans le jeu. En Vulkan, limitez la couche ReShade au jeu ciblé, sans activation globale ni ajout de `dxgi.dll`.
 3. Lancez le jeu avec l’API choisie. Vérifiez que **DLSS5IT** figure dans la liste des extensions actives de ReShade. Fermez le menu ReShade, qui peut apparaître dans l’image partagée.
-4. Lancez `build\Release-ON\Release\DLSS5IT.exe` dans la même session Windows, sous le même compte et sur le même GPU que le jeu. Dans **Direct → Fenêtre suivie**, choisissez la fenêtre qui affiche la partie. Activez **Rendu → Priorité au GPU direct** et cliquez sur **Suivre la fenêtre**.
+4. Lancez `DLSS5IT.exe` dans la même session Windows, sous le même compte et sur le même GPU que le jeu. Dans **Direct → Fenêtre suivie**, choisissez la fenêtre qui affiche la partie. Activez **Rendu → Priorité au GPU direct** et cliquez sur **Suivre la fenêtre**.
 5. Laissez le jeu afficher plusieurs images. Rappelez le panneau avec **Ctrl + Alt + L**. La barre d’état indique **GPU direct** si DLSS5IT reçoit la texture ou **Capture Windows** si Windows fournit l’image.
 
 Pour forcer Windows Graphics Capture (WGC), désactivez **Priorité au GPU direct**. Pour arrêter la capture, utilisez **Ctrl + Alt + X**. Pour retirer l’extension, fermez le jeu et retirez uniquement les deux fichiers ajoutés à l’étape 2. Les autres extensions et réglages de ReShade restent en place.
+
+### Compiler depuis les sources (facultatif)
+
+Pour reconstruire l’application et l’extension, installez les [outils de compilation](../README.md#build), puis exécutez ces commandes à la racine du dépôt.
+
+```powershell
+.\tools\get-ngx.ps1
+.\tools\build.ps1 -Studio -ReShade -Vulkan
+```
+
+Dans ce cas, les deux fichiers à copier à l’étape 2 se trouvent dans `build\Release-ON\Release\` à côté de l’exécutable. Conservez votre modèle dans `local\model\` à la racine du dépôt. Pour activer également Optical Flow, ajoutez `-Optical` si le kit CUDA est installé.
+
+Avec `-ReShade` seul, l’extension gère DirectX 11 et 12. Le [script du SDK ReShade](../tools/get-reshade-sdk.ps1) vérifie les empreintes SHA-256 des en-têtes et de la licence dans `local\reshade-6.8.0\`. L’option `-Vulkan` ajoute la troisième API au même fichier. Le [script Vulkan](../tools/get-vulkan.ps1) prépare les en-têtes et le compilateur de shaders DXC dans `local\vulkan\`. Il nécessite le chargeur `vulkan-1.dll` du pilote graphique. Les deux scripts récupèrent les dépendances manquantes et acceptent individuellement `-Offline`. La compilation n’installe ni ReShade ni l’extension et n’enregistre aucune couche Vulkan dans Windows.
 
 ### Si la barre indique « Capture Windows »
 
@@ -31,7 +37,7 @@ Pour forcer Windows Graphics Capture (WGC), désactivez **Priorité au GPU direc
 |---|---|
 | Jeu et matériel | Vérifiez l’API réellement utilisée et la présence de l’extension dans ReShade. Les jeux 32 bits et OpenGL restent hors de ce chemin. Les deux applications doivent utiliser la même carte graphique. |
 | DirectX 12 | ReShade doit exposer la chaîne DXGI de la fenêtre, sa file de commandes et une liste de commandes immédiate. Le pilote doit permettre le partage de textures et de primitives de synchronisation entre D3D12 et D3D11.4. |
-| Vulkan | Vérifiez que la compilation inclut `-Vulkan`. La chaîne de présentation doit autoriser la copie en lecture et utiliser l’espace sRGB. Le GPU doit exposer une seule famille de files graphiques. La file de présentation doit appartenir à cette famille. Le périphérique Vulkan doit prendre en charge `VK_KHR_external_memory_win32`, l’import de textures D3D12 et les sémaphores de chronologie (*timeline semaphores*). |
+| Vulkan | L’extension du ZIP 1.2 inclut Vulkan. Pour une compilation personnelle, vérifiez l’option `-Vulkan`. La chaîne de présentation doit autoriser la copie en lecture et utiliser l’espace sRGB. Le GPU doit exposer une seule famille de files graphiques. La file de présentation doit appartenir à cette famille. Le périphérique Vulkan doit prendre en charge `VK_KHR_external_memory_win32`, l’import de textures D3D12 et les sémaphores de chronologie (*timeline semaphores*). |
 | Taille et format | Le tampon présenté doit correspondre à la zone cliente en pixels physiques. L’extension accepte RGBA8 et BGRA8 UNORM, y compris leurs variantes sRGB, sans multisampling sur le tampon final. Les formats HDR, les surfaces protégées et les tailles dépassant 8 192 pixels par axe ou 16 777 216 pixels au total sont exclus. |
 | Zone capturée | Préférez **Fenêtre suivie**. Avec **Fenêtre flottante** ou **Plein écran**, laissez **Bureau à distance** activé pour cibler une seule fenêtre. La zone doit tenir dans le contenu du jeu, sans bordure ni barre de titre. Une capture du moniteur entier passe par Windows. |
 | Démarrage ou reprise | Revenez au jeu s’il est réduit ou en arrière-plan. Laissez la scène avancer. Après une erreur, l’extension attend deux secondes avant un nouvel essai. Cherchez `DLSS5IT sharing` dans le journal ReShade. La suite du message précise `D3D11`, `D3D12` ou `Vulkan`. |
@@ -65,7 +71,7 @@ En [DirectX 12](../src/game_dx12.hpp), l’extension copie le tampon dans une te
 
 ### Essais avec Gate Run
 
-[Gate Run](../tests/sources/game.cpp) est un petit jeu du dépôt. Avec `BUILD_TESTING=ON`, la compilation ci-dessus produit trois exécutables dans `build\Release-ON\Release\`. Préparez un dossier par API. Dans chaque dossier d’essai, copiez l’exécutable correspondant, `DLSS5IT-Game.addon64` et `LICENSE-ReShade.txt` de la même compilation.
+[Gate Run](../tests/sources/game.cpp) est un jeu de test du dépôt, à compiler séparément. Avec `BUILD_TESTING=ON`, la compilation ci-dessus produit trois exécutables dans `build\Release-ON\Release\`. Préparez un dossier par API. Dans chaque dossier d’essai, copiez l’exécutable correspondant, `DLSS5IT-Game.addon64` et `LICENSE-ReShade.txt` de la même compilation.
 
 | API | Dossier d’essai | Exécutable | Configuration ReShade locale |
 |---|---|---|---|
@@ -92,8 +98,8 @@ Le script vérifie que le jeu et l’extension proviennent de la compilation ind
 
 ## Essayer la source autonome
 
-1. Lancez **DLSS5IT-Source.exe**. Une planète animée apparaît. Le titre indique **G  Share on**.
-2. Dans DLSS5IT, ouvrez **Fenêtre suivie** (*Track window*), choisissez **DLSS5IT Source** et activez **Priorité au GPU direct** (*Prefer direct GPU input*).
+1. Dans le dossier extrait de la version 1.2, lancez **DLSS5IT-Source.exe** à côté de **DLSS5IT.exe**. Cette démo fonctionne sans installer ReShade. Une planète animée apparaît. Le titre indique **G  Share on**.
+2. Lancez **DLSS5IT.exe**, ouvrez **Fenêtre suivie** (*Track window*), choisissez **DLSS5IT Source** et activez **Priorité au GPU direct** (*Prefer direct GPU input*).
 3. Cliquez sur **Suivre la fenêtre** (*Start tracking*). Le panneau doit indiquer **GPU direct** (*Direct GPU*).
 4. Donnez le focus à la source. Appuyez sur **G** pour couper le partage. Le panneau doit passer à **Capture Windows**. Appuyez de nouveau sur **G** pour rétablir le flux. La détection peut prendre quelques dixièmes de seconde.
 5. Avec **Espace**, figez la planète. Déplacez ou redimensionnez sa fenêtre. Pour comparer une image personnelle, déposez un PNG sur la source. Elle conserve les proportions de l’image et affiche les zones transparentes sur fond noir. **R** relance l’animation.
