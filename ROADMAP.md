@@ -10,6 +10,10 @@ Le [panneau reste ouvert](docs/STUDIO.md#indicateurs) en plein écran. Le raccou
 
 Le [diagnostic des DLL au démarrage](docs/STUDIO.md#dll-au-démarrage-de-la-version-locale) indique où remettre l’adaptateur et le modèle. Le panneau peut s’ouvrir sans modèle et la vérification d’empreinte reste obligatoire avant le premier calcul.
 
+**Stabilité après la [revue contradictoire](docs/reviews/2d2b5da/README.md).** Les huit défauts reproduits ont un correctif et des [tests de régression](docs/VALIDATION.md#stabilite). La paire de calcul 64 × 64 reste bloquée après l’incident GPU. Direct restitue l’original à cette taille. La cause de la perte du périphérique reste à établir avant toute levée de cette protection.
+
+Avant publication, vérifier les transitions sur un vrai bureau distant, observer les images de même horodatage pendant le suivi Windows et mesurer les présentations effectivement acceptées à 60 Hz. Conserver les tests avec le modèle privé hors de CTest.
+
 **Priorité aux jeux réels.** Un utilisateur signale un débit très faible dans *THE FINALS* sur RTX 4090. Le [protocole de test](docs/LATENCE.md#jeux-reels) commence par la capture Windows sans extension. Mesurer aussi un jeu hors ligne qui autorise le partage GPU et conserver les résultats de Gate Run comme témoin. La lenteur signalée reste à reproduire.
 
 ### V2 · Budget GPU et génération d’images en local
@@ -21,7 +25,7 @@ Les trois sorties de Direct utilisent les [réglages de cadence](docs/CADENCE.md
 | A | Piloter l’échelle interne suivant un budget de 30, 60 ou 120 i/s. | Tester la montée, la descente, la saturation et le retour manuel. Comparer les pixels avec et sans recréation du modèle. | Validé sur mire et source animée. Quatre tailles identiques en FP16. |
 | B | Half Rate indépendant, avec réutilisation du traitement neuronal sur une capture sur deux. | Garder les détails récents et le HUD. Recalculer sur coupe, reprise et redimensionnement. Compter les appels au modèle. | Testé sur GPU. 50 appels pour 100 captures à une passe. |
 | C | Interpoler sur GPU après le dernier traitement. Utiliser le [contrôleur de MFG-Unlocker](third_party/MFG-Unlocker) en mode Auto. | Vérifier les 15 positions de 2× à 6×, les masques du HUD et le nombre d’envois. Éviter la saturation quand la source atteint la fréquence de l’écran. | Interpolation D3D12 locale testée jusqu’à 6×. DLSS-G et XeFG restent séparés. |
-| D | Intégrer les options au panneau Direct en français et anglais et aux profils locaux. | Tester chaque option seule et combinée, les formats 1 à 6, la remise à zéro, le gel, la comparaison et la désactivation de l’effet. | 14 tests automatisés réussis. Panneau compact et profils vérifiés. |
+| D | Intégrer les options au panneau Direct en français et anglais et aux profils locaux. | Tester chaque option seule et combinée, les formats 1 à 6, la remise à zéro, le gel, la comparaison et la désactivation de l’effet. | 16 tests automatisés réussis. Panneau compact et profils vérifiés lors du jalon initial. |
 | E | Qualifier le rendu et le délai sur RTX 4090, d’abord sur source contrôlée puis en jeu autorisé. | Mesurer séparément captures, inférences, intermédiaires et présentations, médiane et p95. Contrôler le HUD, la régularité et les occultations. | [Banc 1080p réalisé](docs/CADENCE.md#banc-anime). Jeu tiers, essais visuels en 4K et haute fréquence à faire. |
 | F | Étudier un moteur neuronal de génération optionnel. | Qualifier une interface de textures externe et ses dépendances. Confirmer le moteur exécuté, la prise en charge de la 4090 et les temps d’affichage avant d’annoncer un support. | Recherche ouverte. Le mod complet suppose une intégration dans le jeu. |
 

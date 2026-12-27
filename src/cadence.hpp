@@ -12,17 +12,26 @@ struct Cadence {
         double spacingMs=0;
     };
     XeFG_DynamicCount controller;
-    double period=0;
+    double period=0, displayHz=0;
+    // Round the cumulative slot budget to nearest. Apply the half-slot
+    // bias only once at the beginning of a sequence.
+    double fraction=.5;
     int extra=0;
 
     Plan next(int setting,double nowMs,double sourceIntervalMs,double refreshHz,
               double missed=0,double processingMs=0) {
         if (setting==1 || sourceIntervalMs<=0 || sourceIntervalMs>150 ||
-            !std::isfinite(sourceIntervalMs) || (period>0 && sourceIntervalMs>std::max(50.,3*period))) {
+            !std::isfinite(sourceIntervalMs) || !std::isfinite(nowMs) ||
+            !std::isfinite(missed) || missed<0 || !std::isfinite(processingMs) || processingMs<0 ||
+            (period>0 && sourceIntervalMs>std::max(50.,3*period))) {
             *this={};
             return {};
         }
         if (refreshHz<20 || refreshHz>1000 || !std::isfinite(refreshHz)) refreshHz=60;
+        if (displayHz!=refreshHz) {
+            *this={};
+            displayHz=refreshHz;
+        }
         // A blocked flip can drop inputs. Do not mistake the longer stamp
         // interval for a slower producer and request even more output slots.
         const double base=std::min(sourceIntervalMs,std::max(sourceIntervalMs/(1+missed),processingMs));
@@ -31,11 +40,21 @@ struct Cadence {
             extra=controller.Update({nowMs,base,0.,refreshHz,refreshHz,0.,5,extra,1,0});
         } else extra=std::clamp(setting,1,6)-1;
         const double horizon=std::min({period,base,100.});
-        const int slots=std::clamp(int(std::floor(horizon*refreshHz/1000.+.2)),1,6);
-        const int frames=std::min(1+extra,slots);
-        // Bound added delay even on a very slow source. Never queue another
-        // batch. Each generated slot expires as soon as the next one is due.
-        return {frames,horizon/frames};
+        const double tick=1000./refreshHz;
+        // A real frame always has priority. Keep only the fractional part
+        // of the extra capacity, even if Auto or a fixed cap used less.
+        const double capacity=std::max(0.,horizon/tick-1.);
+        const double budget=capacity+fraction;
+        const int slots=int(std::floor(budget+1e-9));
+        fraction=std::max(0.,budget-slots);
+        // A carried fraction must not cause a burst on a faster source.
+        // Reserve at least half a refresh for the next input, and account
+        // for the estimated GPU work before pacing the intermediate frames.
+        const double room=std::max(0.,std::min(horizon-.5*tick,base-processingMs));
+        const int generated=std::min({extra,slots,int(std::floor(room/tick+1e-9))});
+        if (!generated) return {};
+        const int frames=1+generated;
+        return {frames,std::max(tick,std::min(horizon/frames,room/generated))};
     }
 };
 } // namespace lens

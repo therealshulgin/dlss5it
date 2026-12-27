@@ -3,6 +3,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 namespace {
 void check(bool good,const char* why) {
@@ -51,6 +52,49 @@ void checkScale() {
     a.sample(760.,812.);
     a.sample(755.,807.);
     check(a.scale()==.875f,"persistent multi-pass overload");
+
+    // At roughly two captures per second a single millisecond of overhead
+    // used to turn sustained GPU pressure into an apparently idle source.
+    for (auto [gpu,dt] : {std::pair{480.,500.},{480.,501.},{475.,516.},{495.,516.},{499.,550.},{500.,550.}}) {
+        a.reset(1.f,60);
+        for (int i=0;i<120;++i) a.sample(gpu,dt);
+        check(a.scale()==.5f && a.limited(),"slow GPU-bound capture ignored");
+        hold(16,3.);
+        check(a.scale()==1.f && !a.limited(),"recovery after slow capture");
+    }
+    a.reset(1.f,60);
+    for (int i=0;i<120;++i) {
+        a.sample(15.,2000.);
+        a.sample(500.,5000.);
+    }
+    check(a.scale()==1.f && !a.limited(),"idle source changed the scale");
+}
+
+void checkSlotBudget(int setting,double interval,double hz,double cost) {
+    lens::Cadence c;
+    constexpr int start=800, count=1000;
+    int total=0;
+    for (int i=0;i<start+count;++i) {
+        const auto p=c.next(setting,i*interval,interval,hz,0,cost);
+        check(p.frames>=1 && p.frames<=(setting ? setting : 6),"invalid frame count");
+        if (p.frames>1) {
+            check(p.spacingMs>=1000./hz,"intermediates spaced above refresh");
+            check((p.frames-1)*p.spacingMs+cost<=interval+1e-8,"interpolation displaced a source frame");
+        }
+        if (i<start) continue;
+        total+=p.frames;
+        check(total<=(i-start+1)*std::max(1.,interval*hz/1000.)+1.000001,
+              "cumulative presentation budget exceeded");
+    }
+    // Check useful throughput as well as the bound. Auto may periodically
+    // probe a lower count at exact multiples of the source frequency.
+    if ((hz==60 && interval>=29.9 && interval<32) || (hz==59.94 && interval==1000./30 && setting!=0))
+        check(total>=int(count*interval*hz/1000.)-1,"lost fractional refresh opportunities");
+    if (setting==6 && interval==100 && hz==60)
+        check(total==6*count,"10 fps no longer fills a 60 Hz display");
+    if (setting!=0 && interval==1000./30 && hz==60)
+        check(total==2*count,"30 fps no longer fills a 60 Hz display");
+    if (interval<=1000./hz) check(total==count,"oversubscribed source produced extra frames");
 }
 void checkCadence() {
     lens::Cadence cadence;
@@ -79,6 +123,40 @@ void checkCadence() {
         }
         check(cadence.extra==n-1,"automatic refresh matching");
     }
+    for (int setting : {0,2,6}) {
+        for (double interval : {29.99,30.,30.01,31.25,1000./30,100.,1000./60,8.})
+            checkSlotBudget(setting,interval,60.,12.);
+        checkSlotBudget(setting,1000./30,59.94,5.);
+        checkSlotBudget(setting,1000./24,59.94,5.);
+        checkSlotBudget(setting,1000./60,144.,6.);
+        cadence={};
+        double now=0;
+        int frames=0;
+        for (int i=0;i<1000;++i) {
+            const double interval=i%3==0 ? 50. : (i%2 ? 31.25 : 17.);
+            now+=interval;
+            const auto plan=cadence.next(setting,now,interval,60.);
+            frames+=plan.frames;
+            check(frames<=1.+now*.06,"burst after rate transition");
+            check(plan.frames==1 || plan.spacingMs>=1000./60,"transition compressed an interval");
+        }
+    }
+    cadence={};
+    check(cadence.next(6,0,31.25,60,0,20).frames==1,"insufficient time after GPU work");
+    check(cadence.next(6,0,50,60,2,35).frames==1,"missed inputs inflated the GPU budget");
+    check(cadence.next(6,0,50,60,0,std::numeric_limits<double>::quiet_NaN()).frames==1,
+          "invalid GPU timing");
+    check(cadence.next(6,0,30,60).frames==2,"first fractional decision");
+    check(cadence.next(6,30,30,60).frames==2,"second fractional decision");
+    check(cadence.next(6,60,30,60).frames==1,"per-frame rounding returned");
+    check(cadence.next(6,80,20,60).frames==1,"fraction burst after acceleration");
+    check(cadence.next(6,100,20,150).frames==3,"refresh change kept an old phase");
+    check(cadence.next(6,120,20,60).frames==1,"slower display exceeded its budget");
+    check(cadence.next(6,320,200,60).frames==1 && cadence.period==0,"gap kept an old phase");
+    check(cadence.next(6,350,30,60).frames==2,"fractional phase did not reset");
+    check(cadence.next(6,380,30,60).frames==2,"fractional phase did not progress");
+    check(cadence.next(6,410,30,60).frames==1,"fractional phase advanced too early");
+    check(cadence.next(6,440,30,110).frames==3,"refresh change did not reset fractional phase");
 }
 }
 int main() try {

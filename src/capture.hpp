@@ -41,6 +41,10 @@ public:
     void refreshPending();
     ID3D12Resource* texture() const;
     int64_t time100ns() const;
+    // Per Capture, zero before the first copy. Advances when the visible
+    // texture is rewritten, even at the same timestamp. A placement-only
+    // poll or a pending frame leaves it unchanged. Read with texture().
+    uint64_t contentSerial() const;
     uint64_t dropped() const;
     bool directGpu() const;
     void waitForFrame(DWORD ms) const;

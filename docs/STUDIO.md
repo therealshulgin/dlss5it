@@ -10,6 +10,13 @@
 
 La version 1.2 regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran.
 
+### Protections de la version locale
+
+- Si les deux dimensions de calcul tombent à 64 pixels, Direct affiche la source originale. Le panneau reste disponible. Augmenter **Échelle** ou agrandir la source pour réactiver le traitement. Par exemple, une source de 480 × 320 à 12,5 % déclenche cette protection. À 25 %, le traitement reprend à 120 × 80. La boucle reste en pause si elle l’était avant le changement.
+- En plein écran diffusé, **Retour** reste accessible après le délai de double-clic, même si la fenêtre capturée a été réduite et qu’aucune autre source n’est disponible.
+- Si l’enregistrement PNG échoue, l’alerte reste six secondes dans la barre d’état. Survoler **Enregistrer PNG** pour relire l’erreur jusqu’au prochain essai. Les indicateurs continuent de fonctionner tant que la capture reste valide.
+- En boucle et en pause, activer puis désactiver **Comparer** conserve l’itération et le résultat si la référence est disponible. Demander une passe de référence absente nécessite un nouveau calcul.
+
 ### DLL au démarrage de la version locale
 
 Avant d’ouvrir le panneau, DLSS5IT réunit dans une seule alerte les chemins complets des fichiers manquants. Le message suit la langue enregistrée dans les préférences.

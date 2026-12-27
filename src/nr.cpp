@@ -1,4 +1,5 @@
 #include "nr.hpp"
+#include "nr_size.hpp"
 #include "blend.hpp"
 #include <nvsdk_ngx.h>
 #include <algorithm>
@@ -67,6 +68,7 @@ void dimensions(Params& p, unsigned w, unsigned h) {
 
 void bindTexture(Params& p, const std::string& key, ID3D12Resource* tex) {
     const auto desc = tex->GetDesc();
+    NrSize{unsigned(desc.Width),desc.Height}.requireSupported();
     p.Set(key.c_str(), tex);
     p.Set((key + "SubrectBaseX").c_str(), 0u);
     p.Set((key + "SubrectBaseY").c_str(), 0u);
@@ -138,6 +140,8 @@ public:
     }
 
     void configure(unsigned width, unsigned height) {
+        NrSize{width,height}.requireSupported();
+        log << "nr.configure " << width << 'x' << height << std::endl;
         capacityW=width;
         capacityH=height;
         if (guided) check(log,"nr.release.guided",release(std::exchange(guided,nullptr)));
@@ -154,7 +158,7 @@ public:
         if (!created) throw std::runtime_error("Missing NR feature handle");
         handle = created;
         const auto ms = gpu.finish();
-        log << "creation gpu_ms=" << ms << '\n';
+        log << "creation gpu_ms=" << ms << std::endl;
     }
 
     double apply(ID3D12Resource* src, ID3D12Resource* dst, ID3D12Resource* mv, ID3D12Resource* depth,
@@ -215,12 +219,13 @@ public:
 struct Engine::Impl {
     Gpu& gpu;
     Blend& mixer;
+    std::ostream& trace;
     unsigned w = 0, h = 0;
     unsigned capacityW=0,capacityH=0;
     Texture motion, depth, input, result;
     bool fresh = true;
     Session session;
-    Impl(Gpu& g, Blend& b, std::ostream& log) : gpu(g), mixer(b), session(g, log) {}
+    Impl(Gpu& g, Blend& b, std::ostream& log) : gpu(g), mixer(b), trace(log), session(g, log) {}
 };
 
 Engine::Engine(Gpu& g, Blend& b, const ModelFile& file, const fs::path& cache, std::ostream& log)
@@ -235,9 +240,12 @@ void Engine::resize(unsigned w, unsigned h) {
 
 void Engine::resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capacityH) {
     auto& p = *impl_;
+    NrSize{w,h}.requireSupported();
+    NrSize{capacityW,capacityH}.requireSupported();
     if (w==p.w && h==p.h && capacityW==p.capacityW && capacityH==p.capacityH) return;
     if (!w || !h || w>capacityW || h>capacityH || capacityW>8192 || capacityH>8192)
         throw std::invalid_argument("Invalid working dimensions");
+    p.trace << std::format("nr.resize {}x{} capacity={}x{}",w,h,capacityW,capacityH) << std::endl;
     // bindTexture supplies Color/Output/MVec/Depth subrect extents for every
     // evaluation. Recreating the feature on each step can stall for hundreds
     // of milliseconds. Preserve the allocation but always restart history.
@@ -251,9 +259,12 @@ void Engine::resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capa
     p.input = p.gpu.make(w,h,colorFormat,true);
     p.result = p.gpu.make(w,h,colorFormat,true);
     const size_t n = size_t(w) * h;
+    p.trace << "nr.upload.motion" << std::endl;
     p.gpu.upload(p.motion.Get(), std::vector<uint8_t>(4*n,0));
     std::vector<float> z(n,0.5f);
+    p.trace << "nr.upload.depth" << std::endl;
     p.gpu.upload(p.depth.Get(), {reinterpret_cast<const uint8_t*>(z.data()), 4*n});
+    p.trace << "nr.upload.done" << std::endl;
     p.w = w;
     p.h = h;
     p.fresh = true;
@@ -275,9 +286,11 @@ double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
     InputMix mix;
     if (!restart && feedback == 1.f) p.input.Swap(p.result);
     else mix = {&p.mixer, source, restart ? source : p.result.Get(), restart ? 0.f : feedback};
+    if (p.fresh) p.trace << "nr.first.evaluate" << std::endl;
     const double ms = p.session.apply(p.input.Get(), p.result.Get(), vectors,
                                       p.depth.Get(), e, restart || !temporal || resetHistoryOnly,
                                       false, separateFirst, mix, deferred);
+    if (p.fresh) p.trace << (deferred ? "nr.first.recorded" : "nr.first.complete") << std::endl;
     p.fresh = false;
     return ms;
 }
@@ -288,6 +301,7 @@ void runModel(Gpu& gpu, const ModelFile& file, const fs::path& out,
               ID3D12Resource* source, const Frame& control, std::ostream& log, const Experiment& e) {
     const auto w = control.png.width;
     const auto h = control.png.height;
+    NrSize{w,h}.requireSupported();
     const auto n = static_cast<size_t>(w) * h;
     auto motion = gpu.make(w, h, DXGI_FORMAT_R16G16_FLOAT);
     auto depth = gpu.make(w, h, DXGI_FORMAT_R32_FLOAT);

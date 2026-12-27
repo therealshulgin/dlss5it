@@ -14,7 +14,11 @@ Les trois réglages sont indépendants. Les profils existants démarrent en mode
 
 Le [moteur de Direct](../src/studio.cpp) reste commun aux trois modes. L’arrêt de l’effet restitue la source brute. Le gel conserve la dernière composition et suspend l’adaptation. La boucle garde sa propre horloge et l’échelle manuelle. Comparer deux passes impose un calcul complet, sans génération, pour préserver les références.
 
+Une copie de pixels reçoit un nouveau numéro de contenu, même à horodatage égal. Hors boucle, le moteur recalcule ce contenu et repart sans historique de mouvement. Le compteur de captures distinctes, la fenêtre de coût GPU et la cadence de lecture de l’aperçu restent indépendants de cette nouvelle copie. Un déplacement du suivi à cadrage local identique réutilise la texture.
+
 ## Échelle auto
+
+Au-delà de 500 ms entre deux captures, le régulateur conserve les échantillons où le travail GPU occupe au moins 80 % de l’intervalle. Il plafonne alors la durée prise en compte à 500 ms. Cela distingue une longue chaîne de passes d’un écran au repos. Une [protection de taille](../src/nr_size.hpp) arrête la descente avant 64 × 64 si le plafond le permet. Sinon, Direct restitue la source.
 
 Le [contrôleur](../src/adaptive_scale.hpp) affecte 80 % de l’intervalle cible au travail D3D12 de DLSS5IT, soit 26,67, 13,33 ou 6,67 ms à 30, 60 ou 120 i/s. Il mesure les commandes GPU depuis l’acquisition, y compris les passes, la composition et l’interpolation. Le coût GPU externe à cette file, les attentes CPU, le jeu et la fréquence du moniteur peuvent empêcher d’atteindre la cible.
 
@@ -23,6 +27,8 @@ Une fenêtre de mesure dure au moins 750 ms et contient normalement au moins dou
 Le [moteur neuronal](../src/nr.cpp) conserve la capacité du modèle au plafond manuel, selon le principe des [sous-rectangles de MFG-Unlocker](https://github.com/dashdogy/MFG-Unlocker/blob/v1.8.2/source/native/dlss5_auto.h). Un palier change les textures de travail et réinitialise l’historique. Une modification du plafond ou des dimensions de sortie peut recréer le modèle. Le régulateur ignore le coût de la transition.
 
 ## Demi-cadence
+
+Le calcul conserve les valeurs FP16 signées jusqu’au mélange avec le gain. Quand la correspondance est fiable, une petite variation d’un seul canal conserve les autres composantes, y compris au-delà de 1. La limite appliquée à la correction se resserre progressivement quand la confiance diminue.
 
 Sur une paire stable, la première capture reçoit toutes les passes et la seconde ne lance aucune inférence. Le [shader de réutilisation](../src/synthesis.cpp) estime la correction apportée par le modèle, la déplace vers les pixels courants et la réduit si la correspondance est mauvaise. Les mouvements proviennent de l’estimateur par blocs ou de NVIDIA Optical Flow. La stabilisation reçoit chaque nouvelle image. Après une réutilisation, l’historique neuronal redémarre pour éviter de combiner des vecteurs sur une capture avec un état datant de deux captures.
 
@@ -33,6 +39,8 @@ Une coupe détectée, un changement de résolution ou de source, une reprise et 
 Le [contrôleur de nombre d’images](../third_party/MFG-Unlocker/xefg_dynamic_count.h) et les [statistiques de cadence](../third_party/MFG-Unlocker/cadence_stats.h) proviennent de [MFG-Unlocker v1.8.2](https://github.com/dashdogy/MFG-Unlocker/tree/v1.8.2/source/native/xess) sous [licence MIT](../third_party/MFG-Unlocker/LICENSE). Le choix de travailler sur des images sans profondeur s’appuie sur leur [mode 2D](https://github.com/dashdogy/MFG-Unlocker/blob/v1.8.2/docs/scene-feed.md). L’intégration au jeu décrite dans ce projet ne fournit pas d’API autonome acceptant deux textures de bureau. DLSS5IT emploie son propre interpolateur D3D12. Aucun générateur NVIDIA DLSS-G ou Intel XeFG n’est chargé.
 
 **Auto** ajuste le nombre d’intermédiaires de zéro à cinq selon la cadence estimée et la fréquence du moniteur. Les valeurs 2× à 6× fixent un maximum. Le [planificateur](../src/cadence.hpp) conserve les créneaux disponibles à l’écran et corrige son estimation des intervalles avec les captures perdues. Sur une sortie 60 Hz, une source à 60 i/s laisse normalement zéro créneau libre, une source à 30 i/s en laisse un et une source à 10 i/s en laisse cinq. Si Windows ne fournit pas la fréquence du moniteur, la valeur de repli est 60 Hz.
+
+Les fractions de créneau sont reportées entre les paires. Le planificateur réinitialise ce crédit après une interruption ou un changement de fréquence. À 32 entrées/s et 60 Hz en régime stable, 1 000 intervalles donnent 1 875 présentations planifiées, dont 875 intermédiaires. Le temps GPU disponible peut réduire ce nombre. Le planificateur donne la priorité aux images source.
 
 Les fractions intermédiaires suivent le mouvement entre deux compositions. Le shader vérifie les limites, les désaccords de couleur et les masques du HUD. Les pixels protégés restent sur la composition précédente jusqu’à la prochaine image source. Les coupes, les paires incomplètes et les longues interruptions suspendent la génération. Une minuterie haute résolution espace les présentations. Les créneaux périmés sont abandonnés. La présentation de l’image courante peut donc être retardée de plusieurs intervalles d’affichage. La limite appliquée aux attentes planifiées ne borne pas les attentes du pilote.
 

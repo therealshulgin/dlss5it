@@ -4,6 +4,41 @@
 
 ## Développement local après 1.2
 
+<a id="stabilite"></a>
+### Correctifs de la revue du 27 décembre
+
+Le [rapport initial](reviews/2d2b5da/README.md) et ses sondes décrivent la révision `2d2b5da`. Les contrôles ci-dessous vérifient les comportements corrigés. **16 tests CTest réussis, dont 9 GPU** sur Windows x64, MSVC 19.44, RTX 4090, en Release. Les cinq tests ciblés ont aussi réussi trois fois de suite.
+
+| Cas | Observation après correction | Contrôle |
+|---|---|---|
+| A1 · Perte du périphérique | À 64 × 64, aucune création du moteur neuronal. La source continue de changer. Deux retours à une taille autorisée relancent chacun la chaîne depuis la source. Une boucle en pause garde son état. | [Dimensions sur CPU](../tests/preferences_tests.cpp), [moteur de Direct isolé](../tests/live_worker_tests.cpp) et [barrières de l’adaptateur](../src/nr.cpp) |
+| R1 · Horodatage répété | La sortie passe de 64 à 192 après deux copies, avec deux évaluations et un seul instant compté. Une translation seule conserve le premier résultat. | [Moteur de Direct](../tests/live_worker_tests.cpp) |
+| R2 · Demi-cadence | Sur la mire 128 × 96, le rouge affiché reste à 242 sur les 12 288 pixels avec un gain de 0,5 quand le bleu passe de 96 à 97 puis revient à 96. Le test automatisé couvre aussi les valeurs négatives et la baisse de confiance. | [Synthèse D3D12](../tests/synthesis_tests.cpp) |
+| R3 · Échelle auto | À 480/501 et 499/550 ms de GPU/intervalle, l’échelle descend à 50 % et signale sa limite. À 15/2 000, elle reste à 100 %. Elle remonte après diminution de la charge. | [Contrôleur](../tests/performance_tests.cpp) |
+| R4 · Génération | À 32 entrées/s et 60 Hz, Auto et 6× planifient 1 875 présentations en 1 000 intervalles après stabilisation, contre 2 000 auparavant. Les tests incluent les changements de fréquence, les interruptions et la saturation. | [Planification](../tests/performance_tests.cpp) |
+| R5 · Reprise | Après un conflit de chemin de cache, une seule demande suffit à relancer le moteur pour 11, 12 et 13 envois. Une nouvelle commande fonctionne. Avec 12 envois en attente, la fermeture aboutit aussi lorsqu’un autre fil demande simultanément une reprise. | [Reprise](../tests/recovery_tests.cpp) |
+| B1 · Boucle | À l’itération 3, activer et désactiver la comparaison conserve les 9 évaluations et la totalité des pixels après l’aller-retour. Une référence absente déclenche bien trois nouveaux calculs. | [Quatre configurations de cadence](../tests/live_worker_tests.cpp) |
+| B2 · Export | Après un chemin PNG inexistant, les indicateurs restent autorisés jusqu’à la septième capture. L’alerte temporaire expire et un nouvel export crée le PNG. Une vraie erreur de capture masque les indicateurs. | [Écriture WIC](../tests/live_worker_tests.cpp) et [décision d’affichage](../tests/preferences_tests.cpp) |
+| B3 · Retour | Avec une liste de sources vide et des fenêtres Win32 masquées, trois allers-retours restaurent le rectangle 640 × 640 à ses coordonnées initiales. Le bouton reste autorisé et le panneau conserve son état. | [Géométrie Win32](../tests/overlay_tests.cpp) et [commandes](../src/live_controls.hpp) |
+
+Le test de Direct utilise le moteur de production, des textures D3D12 et une présentation en mémoire. La capture et le modèle y sont simulés. Le test de géométrie n’enregistre aucun raccourci et n’énumère aucune fenêtre du bureau. Les essais sur un jeu, le clic réel en diffusion et le débit effectivement affiché restent à vérifier.
+
+**Incident A1.** La [perte D3D12 observée](reviews/2d2b5da/incident.md) n’a pas été provoquée de nouveau. La taille exacte reste exclue de la création et de l’évaluation du modèle. La trace enregistre la taille, la capacité, les transferts et la première évaluation après redimensionnement. Cette protection ne détermine pas la cause du blocage.
+
+**Essais séparés avec le modèle privé.** Avec une capacité de 1 920 × 1 080, les sorties à 1 680 × 945, 1 440 × 810, 1 200 × 675 et 960 × 540 correspondent bit à bit aux allocations exactes. Sur la mire 512 × 512, les séries T1 à T4, les gains 0/1/2, les chaînes de 20, 50 et 100 passes et la reprise après perte simulée ont réussi.
+
+Pour rejouer les contrôles sans modèle, utiliser une [compilation de test](../README.md#build) avec `BUILD_TESTING=ON`, `LENS_NGX=ON`, `LENS_OPTICAL=ON` et les cibles de partage GPU activées. La dernière commande demande un bureau Windows.
+
+```powershell
+ctest --test-dir build/Stability-Final -C Release --output-on-failure
+ctest --test-dir build/Stability-Final -C Release --repeat until-fail:3 -R 'gpu-live-worker|gpu-recovery|gpu-synthesis|performance-policies|preferences'
+./build/Stability-Final/Release/overlay-tests.exe
+```
+
+Le premier essai de reprise a planté pendant une compilation où la structure partagée `Status` venait de changer. Une recompilation des dépendances puis une compilation dans un répertoire neuf ont réussi. L’échec initial n’a pas été reproduit avec les binaires reconstruits ensemble.
+
+### Contrôles précédents
+
 **Diagnostic des DLL.** Les six cas de `pwsh -File tests/startup_dlls.ps1 -Bin build/Live-V2/Release` passent sur des copies isolées de la compilation de production. Le test ouvre brièvement des fenêtres Windows. Il vérifie l’alerte groupée en français, l’absence de l’adaptateur seul malgré une copie dans le répertoire de travail, l’ouverture du panneau sans modèle avec `--direct`, la reprise après restauration des deux fichiers, le rejet d’un adaptateur corrompu et le démarrage sans alerte avec les deux chemins présents. Un fichier vide tient lieu de modèle pour tester la présence sans lancer d’inférence.
 
 Le binaire instrumenté refuse également l’adaptateur de la révision `88e8558`, qui ne fournit pas `resizeWithin`. Les tests `--missing-test` et `--variant-test` confirment séparément le refus du modèle absent ou d’empreinte inattendue à la première demande de calcul.

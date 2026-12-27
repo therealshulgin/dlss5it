@@ -24,7 +24,9 @@ public:
     void sample(double gpuMs, double intervalMs) {
         if (!(gpuMs>0 && intervalMs>0) || !std::isfinite(gpuMs) || !std::isfinite(intervalMs)) return;
         if (intervalMs>500) {
-            if (gpuMs<500) return; // Idle photo or source interruption.
+            // A long gap alone cannot distinguish an idle photo from a slow
+            // chain of passes. Keep GPU-bound samples on either side of 500 ms.
+            if (gpuMs<.8*intervalMs) return;
             intervalMs=500;
         }
         holdUp_ = std::max(0., holdUp_ - intervalMs);

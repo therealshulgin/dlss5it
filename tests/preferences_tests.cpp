@@ -1,4 +1,6 @@
 #include "preferences.hpp"
+#include "live_controls.hpp"
+#include "nr_size.hpp"
 #include <iostream>
 
 using namespace lens;
@@ -15,6 +17,38 @@ void reject(Operation operation) {
 }
 
 int main() try {
+    // A suspended full-screen underlay has no first frame, but Back must
+    // still work. Lock and Freeze keep their own readiness requirements.
+    constexpr LiveControls suspended(ViewMode::Monitor,false);
+    static_assert(suspended.switchFullscreen && !suspended.lockOrHide && !suspended.freeze);
+    static_assert(!LiveControls(ViewMode::Free,false).switchFullscreen);
+    static_assert(LiveControls(ViewMode::Track,false).switchFullscreen);
+    static_assert(LiveControls(ViewMode::Free,true).freeze);
+    Status state;
+    state.exportError="PNG failed";
+    require(showIndicators(state,true,true,false),"Export failure hid indicators");
+    require(!showIndicators(state,false,true,false) && !showIndicators(state,true,false,false)
+        && !showIndicators(state,true,true,true),"Indicators shown without a visible stable frame");
+    state.error="Capture failed";
+    require(!showIndicators(state,true,true,false),"Capture failure still showed indicators");
+
+    // The suspect dimensions are tested entirely on CPU. Exercise the
+    // same rounding as the panel including the threshold at 64.5 pixels.
+    for (const auto size : {workingSize(480,320,.125f),workingSize(515,515,.125f),NrSize{64,64}})
+        reject([&]{size.requireSupported();});
+    workingSize(516,320,.125f).requireSupported();
+    workingSize(320,516,.125f).requireSupported();
+    require(workingSize(1920,1080,.125f).width==240,"Unexpected 1080p minimum");
+    for (unsigned w=64; w<=1024; ++w) {
+        for (const float ceiling:{.125f,.5f,.66f,.875f,1.f}) {
+            if (workingSize(w,64,ceiling).blocked()) continue;
+            const auto desired=std::min(ceiling,.5f);
+            const auto scale=safeAutoScale(w,64,desired,ceiling);
+            require(scale>=desired && scale<=ceiling,"Automatic scale exceeded ceiling");
+            workingSize(w,64,scale).requireSupported();
+            workingSize(64,w,scale).requireSupported();
+        }
+    }
     require(Shortcut{}.valid() && Shortcut{}.label()=="Ctrl + Alt + E","Default effect shortcut");
     for (unsigned key=VK_F1; key<=VK_F24; ++key)
         require(Shortcut{key,0}.valid()==(key!=VK_F12),"Function key policy");

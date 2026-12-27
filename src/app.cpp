@@ -3,6 +3,8 @@
 #include "landscape.hpp"
 #include <type_traits>
 #include "preferences.hpp"
+#include "live_controls.hpp"
+#include "nr_size.hpp"
 #include "ui_messages.hpp"
 #include "window_source.hpp"
 #ifdef LENS_UI_TEST
@@ -609,8 +611,8 @@ struct Panel {
             }
         }
         const bool on=prefs.showEffect && mode!=ViewMode::Free && settings.effect && state.livePasses>0;
-        if ((on || prefs.metrics) && lens.current(state) && IsWindowVisible(lens.handle()) &&
-            !lens.view().dragging && state.error.empty()) {
+        if ((on || prefs.metrics) && lens.active() && showIndicators(state,lens.current(state),
+            IsWindowVisible(lens.handle())!=FALSE,lens.view().dragging)) {
             badge.sync(lens.handle(),prefs.indicator,streaming,on,prefs.metrics,
                        state.frozen || state.loopPaused ? 0. : state.fps,state.gpuMs);
         } else badge.hide();
@@ -791,14 +793,16 @@ struct Panel {
         ui::TextColored(accent,"%s",tr("Live","Direct"));
         ui::PopFont();
         ui::SameLine(0,u(12));
-        if (settings.effect)
+        if (settings.effect && !state.sizeBlocked)
             ui::TextColored(muted,"{%d %s}",settings.livePasses,
                             settings.livePasses==1 ? tr("pass","passe") : "passes");
         else ui::TextColored(muted,"{original}");
         if (lens.current(state)) {
             ui::SameLine(0,u(14));
             if (button(tr("Save PNG","Enregistrer PNG"),prefs.english ? 104.f : 154.f,0,30)) saveFrame();
-            if (ui::IsItemHovered())
+            if (ui::IsItemHovered() && !state.exportError.empty())
+                ui::SetTooltip("%s",uiMessage(state.exportError,prefs.english).c_str());
+            else if (ui::IsItemHovered())
                 ui::SetTooltip("%s",tr("Save the displayed view. Freeze first for a specific frame.",
                                        "Enregistrer la vue affichée. Figer pour choisir une image précise."));
         }
@@ -927,7 +931,7 @@ struct Panel {
         d->PushClipRect(start,end,true);
         d->AddImage(after.get(renderer,img),a,b);
         auto& view=settings.comparison;
-        const bool compare=settings.effect && settings.compareLive && !editingHud();
+        const bool compare=settings.effect && !state.sizeBlocked && settings.compareLive && !editingHud();
         if (compare && ui::IsItemHovered() && ui::IsMouseHoveringRect(a,b)) {
             const auto& io=ui::GetIO();
             const auto mouse=io.MousePos;
@@ -1171,7 +1175,7 @@ struct Panel {
                               "Excludes source, compositor and display latency. Frame age %+.1f ms.",
                               "Après capture : de l’acquisition à l’appel de présentation.\n"
                               "Hors délai de la source, du compositeur et de l’écran. Âge de l’image %+.1f ms."),state.age);
-        const bool rates=settings.effect && !state.frozen && !settings.liveLoop &&
+        const bool rates=settings.effect && !state.sizeBlocked && !state.frozen && !settings.liveLoop &&
                          (!settings.compareLive || editingHud()) && (settings.halfRate || settings.mfg!=1);
         if (rates) {
             if (compact)
@@ -1250,9 +1254,12 @@ struct Panel {
             if (active && streaming && !tracking && lens.suspended()) {
                 heading(lens.view().target ? tr("No frames from source","Source sans image") :
                                              tr("Waiting for a window","En attente d’une fenêtre"));
-                ui::TextWrapped("%s",
-                    tr("Place the transparent window over a game, photo or video. Processing starts automatically.",
-                       "Place la fenêtre transparente sur un jeu, une photo ou une vidéo. Le traitement démarre automatiquement."));
+                const auto hint=full
+                    ? tr("Show a game, photo or video on this display, or choose Back to leave full screen.",
+                         "Affiche un jeu, une photo ou une vidéo sur cet écran, ou clique sur Retour pour quitter le plein écran.")
+                    : tr("Place the transparent window over a game, photo or video. Processing starts automatically.",
+                         "Place la fenêtre transparente sur un jeu, une photo ou une vidéo. Le traitement démarre automatiquement.");
+                ui::TextWrapped("%s",hint);
             } else if (active) {
                 heading(tracking ? tr("Window tracking","Suivi de fenêtre") : tr("Capturing","Capture en cours"));
                 ui::TextWrapped("%s",tracking ? followStatus() : uiMessage(state.message,prefs.english).c_str());
@@ -1279,15 +1286,18 @@ struct Panel {
             ui::EndDisabled();
         } else {
             const float size=(avail()-24)/4;
+            const LiveControls controls(mode,ready);
             ui::BeginDisabled(GetTickCount64()<actionsAfter);
-            ui::BeginDisabled(!ready && !tracking);
+            ui::BeginDisabled(!controls.lockOrHide);
             if (button(tracking || full ? tr("Hide panel","Masquer") :
                        tr("Lock","Verrouiller"),size,1,39)) lens.lock(true);
+            ui::EndDisabled();
             ui::SameLine();
+            ui::BeginDisabled(!controls.switchFullscreen);
             if (button(full ? tr("Back","Retour") : tr("Full screen","Plein écran"),size,0,39)) shortcut(712);
             ui::EndDisabled();
             ui::SameLine();
-            ui::BeginDisabled(!ready);
+            ui::BeginDisabled(!controls.freeze);
             if (button(state.frozen ? tr("Resume","Reprendre") : tr("Freeze frame","Figer l’image"),size,0,39))
                 request(Task::Freeze);
 #ifdef LENS_UI_TEST
@@ -1420,11 +1430,13 @@ struct Panel {
             if (button(label,value==1 ? -1.f : width,std::abs(settings.scale-value)<.00001f ? 2 : 0,28))
                 settings.scale=value;
             if (ui::IsItemHovered()) {
-                const auto axis=[&](unsigned n) { return std::clamp(std::lround(n*value),64L,8192L); };
-                if (state.live && state.presentedWidth && state.presentedHeight)
-                    ui::SetTooltip(settings.autoScale ? tr("Up to %ld × %ld px","Jusqu’à %ld × %ld px")
-                                                       : tr("Processing at %ld × %ld px","Calcul en %ld × %ld px"),
-                                   axis(state.presentedWidth),axis(state.presentedHeight));
+                if (state.live && state.presentedWidth && state.presentedHeight) {
+                    const auto size=workingSize(state.presentedWidth,state.presentedHeight,value);
+                    if (size.blocked()) ui::SetTooltip("%s",tr("Original only at 64 × 64","Original seul à 64 × 64"));
+                    else ui::SetTooltip(settings.autoScale ? tr("Up to %u × %u px","Jusqu’à %u × %u px")
+                                                           : tr("Processing at %u × %u px","Calcul en %u × %u px"),
+                                        size.width,size.height);
+                }
                 else ui::SetTooltip(tr("Processing scale %.2f%%","Échelle de calcul %.2f %%"),100*value);
             }
         };
@@ -1435,7 +1447,7 @@ struct Panel {
     void frameRateControls() {
         const bool compare=settings.compareLive && !editingHud();
         const bool hold=settings.liveLoop || (state.live && state.frozen);
-        const bool running=lens.current(state) && settings.effect && !hold;
+        const bool running=lens.current(state) && settings.effect && !state.sizeBlocked && !hold;
         toggle(tr("Auto scale","Échelle auto"),settings.autoScale,
                tr("Lower the processing scale to fit the GPU budget, then raise it when there is room.\n"
                   "The slider sets the ceiling. At 50% or less, the scale stays fixed.",
@@ -1650,7 +1662,7 @@ struct Panel {
             if (settings.liveLoop) {
                 slider("Feedback",settings.liveBeta,0,1);
                 level(tr("Rate","Cadence"),settings.hz,1,60,tr("%d/s","%d / s"));
-                ui::BeginDisabled(!lens.current(state));
+                ui::BeginDisabled(!lens.current(state) || state.sizeBlocked);
                 const float third=(avail()-16)/3;
                 if (button(state.loopPaused ? tr("Resume","Reprendre") : "Pause",third,0,30)) request(Task::PauseLive);
                 ui::SameLine();
@@ -1765,11 +1777,14 @@ struct Panel {
         ui::EndDisabled();
         ui::EndChild();
         ui::Separator();
-        const auto& err=warning.empty()?state.error:warning;
-        if (!err.empty()) {
-            const auto message=uiMessage(err,prefs.english);
+        const auto& err=!warning.empty() ? warning : state.error;
+        if (!err.empty() || state.showExportError(GetTickCount64())) {
+            const auto message=uiMessage(err.empty() ? state.exportError : err,prefs.english);
             ui::TextColored(warn,"%s",message.c_str());
             if (ui::IsItemHovered()) ui::SetTooltip("%s",message.c_str());
+        } else if (state.sizeBlocked && lens.current(state)) {
+            ui::TextColored(warn,"%s",tr("64 × 64 processing paused. Increase the scale or enlarge the source.",
+                                        "Calcul 64 × 64 suspendu. Augmente l’échelle ou agrandis la source."));
         } else {
             if (state.savedAt && GetTickCount64()-state.savedAt<2200)
                 ui::TextColored(cyan,"%s",tr("PNG saved","PNG enregistré"));

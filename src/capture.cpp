@@ -267,6 +267,7 @@ struct Capture::Impl {
     ComPtr<ID3D11Texture2D> cached, crop11;
     Texture crop12;
     uint64_t discarded = 0;
+    uint64_t contentSerial = 0;
     int64_t timestamp = 0;
     RECT last{}, lastBox{};
     bool available = false;
@@ -455,7 +456,16 @@ struct Capture::Impl {
         check(context->Signal(link->sync11.Get(), ++link->serial), "publish crop");
         context->Flush();
         check(gpu.queue()->Wait(link->sync12.Get(), link->serial), "wait for crop");
+        ++contentSerial;
         available = true;
+    }
+
+    // The source and lens can move together. Report a placement change
+    // without copying the same local box or advancing contentSerial.
+    bool placeUnchanged(RECT rect) {
+        if (EqualRect(&rect,&last)) return false;
+        last=rect;
+        return true;
     }
 
     bool windowSizeReady(wgc::Direct3D11CaptureFrame& frame) {
@@ -503,8 +513,8 @@ struct Capture::Impl {
             return false;
         }
         // Moving the source can change the texture offset without changing
-        // the screen rectangle. Both must match to reuse the published crop.
-        if (!fresh && available && EqualRect(&rect, &last) && EqualRect(&box, &lastBox)) return false;
+        // the screen rectangle. Reuse pixels only for the same local box.
+        if (!fresh && available && EqualRect(&box,&lastBox)) return placeUnchanged(rect);
         auto src=source(snapshot);
         D3D11_TEXTURE2D_DESC desc{};
         src->GetDesc(&desc);
@@ -568,8 +578,8 @@ struct Capture::Impl {
         });
         if (!fresh && (session || !available)) return {};
         if (session) stopWindows();
-        if (!fresh && EqualRect(&last,&rect) && EqualRect(&lastBox,&box)) return false;
-        if (!fresh && !cached && !EqualRect(&lastBox,&box)) {
+        if (!fresh && EqualRect(&lastBox,&box)) return placeUnchanged(rect);
+        if (!fresh && !cached) {
             // Last frame was the whole client. Keep its GPU texture while
             // publish() allocates a different-sized crop.
             cached=crop11;
@@ -727,6 +737,7 @@ bool Capture::poll(RECT screenRect) try {
 
 ID3D12Resource* Capture::texture() const { return impl_->available ? impl_->crop12.Get() : nullptr; }
 int64_t Capture::time100ns() const { return impl_->available ? impl_->timestamp : 0; }
+uint64_t Capture::contentSerial() const { return impl_->contentSerial; }
 uint64_t Capture::dropped() const { return impl_->discarded+(impl_->reader ? impl_->reader->dropped() : 0); }
 bool Capture::directGpu() const { return bool(impl_->reader); }
 void Capture::waitForFrame(DWORD ms) const {

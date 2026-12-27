@@ -257,6 +257,7 @@ void test(int seconds,bool lifecycle) {
             {
                 auto session=window ? std::make_unique<lens::Capture>(bridge,board.hwnd)
                                     : std::make_unique<lens::Capture>(bridge,display);
+                require(session->contentSerial()==0,"A new session inherited a content serial");
                 RECT region=area;
                 if (window) require(GetWindowRect(board.hwnd,&region)!=FALSE,"Missing fixture");
                 auto limit=Clock::now()+5s;
@@ -270,6 +271,9 @@ void test(int seconds,bool lifecycle) {
                     board.animate(i%16);
                     Sleep(15);
                 }
+                require(session->contentSerial()==1,"First capture must publish exactly one crop");
+                session->refreshPending();
+                require(session->contentSerial()==1,"Pending frame replaced the published crop");
                 gpu.begin();
                 gpu.finish();
             }
@@ -305,10 +309,13 @@ void test(int seconds,bool lifecycle) {
             board.animate(phase++ % 16);
             animateAt = Clock::now() + 33ms;
         }
+        const auto serial=capture.contentSerial();
         if (!capture.poll(screen)) {
+            require(capture.contentSerial()==serial,"Idle monitor poll advanced the content serial");
             Sleep(2);
             return false;
         }
+        require(capture.contentSerial()==serial+1,"Monitor frame or recrop missed a content serial");
         result = verify(gpu, capture.texture(), local, expectMarker);
         return true;
     };

@@ -104,8 +104,10 @@ struct TestProbe {
 struct Status {
     Picture original, image;
     bool frozen = false, directGpu = false;
-    uint64_t savedAt = 0;
-    std::string source, message, error;
+    uint64_t savedAt = 0, exportErrorAt = 0;
+    std::string source, message, error, exportError;
+    bool showExportError(uint64_t now) const { return !exportError.empty() && now-exportErrorAt<6000; }
+    bool sizeBlocked = false;
     bool live = false, running = false, loop = false, busy = false, firstFrame = false;
     int step = 0, oldest = 0, latest = 0, goal = 0;
     int livePasses = 0; // Completed passes of the last presented frame, 0 for bypass.
@@ -146,6 +148,8 @@ public:
         measureClip_=video;
     }
 #ifdef LENS_STUDIO_PROBES
+    Studio(fs::path root, fs::path model, unsigned initialRefreshes);
+    size_t pendingRequests();
     void probe(RECT region, bool refresh=true);
     std::shared_ptr<const TestProbe> probe();
     void interruptCapture() { interrupt_=true; }

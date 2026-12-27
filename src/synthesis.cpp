@@ -56,15 +56,18 @@ float3 reuse(float2 p, float2 uv) {
     float confidence=1-smoothstep(.012,.10,errorRGB(fresh,base));
     [branch] if (confidence==0) return fresh;
 
-    // Transport the correction, preserving detail and luminance changes in
-    // the new capture. Bound uncertain corrections near newly exposed edges.
+    // Blend applies gain later, so keep the signed FP16 range even when
+    // just one channel of an otherwise trusted sample has changed.
     float3 prior=processed.SampleLevel(bilinear,at,0).rgb;
-    // Keep an exact match in FP16. Premature clipping would make the
-    // result flicker when Blend subsequently applies a fractional gain.
-    if (all(fresh==base)) return prior;
+    [branch] if (confidence==1) {
+        precise float3 transported=prior+(fresh-base);
+        return transported;
+    }
+    // Retain the original bound at low confidence. As confidence tends
+    // to one, release it continuously even for residuals larger than one.
     float3 residual=prior-base;
-    float bound=lerp(.08,1.0,confidence);
-    return saturate(fresh+confidence*clamp(residual,-bound,bound));
+    float bound=lerp(.08,1.0,confidence)/min(1.0,2.0*(1.0-confidence));
+    return fresh+confidence*clamp(residual,-bound,bound);
 }
 
 bool touchesHud(float2 p) {

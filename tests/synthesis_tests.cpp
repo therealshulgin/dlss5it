@@ -93,6 +93,65 @@ void halfRate(Gpu& gpu,Synthesis& synth) {
     std::cout<<"Half Rate RGB residual, BGRA conversion, occlusions and edges OK\n";
 }
 
+void halfRateRange(Gpu& gpu,Synthesis& synth) {
+    // Each column differs from the original by x blue levels. Red and green
+    // must keep their signed FP16 corrections until confidence starts to fall.
+    constexpr unsigned w=32,h=3;
+    constexpr float base=96.f/255.f;
+    constexpr float red[h]{1.25f,1.625f,8.f}, green[h]{-.125f,-.75f,-8.f};
+    auto old=gpu.make(w,h,rgba), current=gpu.make(w,h,rgba);
+    auto processed=gpu.make(w,h,fp16,true), result=gpu.make(w,h,fp16,true);
+    auto field=gpu.make(w,h,flow);
+    auto display=gpu.make(w,h,rgba,true);
+    std::vector<uint8_t> a(4*w*h,96),b=a;
+    std::vector<HALF> effect(4*w*h),motion(2*w*h);
+    for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
+        const auto i=4*(y*w+x);
+        a[i+3]=b[i+3]=255;
+        b[i+2]=uint8_t(96+x);
+        effect[i]=XMConvertFloatToHalf(red[y]);
+        effect[i+1]=XMConvertFloatToHalf(green[y]);
+        effect[i+2]=XMConvertFloatToHalf(base);
+        effect[i+3]=XMConvertFloatToHalf(1.f);
+    }
+    gpu.upload(old.Get(),a);
+    gpu.upload(current.Get(),b);
+    gpu.upload(processed.Get(),bytes(effect));
+    gpu.upload(field.Get(),bytes(motion));
+    synth.reuse(old.Get(),processed.Get(),current.Get(),field.Get(),result.Get());
+    const auto pixels=gpu.read(result.Get());
+    auto channel=[&](unsigned i) {
+        HALF value;
+        std::memcpy(&value,&pixels[i*sizeof(value)],sizeof(value));
+        return XMConvertHalfToFloat(value);
+    };
+    Blend blend(gpu);
+    blend.show(current.Get(),processed.Get(),display.Get(),.5f,0.f);
+    const auto reference=gpu.read(display.Get());
+    blend.show(current.Get(),result.Get(),display.Get(),.5f,0.f);
+    const auto shown=gpu.read(display.Get());
+    for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
+        const auto i=4*(y*w+x);
+        const float r=channel(i),g=channel(i+1);
+        require(std::abs(channel(i+2)*255.f-b[i+2])<.2f,"Half Rate lost fresh blue detail");
+        if (x<=3) {
+            require(r==red[y] && g==green[y],"Trusted Half Rate clipped signed FP16 values");
+            for (unsigned c=0;c<2;++c)
+                require(std::abs(int(shown[i+c])-int(reference[i+c]))<=1,"Half Rate fractional gain flicker");
+        }
+        if (x==4 && y<2)
+            require(std::abs(r-red[y])<.01f && std::abs(g-green[y])<.01f,
+                    "Half Rate jump at confidence threshold");
+        if (x>3)
+            require(r<=channel(i-4) && g>=channel(i-3),"Uncertain Half Rate correction increased");
+        if (x>=15)
+            require(std::abs(r-base)<.27f && std::abs(g-base)<.27f,"Uncertain Half Rate leaked an outlier");
+        if (x>=26)
+            require(std::abs(r-base)<.001f && std::abs(g-base)<.001f,"Half Rate retained stale colors");
+    }
+    std::cout<<"Half Rate FP16 range, fractional gain and confidence gradient OK\n";
+}
+
 void motionSequence(Gpu& gpu,Synthesis& synth) {
     // A translated bright stripe has no overlap with its original position.
     // A simple blend, the wrong vector sign or a missing scale cannot pass.
@@ -159,6 +218,7 @@ int main() {
         lens::Gpu gpu(false);
         lens::Synthesis synth(gpu);
         halfRate(gpu,synth);
+        halfRateRange(gpu,synth);
         motionSequence(gpu,synth);
         return 0;
     } catch (const std::exception& e) {
