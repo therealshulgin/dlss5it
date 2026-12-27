@@ -49,6 +49,8 @@ On **Windows 11 x64**, DLSS5IT should work with **GeForce RTX 40 Series and newe
 2. [Verify your model](#add-your-own-dll) and place it in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
 3. Open **DLSS5IT.exe** and try the [floating window](#floating-window). If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
+**Local builds after 1.2** list missing DLSS5IT files and their full paths in one dialog at startup. Restore `lens-nvngx.dll` from the matching ZIP and select **Retry**. If only `nvngx_dlssnr.dll` is missing, select **OK** to open the panel. You can add your model before starting neural rendering. The built-in frame generator uses local D3D12 interpolation and needs no extra DLL.
+
 **Upgrading from 1.1?** Close DLSS5IT and keep your `local` folder. If you extract the ZIP to a new folder, copy your private model and `local\preferences-v3.txt` to the same locations there. Version 1.2 reads those profiles and saves changes in `preferences-v4.txt`.
 
 ## Live

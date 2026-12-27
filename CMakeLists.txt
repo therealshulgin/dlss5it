@@ -192,7 +192,9 @@ if(LENS_STUDIO)
   dlss5it_version(DLSS5IT "DLSS5IT")
   add_custom_command(TARGET DLSS5IT POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${CMAKE_SOURCE_DIR}/third_party/MFG-Unlocker/LICENSE" "$<TARGET_FILE_DIR:DLSS5IT>/LICENSE-MFG-Unlocker.txt")
-  target_link_libraries(DLSS5IT PRIVATE studio imgui comdlg32 shell32)
+  # Let the panel diagnose a missing adapter before Windows resolves its imports.
+  target_link_options(DLSS5IT PRIVATE /DELAYLOAD:lens-nvngx.dll)
+  target_link_libraries(DLSS5IT PRIVATE studio imgui comdlg32 shell32 delayimp)
   add_custom_command(TARGET DLSS5IT POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${IMGUI}/LICENSE.txt" "$<TARGET_FILE_DIR:DLSS5IT>/LICENSE-imgui.txt")
   if(BUILD_TESTING)

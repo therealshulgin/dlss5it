@@ -4,6 +4,10 @@
 
 ## Développement local après 1.2
 
+**Diagnostic des DLL.** Les six cas de `pwsh -File tests/startup_dlls.ps1 -Bin build/Live-V2/Release` passent sur des copies isolées de la compilation de production. Le test ouvre brièvement des fenêtres Windows. Il vérifie l’alerte groupée en français, l’absence de l’adaptateur seul malgré une copie dans le répertoire de travail, l’ouverture du panneau sans modèle avec `--direct`, la reprise après restauration des deux fichiers, le rejet d’un adaptateur corrompu et le démarrage sans alerte avec les deux chemins présents. Un fichier vide tient lieu de modèle pour tester la présence sans lancer d’inférence.
+
+Le binaire instrumenté refuse également l’adaptateur de la révision `88e8558`, qui ne fournit pas `resizeWithin`. Les tests `--missing-test` et `--variant-test` confirment séparément le refus du modèle absent ou d’empreinte inattendue à la première demande de calcul.
+
 Le [rapport de cadence](CADENCE.md) décrit le banc de résolution dynamique, de demi-cadence et de génération locale jusqu’à 6×. Les 14 tests CTest passent, dont sept tests GPU. Les essais supplémentaires avec le modèle privé sont lancés séparément. Le test `--design-test` vérifie les commandes sur le panneau compact en français, les clics pour activer les deux options, choisir 120 i/s et 6×, et la réinitialisation. Le test `--profile-test` vérifie la restauration des trois profils au format 6.
 
 <a id="comparaison-live"></a>

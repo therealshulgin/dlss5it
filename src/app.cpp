@@ -16,6 +16,7 @@
 #include <d3d11.h>
 #include <dwmapi.h>
 #include <commdlg.h>
+#include <delayimp.h>
 #include <shellapi.h>
 #include <imgui.h>
 #include <imgui_impl_win32.h>
@@ -57,12 +58,19 @@ void check(HRESULT hr) {
     if (FAILED(hr)) throw std::runtime_error(std::format("Direct3D 11 0x{:08X}",unsigned(hr)));
 }
 
-fs::path projectRoot() {
+constexpr auto modelPath = L"local\\model\\nvngx_dlssnr.dll";
+
+fs::path executableDirectory() {
     wchar_t file[32768]{};
-    GetModuleFileNameW(nullptr,file,DWORD(std::size(file)));
-    auto here = fs::path(file).parent_path();
+    const auto length=GetModuleFileNameW(nullptr,file,DWORD(std::size(file)));
+    if (!length || length>=std::size(file)) throw std::runtime_error("Cannot locate DLSS5IT.exe");
+    return fs::path(file).parent_path();
+}
+
+fs::path projectRoot(const fs::path& here=executableDirectory()) {
+    std::error_code ec;
     for (auto p = here; p != p.root_path(); p = p.parent_path()) {
-        if (fs::exists(p / "local/model/nvngx_dlssnr.dll") || fs::exists(p / "tools/lab.ps1")) return p;
+        if (fs::exists(p / modelPath,ec) || fs::exists(p / "tools/lab.ps1",ec)) return p;
     }
     return here;
 }
@@ -185,6 +193,81 @@ fs::path savedSettings(const fs::path& root) {
     return settingsFile(root);
 }
 
+bool startupEnglish() {
+    try { return Preferences::load(savedSettings(projectRoot())).english; }
+    catch (const std::exception&) { return true; }
+}
+
+// MSVC raises a structured exception for an adapter from an incompatible
+// build. Resolve all delayed imports before the render thread can use them.
+HRESULT resolveAdapterImports() {
+    __try {
+        return __HrLoadAllImportsForDll("lens-nvngx.dll");
+    } __except(GetExceptionCode()==VcppException(ERROR_SEVERITY_ERROR,ERROR_PROC_NOT_FOUND) ||
+               GetExceptionCode()==VcppException(ERROR_SEVERITY_ERROR,ERROR_MOD_NOT_FOUND)
+               ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        return HRESULT_FROM_WIN32(HRESULT_CODE(GetExceptionCode()));
+    }
+}
+
+HRESULT loadAdapter(const fs::path& path) {
+    // Let our combined report handle bad images instead of a separate loader dialog.
+    const DWORD previous=GetThreadErrorMode();
+    SetThreadErrorMode(previous|SEM_FAILCRITICALERRORS,nullptr);
+    const auto module=LoadLibraryExW(path.c_str(),nullptr,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    const HRESULT result=module ? resolveAdapterImports() : HRESULT_FROM_WIN32(GetLastError());
+    if (module) FreeLibrary(module); // The delay loader holds its own reference.
+    SetThreadErrorMode(previous,nullptr);
+    return result;
+}
+
+bool checkStartupDlls(const fs::path& here, const fs::path& root, bool interactive) {
+    const auto adapter=here/"lens-nvngx.dll";
+    const auto model=root/modelPath;
+    for (;;) {
+        std::error_code ec;
+        const bool missingAdapter=!fs::is_regular_file(adapter,ec);
+        // Only check presence here. ModelFile validates the exact bytes before
+        // the first inference. The model must never be loaded as a probe.
+        const bool missingModel=interactive && !fs::is_regular_file(model,ec);
+        const HRESULT result=missingAdapter ? S_OK : loadAdapter(adapter);
+        if (!missingAdapter && SUCCEEDED(result) && !missingModel) return true;
+        if (!interactive) throw std::runtime_error("Missing or incompatible lens-nvngx.dll");
+
+        const bool en=startupEnglish();
+        std::wstring message;
+        if (missingAdapter || FAILED(result)) {
+            message=missingAdapter ? (en ? L"Missing adapter" : L"Adaptateur manquant")
+                                   : (en ? L"Cannot load the adapter" : L"Chargement de l’adaptateur impossible");
+            if (FAILED(result)) message+=std::format(L" (0x{:08X})",unsigned(result));
+            message+=L"\n"+adapter.wstring()+L"\n";
+            message+=en ? L"Restore this file from the same ZIP as DLSS5IT.exe."
+                        : L"Restaurez ce fichier depuis la même archive que DLSS5IT.exe.";
+        }
+        if (missingModel) {
+            if (!message.empty()) message+=L"\n\n";
+            message+=en ? L"Missing model\n" : L"Modèle manquant\n";
+            message+=model.wstring()+L"\n";
+            message+=en ? L"Place your own compatible model here to use neural rendering."
+                        : L"Placez ici votre modèle compatible pour utiliser le rendu neuronal.";
+        }
+        if (FAILED(result)) {
+            // A mismatched DLL may already be mapped. Exit to allow replacement.
+            MessageBoxW(nullptr,message.c_str(),L"DLSS5IT",MB_OK|MB_ICONERROR);
+            return false;
+        }
+        if (!missingAdapter) {
+            message+=en ? L"\n\nYou can open the panel and add the model later."
+                        : L"\n\nVous pouvez ouvrir le panneau et ajouter le modèle plus tard.";
+            MessageBoxW(nullptr,message.c_str(),L"DLSS5IT",MB_OK|MB_ICONWARNING);
+            return true;
+        }
+        if (MessageBoxW(nullptr,message.c_str(),L"DLSS5IT",MB_RETRYCANCEL|MB_ICONERROR)!=IDRETRY)
+            return false;
+    }
+}
+
 struct Panel {
     HWND window;
     fs::path root;
@@ -218,8 +301,8 @@ struct Panel {
     ImFont *bold = nullptr, *title = nullptr;
     std::string warning;
     ULONGLONG launched = 0, actionsAfter = 0;
-    explicit Panel(HWND panel, const fs::path& model = {}) : window(panel), root(projectRoot()), renderer(panel),
-        lens(panel), studio(root,model.empty() ? root / "local/model/nvngx_dlssnr.dll" : model) {}
+    Panel(HWND panel, const fs::path& directory, const fs::path& model) : window(panel), root(directory), renderer(panel),
+        lens(panel), studio(root,model.empty() ? root/modelPath : model) {}
 
 #ifdef LENS_UI_TEST
     fs::path testPreferencePath;
@@ -1806,10 +1889,22 @@ HWND createPanel(HINSTANCE instance) {
 #include "soak.hpp"
 #endif
 
+bool interactiveLaunch(std::wstring_view mode) {
+#ifdef LENS_UI_TEST
+    return !mode.starts_with(L"--") || mode==L"--direct";
+#else
+    (void)mode;
+    return true;
+#endif
+}
+
 int run(HINSTANCE instance, std::wstring_view mode) {
 #ifdef LENS_UI_TEST
     if (mode==L"--peer-fixture" || mode==L"--peer-abort") return runPeerFixture(instance);
 #endif
+    const auto here=executableDirectory();
+    const auto root=projectRoot(here);
+    if (!checkStartupDlls(here,root,interactiveLaunch(mode))) return 1;
     auto hwnd=createPanel(instance);
     IMGUI_CHECKVERSION();
     ui::CreateContext();
@@ -1818,9 +1913,9 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         fs::path testModel;
 #ifdef LENS_UI_TEST
         if (mode==L"--missing-test" || mode==L"--variant-test")
-            testModel=projectRoot()/"local/model-test"/(mode==L"--missing-test" ? "missing" : "variant")/"nvngx_dlssnr.dll";
+            testModel=root/"local/model-test"/(mode==L"--missing-test" ? "missing" : "variant")/"nvngx_dlssnr.dll";
 #endif
-        Panel p(hwnd,testModel);
+        Panel p(hwnd,root,testModel);
         p.init();
         if (mode.empty() || mode==L"--direct") p.restorePreferences();
         SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(&p));
@@ -1966,14 +2061,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         check(init);
         result=run(instance,args);
     } catch (const std::exception& e) {
-        if (std::wstring_view(args).starts_with(L"--")) {
+        if (!interactiveLaunch(args)) {
             std::ofstream(projectRoot()/"local/ui-test.log",std::ios::app)<<"FAIL "<<e.what()<<'\n';
         } else {
             wchar_t message[2048]{};
-            bool english=true;
-            try { english=Preferences::load(savedSettings(projectRoot())).english; }
-            catch (const std::exception&) {} // Use English if preferences are unavailable.
-            const auto error=uiMessage(e.what(),english);
+            const auto error=uiMessage(e.what(),startupEnglish());
             MultiByteToWideChar(CP_UTF8,0,error.c_str(),-1,message,int(std::size(message)));
             MessageBoxW(nullptr,message,L"DLSS5IT",MB_OK|MB_ICONERROR);
         }

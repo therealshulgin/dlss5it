@@ -8,6 +8,8 @@
 
 Le [panneau reste ouvert](docs/STUDIO.md#indicateurs) en plein écran. Le raccourci de l’effet, le témoin DLSS5 ON et le compteur FPS / ms GPU sont configurables. Les deux indicateurs sont facultatifs et indépendants. La 1.2 publiée reste inchangée.
 
+Le [diagnostic des DLL au démarrage](docs/STUDIO.md#dll-au-démarrage-de-la-version-locale) indique où remettre l’adaptateur et le modèle. Le panneau peut s’ouvrir sans modèle et la vérification d’empreinte reste obligatoire avant le premier calcul.
+
 **Priorité aux jeux réels.** Un utilisateur signale un débit très faible dans *THE FINALS* sur RTX 4090. Le [protocole de test](docs/LATENCE.md#jeux-reels) commence par la capture Windows sans extension. Mesurer aussi un jeu hors ligne qui autorise le partage GPU et conserver les résultats de Gate Run comme témoin. La lenteur signalée reste à reproduire.
 
 ### V2 · Budget GPU et génération d’images en local

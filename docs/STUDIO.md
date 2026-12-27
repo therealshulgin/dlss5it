@@ -10,6 +10,15 @@
 
 La version 1.2 regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran.
 
+### DLL au démarrage de la version locale
+
+Avant d’ouvrir le panneau, DLSS5IT réunit dans une seule alerte les chemins complets des fichiers manquants. Le message suit la langue enregistrée dans les préférences.
+
+- **Adaptateur manquant**. Remettre `lens-nvngx.dll` à côté de `DLSS5IT.exe` depuis la même archive, puis cliquer sur **Réessayer**. Si le fichier est présent mais incompatible, fermer l’application et extraire à nouveau la paire.
+- **Modèle manquant**. Placer son propre `nvngx_dlssnr.dll` au chemin indiqué. Si seul le modèle manque, **OK** ouvre le panneau. Le modèle peut être ajouté avant le premier calcul, sans redémarrage. DLSS5IT vérifie son empreinte avant de le charger.
+
+Le contrôle porte sur ces deux fichiers. Windows gère les bibliothèques Visual C++ avant le lancement. Les composants facultatifs pour Optical Flow ou ReShade peuvent rester absents. Seul le modèle est à fournir. La [génération d’images locale](CADENCE.md) fonctionne avec le traitement neuronal actif, sans DLL supplémentaire.
+
 ### Régler la cadence dans la version locale
 
 Dans **Direct → Rendu**, les trois options sous l’échelle sont désactivées par défaut. Elles s’appliquent à la fenêtre flottante, au suivi et au plein écran.
