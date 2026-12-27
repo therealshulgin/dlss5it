@@ -28,9 +28,12 @@ public:
     LENS_API ~Engine();
     LENS_API void resize(unsigned w, unsigned h);
     // Optional current-to-previous offsets in working pixels, RG16F in COMMON.
+    // With deferred, return zero and leave the list open for display. The
+    // caller must finish it before reusing this engine. finish() returns NR ms.
     LENS_API double step(ID3D12Resource* source, const Experiment&, float feedback,
                          bool temporal, bool restart, ID3D12Resource* vectors = nullptr,
-                         bool separateFirst = false, bool resetHistoryOnly = false);
+                         bool separateFirst = false, bool resetHistoryOnly = false,
+                         ID3D12GraphicsCommandList** deferred = nullptr);
     LENS_API ID3D12Resource* output() const;
 };
 #undef LENS_API

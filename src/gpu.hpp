@@ -27,7 +27,11 @@ public:
     ID3D12Device* device() const { return device_.Get(); }
     ID3D12CommandQueue* queue() const { return queue_.Get(); }
     ID3D12GraphicsCommandList* begin();
-    double finish(); // Submit, wait and return GPU milliseconds.
+    // Optionally measure one part of a submission. A range without an end
+    // marker extends to finish(). The cumulative time always covers all work.
+    void beginTimedRange();
+    void endTimedRange();
+    double finish(); // Submit, wait and return range or whole-list GPU milliseconds.
     double elapsedMs() const { return elapsedMs_; }
     void discard() noexcept;
 
@@ -55,7 +59,7 @@ private:
     uint64_t frequency_ = 0;
     uint64_t serial_ = 0;
     double elapsedMs_ = 0;
-    bool recording_ = false;
+    uint8_t queryCount_ = 0; // Zero outside begin()/finish().
     bool debug_ = false;
 };
 

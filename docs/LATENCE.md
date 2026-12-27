@@ -1,6 +1,58 @@
-# DLSS5IT 1.0 · Latence sur RTX 4090
+# DLSS5IT · Latence sur RTX 4090
 
 [Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole initial](PERFORMANCES.md)
+
+<a id="flottante"></a>
+
+## Fenêtre flottante · essai local après la 1.1
+
+Le [banc de test](../tests/benchmark.hpp) compare le moteur de la version publiée `v1.1` et le moteur modifié sur une RTX 4090, sous Windows 11. Le lecteur de test produit une vidéo SDR 1 920 × 1 080 à 60 Hz. La fenêtre flottante verrouillée couvre sa zone cliente à 100 %, en mode **Bureau à distance**. L’historique, Optical Flow, la stabilisation, le HUD et la boucle sont désactivés.
+
+Chaque paire conserve le même lecteur ouvert pendant les deux exécutions. L’ordre est inversé pour la deuxième paire. Chaque configuration comporte 1,2 s de chauffe et 3,5 s de mesure par exécution. Le tableau regroupe les trois essais par version. Les valeurs sont la médiane et le 95ᵉ percentile en millisecondes.
+
+| Passes | Essais | Lecteur → présentation | Avant acquisition | Après acquisition | NR GPU | Images distinctes/s |
+|---|---:|---:|---:|---:|---:|---:|
+| 1× · Avant | 3 | 54,54 / 59,89 | 45,70 / 52,99 | 5,72 / 14,53 | 3,64 / 5,37 | 60,00 |
+| 1× · Après | 3 | 34,59 / 42,14 | 29,42 / 37,08 | 4,89 / 6,61 | 3,89 / 5,65 | 60,00 |
+| 3× · Avant | 3 | 59,56 / 72,58 | 45,76 / 56,59 | 13,82 / 16,73 | 11,28 / 13,74 | 60,00 |
+| 3× · Après | 3 | 43,74 / 56,09 | 30,60 / 41,45 | 13,58 / 16,10 | 11,45 / 13,64 | 59,81 |
+| 10× · Avant | 3 | 111,21 / 124,19 | 65,51 / 76,91 | 45,84 / 49,39 | 39,89 / 41,62 | 21,33 |
+| 10× · Après | 3 | 82,43 / 92,53 | 36,69 / 45,66 | 45,66 / 48,81 | 40,24 / 41,87 | 21,43 |
+| 20× · Avant | 3 | 203,25 / 222,49 | 111,98 / 124,82 | 90,53 / 99,27 | 79,27 / 82,03 | 10,76 |
+| 20× · Après | 3 | 131,19 / 140,23 | 36,36 / 46,31 | 93,63 / 101,26 | 80,47 / 83,45 | 10,57 |
+
+**À 20 passes, le délai médian baisse de 72 ms, avec un débit proche de 10,6 images distinctes par seconde.** Les images sont plus récentes. Le traitement neuronal à lui seul reste proche de 80 ms. À une passe, le 95ᵉ percentile après acquisition passe de 14,53 à 6,61 ms.
+
+La file du lecteur et le rythme de présentation de Windows rendent le résultat à une passe très variable. Les médianes de la version modifiée vont de 26,72 à 37,17 ms dans ces trois paires. Pour contrôler cette sensibilité, trois essais exploratoires par version avec redémarrage du lecteur entre les lancements donnent des médianes regroupées de 46,41 → 43,93 ms à 1×, 51,96 → 53,47 ms à 3×, 106,91 → 93,04 ms à 10× et 196,77 → 140,89 ms à 20×. À 1× et 3×, une réduction systématique du délai total reste à confirmer selon le jeu.
+
+Le délai va de l’appel à `Present` du lecteur à celui de la lentille. La mesure inclut la file du lecteur et la capture Windows. Elle exclut les entrées, la composition après le dernier appel, le balayage physique et la diffusion réseau. Ces essais courts sur un clip ne prédisent donc pas la latence en jeu. Les résultats historiques ci-dessous portent sur le suivi de fenêtre avec des durées différentes.
+
+Le moteur vérifie les arrivées Windows entre les passes longues. La série courante garde son image et la série suivante peut démarrer sur une capture plus récente. Le compteur WGC inclut les images écartées pendant le calcul. Le modèle exécute toujours toutes les passes demandées sur chaque image présentée. Le débit dépend surtout du coût de ces passes.
+
+Sans stabilisation, la dernière passe partage son envoi GPU avec la composition et la copie. Le cinquième tampon DXGI laisse une surface supplémentaire disponible pendant que Windows utilise les précédentes, pour environ 8 Mio de plus en 1080p. Le délai de fin de copie reste inclus dans la mesure. La colonne CSV `before_copy_ms` s’arrête à l’enregistrement de la copie et peut donc précéder l’exécution de la dernière passe. Les temps NR sont mesurés séparément sur le GPU.
+
+### Reproduire la comparaison
+
+Compiler les deux versions avec les tests et Optical Flow. Le commit `938e202` permet de reconstruire la référence. Il reprend le moteur de `v1.1` avec le nouveau fichier `tests/benchmark.hpp` pour activer le même protocole. Garder chaque exécutable avec son propre adaptateur `lens-nvngx.dll`. Préparer les [sources de test](SOURCES.md) puis utiliser les chemins des deux compilations. La commande affiche un dossier par comparaison et un identifiant par exécution. Remplacer les exemples de dossiers du rapport par les identifiants obtenus dans l’ordre des paires.
+
+```powershell
+$a = 'build/Speed-AB/base/DLSS5IT.exe'
+$b = 'build/Speed-AB/candidate/DLSS5IT.exe'
+foreach ($first in @($a, $b, $a)) {
+    $second = if ($first -eq $a) { $b } else { $a }
+    .\tools\sources.ps1 -App $first -CompareApp $second -Source video -VideoWidth 1920 -Argument '--benchmark-float-latency-quick'
+}
+python -B tools/report-floating.py --before runs/bench-60748-512169640 runs/bench-63696-512239453 runs/bench-40268-512263140 `
+    --after runs/bench-54464-512192875 runs/bench-47976-512216734 runs/bench-54980-512286140
+```
+
+Le [rapport de comparaison](../tools/report-floating.py) vérifie les dimensions, le nombre de passes, les codes vidéo, les temps de calcul, les empreintes des binaires et la correspondance des paires. Le tableau précède deux corrections apportées à la compilation instrumentée. Le moteur met désormais à jour le compteur des trames écartées à chaque collecte et conserve la dernière capture lorsqu’on fige une image en quittant le plein écran.
+
+Un dernier contrôle lance la compilation corrigée en premier (`runs/bench-61452-512576765`), puis la 1.1 (`runs/bench-65152-512599640`). Les médianes de la 1.1 et de la compilation corrigée sont respectivement de 63,06 → 37,44 ms à 1×, 66,37 → 48,90 ms à 3×, 119,77 → 88,27 ms à 10× et 211,07 → 136,39 ms à 20×. Cet essai reste séparé du tableau pour ne pas regrouper des exécutables différents.
+
+Les relevés exploratoires indépendants utilisent les dossiers `runs/bench-*` de référence `44296-511650671`, `65728-511914296` et `18480-511978109`. Ceux de la variante à cinq tampons sont `60676-511852500`, `12036-512063468` et `22888-512110906`.
+
+## Suivi de fenêtre · version 1.0
 
 **À 1080p et une passe, le délai médian entre le lecteur vidéo et la lentille passe de 64,53 à 56,96 ms.** Le gain est de 7,57 ms, soit 11,7 %. Après acquisition de l’image, le temps médian passe de 14,47 à 5,01 ms, soit une baisse de 65,4 %. Le débit reste proche de 60 images distinctes par seconde avant et après optimisation.
 

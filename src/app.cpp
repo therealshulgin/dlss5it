@@ -380,6 +380,9 @@ struct Panel {
         resumeLocked=lens.locked();
         returnToWindow=lens.fromWindow();
         returnLocked=lens.wasLocked();
+        // Queue the stop before hide() clears display affinity. Otherwise
+        // a racing worker can discard the source of a pending freeze.
+        request(freeze ? Task::Freeze : Task::CloseLive);
         lens.hide();
         finishing = true;
         waiting=false;
@@ -388,7 +391,6 @@ struct Panel {
             ShowWindow(window,SW_RESTORE);
             SetForegroundWindow(window);
         } else if (IsIconic(window)) ShowWindow(window,SW_SHOWNOACTIVATE);
-        request(freeze ? Task::Freeze : Task::CloseLive);
     }
     void shortcut(WPARAM key) {
         if (!lens.active()) return;

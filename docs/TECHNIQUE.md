@@ -148,13 +148,17 @@ Le [sélecteur GPU](../src/gpu.cpp) parcourt les cartes selon l’ordre de perfo
 2. D3D11 attend ce signal, exécute `CopySubresourceRegion`, signale la nouvelle valeur du compteur et appelle `Flush`.
 3. D3D12 attend la publication avant de lire la texture. Celle-ci reste inchangée pendant toutes les passes.
 
+Pendant une série longue en direct, le moteur vérifie les arrivées WGC entre deux passes dès que 8 ms se sont écoulées depuis la dernière vérification. Il garde au plus une image en attente pour la série suivante et rend les surfaces périmées à Windows. Ce délai sert de seuil de vérification, sans attente supplémentaire. Le recadrage publié pour la série en cours reste intact. Le contrôle des interruptions s’exécute toujours entre les passes.
+
 ### Couleur, échelle et présentation
 
 Le chemin SDR traite les composantes RGB comme des valeurs sRGB. Les textures de travail RGBA16F conservent les valeurs encodées. Pour le redimensionnement bilinéaire et le mélange, le shader décode les composantes, calcule en lumière linéaire et réencode. À dimensions identiques, il lit directement le pixel. L’écriture FP16 arrondit les mantisses des valeurs normales au plus proche avec départage au pair. La sortie d’affichage borne les valeurs sur 8 bits et force l’opacité.
 
 L’échelle interne du direct va de 12,5 à 100 %. Chaque dimension est arrondie indépendamment puis bornée entre 64 et 8 192 px. Sur une source de 3 840 × 2 160, les préréglages ⅓, ½, ⅔ et 1 donnent 720p, 1080p, 1440p et 2160p. Le modèle garde la même résolution en entrée et en sortie. Le shader remet le résultat à la taille exacte du rectangle pour la présentation.
 
-Le dernier lot D3D12 regroupe composition et copie vers le tampon DXGI. La chaîne de la lentille utilise quatre tampons RGBA8 en `FLIP_DISCARD` et `Present(0, 0)`. Le panneau D3D11 a sa propre chaîne avec `Present(1, 0)`. Lorsque le panneau est ouvert, le moteur lui transmet un aperçu CPU limité à 640 × 420 px, environ toutes les 250 ms et lors des changements. Le verrouillage supprime cette lecture. Une source immobile permet de redessiner à partir des textures conservées.
+La préparation de l’entrée et la première passe neuronale partagent une liste de commandes D3D12. En direct, sans stabilisation, la dernière passe, la composition et la copie vers DXGI partagent aussi une liste. Une seule soumission suffit donc au rendu courant à une passe sans analyse de mouvement. Deux tables de descripteurs distinctes évitent que la composition écrase les liaisons de la préparation. Les horodatages GPU délimitent la partie neuronale à l’intérieur de ce lot. La stabilisation nécessite la sortie de la dernière passe avant la composition et conserve sa propre soumission.
+
+La chaîne de la lentille utilise cinq tampons RGBA8 en `FLIP_DISCARD`. Le moteur attend toujours la fin de la copie avant `Present(0, 0)`. Le cinquième tampon coûte environ 8 Mio en 1080p et 32 Mio en 4K. Le [banc de latence](LATENCE.md#flottante) mesure aussi l’âge des images en multipasse. Le panneau D3D11 a sa propre chaîne avec `Present(1, 0)`. Lorsque le panneau est ouvert, le moteur lui transmet un aperçu CPU limité à 640 × 420 px, environ toutes les 250 ms et lors des changements. Le verrouillage supprime cette lecture. Une source immobile permet de redessiner à partir des textures conservées.
 
 <a id="modele"></a>
 

@@ -300,11 +300,21 @@ struct Studio::Worker {
             });
     }
 
-    // Keep the crop immutable for the whole chain. Only the completed frame
-    // is displayed. The next poll will discard queued, older WGC surfaces.
-    bool evaluateFrame(ID3D12Resource* raw, int passes, ID3D12Resource* vectors) {
+    void syncDropped() {
+        const auto count=grab->dropped();
+        s.dropped+=count-discarded;
+        discarded=count;
+    }
+
+    // Keep the published crop immutable for the whole chain. A long chain
+    // can fill the WGC pool before we present. Retain the newest pending
+    // frame and return superseded surfaces to the producer between passes.
+    bool evaluateFrame(ID3D12Resource* raw, int passes, ID3D12Resource* vectors,
+                       ID3D12GraphicsCommandList*& finalBatch) {
         double total = 0;
-        auto report = Clock::now() + 50ms;
+        const auto start = Clock::now();
+        auto report = start + 50ms;
+        auto refresh = start + 8ms;
         for (int i=0; i<passes; ++i) {
             if (interrupted()) {
                 resetLive = true;
@@ -318,13 +328,28 @@ struct Studio::Worker {
             const bool restart = i == 0 && (resetLive || (passes > 1 && !config.liveLoop && !dedicated));
             const float beta = i ? 1.f : (config.liveLoop ? config.liveBeta : 0.f);
             const bool useHistory=config.temporal || (config.optical && !i);
+            // The very last pass can share its submission with compositing
+            // and the back-buffer copy unless stabilization needs the result.
+            const bool combine=i+1==passes && !config.stabilize;
             total += nr->step(raw,config.model,beta,useHistory,restart,i ? nullptr : vectors,
-                              dedicated && !i,dedicated && i==1);
-            if (i+1 < passes && Clock::now() >= report) {
+                              dedicated && !i,dedicated && i==1,combine ? &finalBatch : nullptr);
+            if (i+1 == passes) break;
+            const auto now=Clock::now();
+            if (now >= refresh) {
+                try { grab->refreshPending(); }
+                catch (const std::exception& e) {
+                    s.passesDone = s.passesTarget = 0;
+                    if (!recover(e)) throw;
+                    return false;
+                }
+                syncDropped();
+                refresh=now+8ms;
+            }
+            if (now >= report) {
                 s.passesDone = i+1;
                 s.passesTarget = passes;
                 publish();
-                report = Clock::now() + 50ms;
+                report = now + 50ms;
             }
         }
         s.passesDone = s.passesTarget = 0;
@@ -446,8 +471,12 @@ struct Studio::Worker {
         {
             DWORD affinity=0;
             if (!GetWindowDisplayAffinity(port.window,&affinity) ||
-                affinity!=DWORD(port.streaming ? WDA_NONE : WDA_EXCLUDEFROMCAPTURE))
+                affinity!=DWORD(port.streaming ? WDA_NONE : WDA_EXCLUDEFROMCAPTURE)) {
+                // Never poll after exclusion ends. A queued freeze can still
+                // consume the last valid crop before the session is closed.
+                if (interrupted()) { resetLive=true; return; }
                 throw std::runtime_error("Le mode de capture a changé. Capture arrêtée.");
+            }
             try {
 #ifdef LENS_STUDIO_PROBES
                 if (host.interrupt_.exchange(false)) throw std::runtime_error("Simulated WGC interruption");
@@ -463,8 +492,7 @@ struct Studio::Worker {
                 if (!recover(e)) throw;
                 return;
             }
-            s.dropped+=grab->dropped()-discarded;
-            discarded=grab->dropped();
+            syncDropped();
         }
         if (!fresh && (!lastTime || changed || !(redraw || resetLive || advance))) {
             if (previewPending && port.preview && !changed && !resetLive &&
@@ -500,6 +528,7 @@ struct Studio::Worker {
                 << " hud=" << config.regions().size() << '\n';
         used = config;
         ID3D12Resource* result = raw;
+        ID3D12GraphicsCommandList* finalBatch = nullptr;
         s.width = w;
         s.height = h;
         bool cut=false;
@@ -535,7 +564,8 @@ struct Studio::Worker {
                     s.motionMs=analysis.ms;
                     s.hasVectors=analysis.vectors!=nullptr;
                 }
-                if (!evaluateFrame(raw,passes,config.optical || config.motion ? analysis.vectors : nullptr)) return;
+                if (!evaluateFrame(raw,passes,config.optical || config.motion ? analysis.vectors : nullptr,
+                                   finalBatch)) return;
                 if (config.stabilize) {
                     const auto before=gpu.elapsedMs();
                     stabilizer.resolve(raw,nr->output(),analysis.vectors,config.stability);
@@ -558,10 +588,14 @@ struct Studio::Worker {
             s.fps = 0;
             if (passes && s.firstFrame && !port.preview) badgeUntil = Clock::now() + 1400ms;
         }
-        if (interrupted()) { resetLive=true; return; }
+        if (interrupted()) {
+            if (finalBatch) gpu.finish();
+            resetLive=true;
+            return;
+        }
         if (!output) output = std::make_unique<Presenter>(gpu, port.window);
         auto* target = output->target(w,h);
-        auto* batch = gpu.begin();
+        auto* batch = finalBatch ? finalBatch : gpu.begin();
         mixer.recordShow(batch,raw,result,target,config.effect ? config.gain : 0.f,
                          config.compareLive ? config.split : 0.f,
                          badgeUntil > Clock::now() ? unsigned(passes) : 0u,config.regions());
@@ -577,7 +611,11 @@ struct Studio::Worker {
             clip.record(gpu,batch,raw,UINT(offset.x),UINT(offset.y));
         }
         const auto beforeCopy=Clock::now();
-        output->copy(batch);
+        const auto timed=output->copy(batch);
+        if (finalBatch) {
+            s.ms+=timed;
+            if (interrupted()) { resetLive=true; return; }
+        }
         s.age = ageMs(stamp);
         s.postAcquireMs=s.age-acquired;
         const auto tick=GetTickCount64();

@@ -164,6 +164,7 @@ void validate(ID3D12Resource* texture, bool output) {
 } // namespace
 
 struct Blend::Impl {
+    static constexpr UINT tableSize = 3; // Two SRVs and one UAV.
     Gpu& gpu;
     ComPtr<ID3D12DescriptorHeap> views;
     ComPtr<ID3D12RootSignature> root;
@@ -173,7 +174,7 @@ struct Blend::Impl {
         auto* device = gpu.device();
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heap.NumDescriptors = 3;
+        heap.NumDescriptors = 2 * tableSize;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&views)), "view heap");
 
@@ -211,6 +212,8 @@ struct Blend::Impl {
         if (dst == a || dst == b) throw std::invalid_argument("Blend requires a separate output");
         if (!std::isfinite(weight) || !std::isfinite(split) || split < 0 || split > 1)
             throw std::invalid_argument("Invalid blend controls");
+        if (!opaque && (weight < 0.f || weight > 1.f))
+            throw std::invalid_argument("Feedback must be in [0,1]");
         validate(a, false);
         validate(b, false);
         validate(dst, true);
@@ -227,7 +230,13 @@ struct Blend::Impl {
 
         auto* device = gpu.device();
         const UINT stride = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        // The GPU reads descriptors at execution time. An opaque presentation
+        // must not overwrite the input mix recorded earlier on the same list.
+        const UINT offset = opaque ? tableSize * stride : 0;
         auto slot = views->GetCPUDescriptorHandleForHeapStart();
+        auto table = views->GetGPUDescriptorHandleForHeapStart();
+        slot.ptr += offset;
+        table.ptr += offset;
         for (auto* tex : {a, b}) {
             device->CreateShaderResourceView(tex, nullptr, slot);
             slot.ptr += stride;
@@ -244,14 +253,13 @@ struct Blend::Impl {
         ID3D12DescriptorHeap* heaps[] = {views.Get()};
         cmd->SetDescriptorHeaps(1, heaps);
         cmd->SetComputeRootSignature(root.Get());
-        cmd->SetComputeRootDescriptorTable(0, views->GetGPUDescriptorHandleForHeapStart());
+        cmd->SetComputeRootDescriptorTable(0, table);
         cmd->SetComputeRoot32BitConstants(1, argumentCount, &args, 0);
         cmd->SetPipelineState(pipeline.Get());
         cmd->Dispatch((width + 7) / 8, (size.Height + 7) / 8, 1);
         transition(cmd, dst, write, idle);
         if (a != b) transition(cmd, b, read, idle);
         transition(cmd, a, read, idle);
-        // finish waits for the dispatch, so the three slots can be rewritten next call.
         if (!batch) gpu.finish();
     }
 };
@@ -260,8 +268,13 @@ Blend::Blend(Gpu& gpu) : impl_(std::make_unique<Impl>(gpu)) {}
 Blend::~Blend() = default;
 
 void Blend::mix(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst, float weight) {
-    if (weight < 0.f || weight > 1.f) throw std::invalid_argument("Feedback must be in [0,1]");
     impl_->dispatch(a, b, dst, weight, 0.f, 0u, 0u);
+}
+
+void Blend::recordMix(ID3D12GraphicsCommandList* batch, ID3D12Resource* a, ID3D12Resource* b,
+                      ID3D12Resource* dst, float weight) {
+    if (!batch) throw std::invalid_argument("Invalid mix batch");
+    impl_->dispatch(a, b, dst, weight, 0.f, 0u, 0u, batch);
 }
 
 void Blend::show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resource* dst,

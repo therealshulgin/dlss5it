@@ -120,28 +120,39 @@ Gpu::Gpu(bool debug) : debug_(debug) {
     }
     D3D12_QUERY_HEAP_DESC queries{};
     queries.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-    queries.Count = 2;
+    queries.Count = 4; // List start, optional range start and end, list end.
     check(device_->CreateQueryHeap(&queries, IID_PPV_ARGS(&timestamps_)), "CreateQueryHeap");
-    ticks_ = buffer(device(), D3D12_HEAP_TYPE_READBACK, 2 * sizeof(uint64_t));
+    ticks_ = buffer(device(), D3D12_HEAP_TYPE_READBACK, queries.Count * sizeof(uint64_t));
 }
 
 ID3D12GraphicsCommandList* Gpu::begin() {
-    if (recording_) {
+    if (queryCount_) {
         throw std::logic_error("A command list is already open");
     }
     check(allocator_->Reset(), "CommandAllocator::Reset");
     check(list_->Reset(allocator_.Get(), nullptr), "CommandList::Reset");
     list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
-    recording_ = true;
+    queryCount_ = 1;
     return list_.Get();
 }
 
+void Gpu::beginTimedRange() {
+    if (queryCount_ != 1) throw std::logic_error("Expected an open list with no timed range");
+    list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, queryCount_++);
+}
+
+void Gpu::endTimedRange() {
+    if (queryCount_ != 2) throw std::logic_error("No timed range is open");
+    list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, queryCount_++);
+}
+
 double Gpu::finish() {
-    if (!recording_) {
+    if (!queryCount_) {
         throw std::logic_error("No command list is open");
     }
-    list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
-    list_->ResolveQueryData(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, ticks_.Get(), 0);
+    const UINT end = queryCount_;
+    list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, end);
+    list_->ResolveQueryData(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, end + 1, ticks_.Get(), 0);
     check(list_->Close(), "CommandList::Close");
     ID3D12CommandList* work[] = {list_.Get()};
     queue_->ExecuteCommandLists(1, work);
@@ -149,24 +160,27 @@ double Gpu::finish() {
     // A null event requests a synchronous wait. Keep this off the UI thread.
     check(fence_->SetEventOnCompletion(serial_, nullptr), "Fence::SetEventOnCompletion");
     check(device_->GetDeviceRemovedReason(), "D3D12 device status");
-    recording_ = false;
+    queryCount_ = 0;
 
-    uint64_t ticks[2]{};
-    const D3D12_RANGE readRange{0, sizeof(ticks)};
+    uint64_t ticks[4]{};
+    const D3D12_RANGE readRange{0, (end + 1) * sizeof(uint64_t)};
     const D3D12_RANGE noWrites{};
     void* mapped = nullptr;
     check(ticks_->Map(0, &readRange, &mapped), "Map(timestamps)");
-    std::memcpy(ticks, mapped, sizeof(ticks));
+    std::memcpy(ticks, mapped, readRange.End);
     ticks_->Unmap(0, &noWrites);
-    const double ms = static_cast<double>(ticks[1] - ticks[0]) * 1000.0 / static_cast<double>(frequency_);
-    elapsedMs_ += ms;
-    return ms;
+    const auto ms = [&](uint64_t delta) {
+        return static_cast<double>(delta) * 1000.0 / static_cast<double>(frequency_);
+    };
+    const double total = ms(ticks[end] - ticks[0]);
+    elapsedMs_ += total;
+    return end == 1 ? total : ms(ticks[2] - ticks[1]);
 }
 
 void Gpu::discard() noexcept {
-    if (!recording_) return;
+    if (!queryCount_) return;
     list_->Close();
-    recording_ = false;
+    queryCount_ = 0;
 }
 
 Texture Gpu::make(uint32_t w, uint32_t h, DXGI_FORMAT fmt, bool uav) {

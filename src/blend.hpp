@@ -41,8 +41,10 @@ public:
               float gain, float split, unsigned badge = 0,
               std::span<const HudRegion> protectedRegions = {});
 
-    // Record presentation and copy in one submission. Caller must finish
-    // the list before reusing this Blend's descriptors.
+    // One mix and one show can share a submission. Finish the list before
+    // reusing either operation's shader-visible descriptor table.
+    void recordMix(ID3D12GraphicsCommandList*, ID3D12Resource* a, ID3D12Resource* b,
+                   ID3D12Resource* dst, float weight);
     void recordShow(ID3D12GraphicsCommandList*, ID3D12Resource* original,
                     ID3D12Resource* result, ID3D12Resource* dst,
                     float gain, float split, unsigned badge,

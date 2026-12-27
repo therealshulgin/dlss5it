@@ -116,6 +116,38 @@ void feedbackTests(Gpu& gpu, Engine& engine, Blend& blender) {
 }
 
 constexpr unsigned w = 512, h = 384, frames = 10;
+
+// Compare the actual NR and display output, including the combination of
+// a half-resolution model, split view, pass badge and protected pixels.
+void presentationTests(Gpu& gpu, Engine& engine, Blend& blender) {
+    auto raw=gpu.make(w,h,bgra);
+    auto ref=gpu.make(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,true);
+    auto shown=gpu.make(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,true);
+    constexpr std::array hud{HudRegion{.5f,.5f,.7f,.85f}};
+    upload(gpu,raw,makeScene(w,h,2));
+    for (unsigned scale : {1u,2u}) {
+        engine.resize(w/scale,h/scale);
+        for (int n : {1,3,10}) {
+            for (int i=0;i<n;++i)
+                engine.step(raw.Get(),{},i ? 1.f : 0.f,false,!i);
+            blender.show(raw.Get(),engine.output(),ref.Get(),1.25f,.2f,n,hud);
+            const auto fp16=gpu.read(engine.output());
+            ID3D12GraphicsCommandList* batch=nullptr;
+            for (int i=0;i<n;++i)
+                engine.step(raw.Get(),{},i ? 1.f : 0.f,false,!i,nullptr,false,false,
+                            i+1==n ? &batch : nullptr);
+            require(batch!=nullptr,"Missing final batch");
+            blender.recordShow(batch,raw.Get(),engine.output(),shown.Get(),1.25f,.2f,n,hud);
+            const auto before=gpu.elapsedMs();
+            const auto duration=gpu.finish();
+            require(duration>0 && duration<=gpu.elapsedMs()-before+1e-8,"Invalid NR duration");
+            require(gpu.read(engine.output())==fp16,"Final batch changed model output");
+            require(gpu.read(shown.Get())==gpu.read(ref.Get()),"Final batch changed displayed pixels");
+        }
+    }
+    std::cout << "NR and presentation exact at 1/3/10 passes, native and half resolution\n";
+}
+
 #ifdef LENS_FLOW_TEST
 void checkOpticalFlow(Gpu& gpu) {
     test::OpticalFlow flow(gpu,w,h);
@@ -298,6 +330,7 @@ void experiment(Gpu& gpu, Motion& motion, const fs::path& dll, const fs::path& o
     {
         Engine engine(gpu,blend,file,fs::absolute(out),log);
         feedbackTests(gpu,engine,blend);
+        presentationTests(gpu,engine,blend);
         for (const auto clip : {Clip{"pan",4,1}, Clip{"hud",-4,1,true}, Clip{"cut",0,0,false,true}})
             compareClip(gpu,engine,motion,out,csv,clip);
 #ifdef LENS_FLOW_TEST

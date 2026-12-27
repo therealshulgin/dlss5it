@@ -6,16 +6,15 @@
 namespace lens {
 class Presenter {
     static constexpr auto rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
-    // More than two buffers can free a writable surface while the desktop
-    // compositor still has a previous frame. Keep the CPU/GPU fence and
-    // wait for a complete copy before Present, regardless of buffer count.
+    // A fifth surface avoids blocking the entire NR batch on a buffer
+    // still held by the compositor. Keep the GPU fence before Present.
     static UINT bufferCount() {
 #ifdef LENS_STUDIO_PROBES
         wchar_t value[2]{};
         if (GetEnvironmentVariableW(L"DLSS5IT_TEST_DXGI_BUFFERS",value,2)==1 &&
-            value[0]>=L'2' && value[0]<=L'4') return UINT(value[0]-L'0');
+            value[0]>=L'2' && value[0]<=L'5') return UINT(value[0]-L'0');
 #endif
-        return 4;
+        return 5;
     }
     static void verify(HRESULT hr, const char* text) {
         if (FAILED(hr)) throw std::runtime_error(std::format("{} (0x{:08X})", text, unsigned(hr)));
@@ -53,7 +52,7 @@ public:
         return surface.Get();
     }
 
-    void copy(ID3D12GraphicsCommandList* list) {
+    double copy(ID3D12GraphicsCommandList* list) {
         Texture back;
         verify(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)), "Back buffer");
         constexpr auto ready = D3D12_RESOURCE_STATE_COMMON;
@@ -62,7 +61,7 @@ public:
         list->CopyResource(back.Get(), surface.Get());
         transition(list, surface.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, ready);
         transition(list, back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, ready);
-        gpu.finish();
+        return gpu.finish();
     }
 
     void flip() {

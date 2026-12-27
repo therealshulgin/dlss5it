@@ -2,6 +2,19 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+## Optimisation locale après la 1.1
+
+Essais du 27 décembre 2026 sur la RTX 4090, sous Windows 11. Le [rapport de latence](LATENCE.md#flottante) détaille les comparaisons avec la 1.1 et leurs limites.
+
+| Contrôle | Résultat et trace locale |
+|---|---|
+| [Passage du plein écran à l’image figée](../tests/window_smoke.hpp) | Un premier essai échoue en phase 19. La fenêtre libérait l’exclusion de capture avant que le moteur reçoive la demande de gel. Après inversion des opérations, trois parcours complets consécutifs réussissent, du suivi au plein écran puis au retour au suivi. Journaux `local/cache/window-test-*.log`, échec 69440 puis succès 68736, 66896 et 57732. |
+| [Visibilité](../tests/free_visibility.hpp) | La fenêtre flottante et ses commandes restent accessibles après un déplacement du panneau, un verrouillage et un retour de plein écran. `local/cache/free-visibility-test-64264.log`. |
+| [Bureau à distance](../tests/stream_test.hpp) | La capture du moniteur retrouve les 61 440 pixels attendus sur 61 440, y compris après déplacement du panneau. La reprise de la vidéo, le suivi et le plein écran réussissent. `runs/sources-20261227-092917-703-8640/1-video/ui-test.log`. |
+| Effets en direct | 14 configurations par mode, dont Optical Flow, stabilisation, HUD et combinaison des trois. Les 42 étapes réussissent sur la vidéo. `runs/sources-20261227-092926-627-8640/1-video/ui-test.log`. |
+| [Calcul et présentation](../tests/motion_tests.cpp) | 11 tests CTest réussis sur 11. Avec le modèle local, les soumissions groupées et séparées produisent des valeurs FP16 et des pixels RGBA8 identiques à 1, 3 et 10 passes, aux échelles 100 % et 50 %, avec séparation, gain, compteur et HUD. `runs/compare-nr-20261227-093050`. |
+| Images fixes et exécutable sans sondes | Les profils T1 à T4, les séries de 20, 50 et 100 passes, les exports avec gain et la reprise après perte simulée du périphérique réussissent. La compilation sans sondes termine les 10 passes de la démo avant de se fermer avec le code 0. Processus 33908 et 63548. |
+
 <a id="version-1-1"></a>
 
 ## 1.1 · Fenêtre flottante et interface

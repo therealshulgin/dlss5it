@@ -74,6 +74,13 @@ void bindTexture(Params& p, const std::string& key, ID3D12Resource* tex) {
     p.Set((key + "SubrectHeight").c_str(), desc.Height);
 }
 
+struct InputMix {
+    Blend* mixer = nullptr;
+    ID3D12Resource* source = nullptr;
+    ID3D12Resource* previous = nullptr;
+    float feedback = 0.f;
+};
+
 // The driver supplies parameter storage. The feature DLL owns its feature handle.
 // Never mix release functions between these two modules.
 class Session {
@@ -148,7 +155,8 @@ public:
     }
 
     double apply(ID3D12Resource* src, ID3D12Resource* dst, ID3D12Resource* mv, ID3D12Resource* depth,
-                 const Experiment& e, bool reset, bool verbose = true, bool separateFirst = false) {
+                 const Experiment& e, bool reset, bool verbose = true, bool separateFirst = false,
+                 InputMix mix = {}, List** deferred = nullptr) {
         // Keep the first pass of a guided chain temporally adjacent to the
         // *first* pass of the previous capture, never the final feedback pass.
         if (separateFirst && !guided) {
@@ -180,12 +188,23 @@ public:
         params->Set("DLSSNR.Style", e.style);
         params->Set("DLSSNR.UICorrection", 0);
         auto* list = gpu.begin();
+        if (mix.mixer) {
+            // Guided feature creation above needs its own list. Prepare the
+            // input only now, then time just NR as in the direct-feedback path.
+            mix.mixer->recordMix(list, mix.source, mix.previous, src, mix.feedback);
+        }
+        if (mix.mixer || deferred) gpu.beginTimedRange();
         for (auto* tex : {src, mv, depth}) transition(list, tex, idle, reading);
         transition(list, dst, idle, writing);
         auto code = evaluate(list, separateFirst ? guided : handle, params, nullptr);
         if (verbose || code != NVSDK_NGX_Result_Success) check(log, "nr.evaluate", code);
         transition(list, dst, writing, idle);
         for (auto* tex : {src, mv, depth}) transition(list, tex, reading, idle);
+        if (deferred) {
+            gpu.endTimedRange();
+            *deferred = list;
+            return 0;
+        }
         return gpu.finish();
     }
 };
@@ -227,7 +246,7 @@ void Engine::resize(unsigned w, unsigned h) {
 
 double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
                     bool temporal, bool restart, ID3D12Resource* vectors,
-                    bool separateFirst, bool resetHistoryOnly) {
+                    bool separateFirst, bool resetHistoryOnly, List** deferred) {
     auto& p = *impl_;
     if (!p.w || !source) throw std::logic_error("Engine has no input");
     restart |= p.fresh;
@@ -238,10 +257,12 @@ double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
     } else vectors = p.motion.Get();
     // At full feedback, both textures are already FP16 at model resolution.
     // Rebind the previous output directly, without a conversion or a copy.
+    InputMix mix;
     if (!restart && feedback == 1.f) p.input.Swap(p.result);
-    else p.mixer.mix(source, restart ? source : p.result.Get(), p.input.Get(), restart ? 0.f : feedback);
+    else mix = {&p.mixer, source, restart ? source : p.result.Get(), restart ? 0.f : feedback};
     const double ms = p.session.apply(p.input.Get(), p.result.Get(), vectors,
-                                      p.depth.Get(), e, restart || !temporal || resetHistoryOnly, false, separateFirst);
+                                      p.depth.Get(), e, restart || !temporal || resetHistoryOnly,
+                                      false, separateFirst, mix, deferred);
     p.fresh = false;
     return ms;
 }

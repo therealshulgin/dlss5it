@@ -100,6 +100,36 @@ void captureCodes(Gpu& gpu, Blend& blend) {
     require(actual==expected, "Live and frozen FP16 conversion differ");
 }
 
+void combinedBatch(Gpu& gpu, Blend& blend) {
+    // Keep distinct destinations so an overwritten descriptor cannot pass
+    // by leaving the output of the reference dispatch in place.
+    constexpr unsigned w = 137, h = 93;
+    std::ostringstream log;
+    auto raw = gpu.make(w,h,DXGI_FORMAT_B8G8R8A8_UNORM);
+    gpu.upload(raw.Get(),makeScene(w,h,0).rgba);
+    auto previous = prepare(gpu,makeScene(w/2,h/2,1),log);
+    auto refMix = gpu.make(w/2,h/2,colorFormat,true);
+    auto refShow = gpu.make(w,h,rgba,true);
+    auto mixed = gpu.make(w/2,h/2,colorFormat,true);
+    auto shown = gpu.make(w,h,rgba,true);
+    constexpr std::array hud{HudRegion{.25f,.75f,.5f,1.f}};
+    for (float weight : {0.f, .5f, 1.f}) {
+        blend.mix(raw.Get(),previous.Get(),refMix.Get(),weight);
+        blend.show(raw.Get(),refMix.Get(),refShow.Get(),1.25f,.1f,10,hud);
+        const auto before = gpu.elapsedMs();
+        auto* list = gpu.begin();
+        blend.recordMix(list,raw.Get(),previous.Get(),mixed.Get(),weight);
+        gpu.beginTimedRange();
+        blend.recordShow(list,raw.Get(),mixed.Get(),shown.Get(),1.25f,.1f,10,hud);
+        if (weight == .5f) gpu.endTimedRange();
+        const auto range = gpu.finish();
+        const auto total = gpu.elapsedMs() - before;
+        require(range >= 0 && range <= total + 1e-8, "GPU range outside submission");
+        require(gpu.read(mixed.Get()) == gpu.read(refMix.Get()), "Batched mix changed FP16 codes");
+        require(gpu.read(shown.Get()) == gpu.read(refShow.Get()), "Batched show changed RGBA8 codes");
+    }
+}
+
 void passBadge(Gpu& gpu, Blend& blend) {
     constexpr unsigned w = 97, h = 53;
     auto src = gpu.make(w, h, rgba);
@@ -241,6 +271,7 @@ int main() {
         identities(gpu, blend);
         linearLight(gpu, blend);
         captureCodes(gpu, blend);
+        combinedBatch(gpu, blend);
         resizeAndSplit(gpu, blend);
         passBadge(gpu, blend);
         protectHud(gpu, blend);
