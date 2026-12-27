@@ -4,6 +4,19 @@
 
 Les essais sur Gate Run et sur le lecteur vidéo en fenêtre flottante datent du développement de DLSS5IT 1.2. Ils mesurent les délais entre les appels de présentation des applications sur la configuration indiquée. Les mesures de la 1.0 en suivi de fenêtre figurent en fin de rapport. La latence physique à l’écran et les délais sur d’autres jeux restent à mesurer. [Pistes pour la V2](../ROADMAP.md#v2).
 
+<a id="jeux-reels"></a>
+
+## Jeux réels · protocole à exécuter
+
+Le retour sur *THE FINALS* concerne une RTX 4090. Le débit de départ, la résolution, les réglages et la charge du jeu sont inconnus. Aucun résultat de Gate Run ne vaut mesure de ce jeu.
+
+1. Relever le GPU, le pilote, la définition et la fréquence de l’écran, la limite de FPS, la synchronisation, les réglages du jeu, le mode de présentation et la présence éventuelle d’une diffusion distante. Commencer en fenêtré sans bordure, avec la capture Windows et **Priorité au GPU direct** désactivée. Ne pas installer d’extension dans *THE FINALS*.
+2. Choisir un parcours répétable, par exemple dans la zone d’entraînement. Répéter trois fois la même minute après échauffement. Garder la même définition et la même limite de FPS du jeu. Mesurer le jeu seul, puis DLSS5IT en suivi avec effet coupé, puis une passe à 1 920 × 1 080 internes. Sur une cible 4K, choisir 50 % sur chaque axe. Vérifier la taille de calcul annoncée. La sortie reste à la taille du jeu.
+3. Couper **Boucle en direct**, historique, comparaison, protection du HUD, stabilisation et Optical Flow. La boucle limite aussi la fréquence d’acquisition, à 5 images/s dans son réglage initial. Comparer ensuite 50 %, 67 % et 100 % à une passe, puis réactiver une option à la fois. Refaire une série avec le panneau réduit manuellement. Si le jeu sature le GPU, essayer un plafond inférieur dans le jeu et répéter la série de référence.
+4. Consigner séparément les FPS du jeu, la cadence d’images distinctes de DLSS5IT, les ms GPU et le p95, le délai après acquisition et les images écartées. Noter les changements de cadence sur les rotations rapides et les soucis de HUD. Le compteur de la lentille ne mesure ni les FPS internes du moteur du jeu ni le délai entre la souris et l’écran. Pour ce dernier, utiliser une mesure physique.
+
+Sur un jeu hors ligne compatible qui autorise ReShade, répéter le protocole avec [l’entrée GPU directe](FLUX-GPU.md#jeux). Confirmer la voie active dans la barre d’état à chaque essai.
+
 <a id="jeux-explicites"></a>
 
 ## Gate Run · DirectX 12 et Vulkan

@@ -1,5 +1,6 @@
 #pragma once
 #include "studio.hpp"
+#include "shortcut.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -47,6 +48,9 @@ struct Preferences {
     bool direct = true, stats = true, english = true;
     int comparison = 1;
     RECT manual{};
+    Shortcut shortcut{};
+    Indicator indicator = Indicator::Right;
+    bool showEffect=false, metrics=false;
 
     Preferences() {
         profiles[1].settings.livePasses = 10;
@@ -63,6 +67,7 @@ struct Preferences {
             && w>=192 && h>=144 && w<=16384 && h<=16384;
         return (positioned || (!r.left && !r.top && !r.right && !r.bottom))
             && slot>=0 && slot<int(profiles.size()) && mode>=ViewMode::Free && mode<=ViewMode::Monitor
+            && shortcut.valid() && (indicator==Indicator::Left || indicator==Indicator::Right)
             && comparison>=0 && comparison<=2 && current.valid()
             && std::all_of(profiles.begin(),profiles.end(),[](auto& p) { return p.valid(); });
     }
@@ -72,9 +77,11 @@ struct Preferences {
         std::ostringstream out;
         out.imbue(std::locale::classic());
         out << std::setprecision(std::numeric_limits<float>::max_digits10);
-        out << "DLSS5IT 4\n" << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
+        out << "DLSS5IT 5\n" << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
             << ' ' << comparison << ' ' << english << '\n'
-            << manual.left << ' ' << manual.top << ' ' << manual.right << ' ' << manual.bottom << '\n';
+            << manual.left << ' ' << manual.top << ' ' << manual.right << ' ' << manual.bottom << '\n'
+            << shortcut.key << ' ' << shortcut.mods << ' ' << int(indicator) << ' '
+            << showEffect << ' ' << metrics << '\n';
         const auto write = [&](const Profile& p) {
             const auto& s = p.settings;
             const auto& m = s.model;
@@ -106,12 +113,19 @@ struct Preferences {
         std::string signature, end;
         int version = 0, modeNumber = 0;
         auto& r = result.manual;
-        if (!(input >> signature >> version) || signature!="DLSS5IT" || version<1 || version>4)
+        if (!(input >> signature >> version) || signature!="DLSS5IT" || version<1 || version>5)
             throw std::runtime_error("Préférences invalides.");
         input >> result.slot >> modeNumber >> result.direct >> result.stats >> result.comparison;
         if (version>=3) input >> result.english;
         input >> r.left >> r.top >> r.right >> r.bottom;
         result.mode = ViewMode(modeNumber);
+        if (version>=5) {
+            int key=0, mods=0, corner=0;
+            if (!(input >> key >> mods >> corner >> result.showEffect >> result.metrics) || key<0 || mods<0)
+                throw std::runtime_error("Préférences invalides.");
+            result.shortcut={unsigned(key),unsigned(mods)};
+            result.indicator=Indicator(corner);
+        }
         const auto read = [&](Profile& p) {
             auto& s = p.settings;
             auto& m = s.model;

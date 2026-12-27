@@ -20,6 +20,8 @@
 
 [![DLSS5IT Live in English with Floating window selected, direct GPU input enabled and the Open window button](docs/images/live.png)](docs/images/live.png)
 
+**Source build after 1.2.** Going full screen now keeps the settings panel open. Choose **Hide panel** or press **Ctrl + Alt + L** to hide it. In **Live → Rendering**, click **Effect key** and press a key such as **F8** to replace **Ctrl + Alt + E**. The key is reserved only during capture. Under **On-screen indicators**, choose a top corner and independently enable **DLSS5 ON indicator** for tracking and full screen or **FPS and GPU time** in any mode. Both are off by default. These changes are local to the source build until the next release.
+
 ## New in 1.2
 
 - **Direct GPU input** reads a shared texture from a compatible app or the optional [ReShade add-on for DirectX 11, DirectX 12 and Vulkan games](#game-capture). To try it without modifying a game, run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. Watch the status bar switch between **Direct GPU** and **Windows capture**.
@@ -165,7 +167,7 @@ Open **DLSS5IT.exe** in the extracted folder. Opening the panel does not start d
 | While capturing | Action |
 |---|---|
 | **Ctrl + Alt + X** | Stop capture and restore the panel |
-| **Ctrl + Alt + E** | Toggle neural rendering |
+| **Ctrl + Alt + E** | Toggle neural rendering. Configurable in the source build |
 | **Ctrl + Alt + Page Up / Page Down** | Add or remove one pass, from 1 to 100 |
 | **Ctrl + Alt + L** | Lock or unlock the floating window, or toggle the panel in the other modes |
 | **Ctrl + Alt + F** | Switch to full screen or return to the previous mode |

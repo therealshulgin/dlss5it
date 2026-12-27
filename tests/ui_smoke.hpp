@@ -355,7 +355,7 @@ struct Smoke {
             // Verify geometry and restore without ever sampling the desktop
             // beyond the fixture. The worker receives only the restored rect.
             shortcut(712);
-            expect(p.lens.full() && p.lens.locked(),"Fullscreen lock");
+            expect(p.lens.full() && !p.lens.locked() && !IsIconic(p.window),"Fullscreen minimized the panel");
             shortcut(712);
             expect(!p.lens.full() && !p.lens.locked() && p.lens.view().rect.left==80,"Restore");
             if (GetSystemMetrics(SM_CXSCREEN)>=1360 && GetSystemMetrics(SM_CYSCREEN)>=800) {

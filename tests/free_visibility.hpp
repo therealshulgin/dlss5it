@@ -1,6 +1,7 @@
 // Click the actual ImGui button. No system cursor movement or desktop readback.
 struct FreeVisibility {
-    enum Phase { init, click, opened, raised, blended, bypass, opaque, resized, locked, unlocked, full, returned, stopped };
+    enum Phase { init, click, opened, raised, blended, bypass, opaque, resized, locked, unlocked, full, returned,
+                 stopped, monitorClick, monitorOpen, monitorHidden, monitorRestored, finished };
     Phase phase=init;
     ULONGLONG since=GetTickCount64();
     RECT box{}, monitor{}, originalPanel{};
@@ -13,6 +14,7 @@ struct FreeVisibility {
         log<<std::unitbuf<<"Free visibility "<<GetCurrentProcessId()<<" dpi="<<GetDpiForWindow(p.window)<<'\n';
         p.mode=ViewMode::Free;
         p.settings=Settings{};
+        p.prefs.showEffect=true;
     }
 
     static void expect(bool ok,const char* why) {
@@ -26,14 +28,14 @@ struct FreeVisibility {
         auto& io=ui::GetIO();
         io.ConfigInputTrickleEventQueue=false;
         io.ClearEventsQueue();
-        if (phase!=click && phase!=opened) {
+        if (phase!=click && phase!=opened && phase!=monitorClick) {
             io.AddMousePosEvent(1,1);
             return;
         }
         // The layout changes on the first release. Keep the pointer at
         // the original position, even if a different control is now there.
         io.AddMousePosEvent(point.x,point.y);
-        if (phase==click) {
+        if (phase==click || phase==monitorClick) {
             ++clickFrame; // Hover, press, release on separate UI frames.
             io.AddMouseButtonEvent(0,clickFrame==2);
         } else if (clickFrame==3 && GetTickCount64()-since>=180) {
@@ -122,9 +124,15 @@ struct FreeVisibility {
             }
             expect(SendMessageW(hwnd,WM_NCHITTEST,0,MAKELPARAM(a,b))==area,"Unexpected drag or resize hit");
         };
-        if (isLocked) {
-            expect(!IsWindowVisible(shell),"Lens frame visible while locked");
+        if (isLocked || isFull) {
+            expect(!IsWindowVisible(shell),"Lens frame visible while locked or full screen");
             hit(x,y,HTTRANSPARENT);
+            if (isFull && !isLocked) {
+                RECT panel{};
+                expect(GetWindowRect(p.window,&panel) &&
+                       WindowFromPoint({(panel.left+panel.right)/2,(panel.top+panel.bottom)/2})==p.window,
+                       "Panel unreachable during full screen");
+            }
             return;
         }
         checkShell(shell,r);
@@ -145,7 +153,8 @@ struct FreeVisibility {
             checkOpening(p);
             if (clickFrame<5) return;
         }
-        if (phase!=init && phase!=click && phase!=stopped && (elapsed<300 || !p.lens.current(p.state))) return;
+        if (phase!=init && phase!=click && phase!=stopped && phase!=monitorClick && phase!=finished &&
+            (elapsed<300 || !p.lens.current(p.state))) return;
         switch (phase) {
         case init: {
             if (!p.state.original || p.state.busy || elapsed<150) return;
@@ -174,6 +183,7 @@ struct FreeVisibility {
             advance(opened);
             break;
         case opened:
+            expect(!IsWindowVisible(p.badge.handle()),"Effect indicator appeared on a floating window");
             log<<"Repeated click at the original position kept both windows open\n";
             expect(p.opacity==100,"Unexpected initial opacity");
             checkFrame(p,false,false);
@@ -216,9 +226,15 @@ struct FreeVisibility {
         case resized:  checkFrame(p,false,false); p.shortcut(711); advance(locked); break;
         case locked:   checkFrame(p,true,false);  p.shortcut(711); advance(unlocked); break;
         case unlocked: checkFrame(p,false,false); p.shortcut(712); advance(full); break;
-        case full:     checkFrame(p,true,true);   p.shortcut(712); advance(returned); break;
+        case full:
+            checkFrame(p,false,true);
+            expect(IsWindowVisible(p.badge.handle()),"Missing full-screen indicator");
+            p.shortcut(712);
+            advance(returned);
+            break;
         case returned:
             checkFrame(p,false,false);
+            expect(!IsWindowVisible(p.badge.handle()),"Badge still visible on return to floating");
             SendMessageW(p.lens.shellHandle(),WM_CLOSE,0,0);
             advance(stopped);
             break;
@@ -230,10 +246,44 @@ struct FreeVisibility {
                    "Lens not dismissed or position lost");
             expect(IsWindowVisible(p.window) && !IsIconic(p.window) &&
                    !(GetWindowLongPtrW(p.window,GWL_EXSTYLE)&WS_EX_TOPMOST),"Panel not restored on stop");
-            log<<"Stopped, manual rectangle and panel restored\nPASS\n";
-            p.close=true;
+            log<<"Stopped, manual rectangle and panel restored\n";
+            p.mode=ViewMode::Monitor;
+            p.settings.scale=.25f;
+            p.prefs.metrics=true;
+            p.prefs.showEffect=false;
+            clickFrame=0;
+            point=p.openPoint;
+            advance(monitorClick);
             break;
         }
+        case monitorClick:
+            if (clickFrame<3) return;
+            expect(p.lens.full() && !p.lens.locked() && !IsIconic(p.window),"Open full screen hid controls");
+            advance(monitorOpen);
+            break;
+        case monitorOpen:
+            checkFrame(p,false,true);
+            expect(IsWindowVisible(p.badge.handle()),"Missing metrics-only display");
+            ShowWindow(p.window,SW_MINIMIZE);
+            advance(monitorHidden);
+            break;
+        case monitorHidden:
+            expect(IsIconic(p.window) && !p.lens.view().preview,"Manual minimize kept generating previews");
+            p.shortcut(711);
+            advance(monitorRestored);
+            break;
+        case monitorRestored:
+            checkFrame(p,false,true);
+            expect(p.lens.view().preview,"Panel preview unavailable");
+            p.stopLens();
+            advance(finished);
+            break;
+        case finished:
+            if (p.state.live || p.finishing) return;
+            expect(!IsWindowVisible(p.badge.handle()),"Metrics still visible after stop");
+            log<<"Full-screen button, metrics alone, manual minimize and restore OK\nPASS\n";
+            p.close=true;
+            break;
         }
     }
 };

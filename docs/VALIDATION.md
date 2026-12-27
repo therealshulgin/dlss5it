@@ -25,6 +25,19 @@ Le test `--floating-compare-test` utilise une vidéo dédiée placée sous la fe
 
 Après intégration de l’extension, les cinq parcours passent à nouveau. Le contrôle de suivi et de plein écran se trouve dans `local/cache/window-test-12448.log`. Les quatre journaux du processus 54260 sous `runs/sources-20261227-*` couvrent la démo autonome, la diffusion complète, puis la comparaison flottante par GPU et par Windows. Les 12 contrôles CTest réussissent, dont le [test des formats et des demandes](../tests/game_frame_tests.cpp) qui couvre RGBA8 et BGRA8 linéaires et sRGB, alpha, état du périphérique, tailles impaires, adaptateurs et fermeture du dernier lecteur. Les essais du moteur T1 à T4, les séries de 20, 50 et 100 passes, la gestion d’un échec d’export et la reprise après perte simulée du périphérique passent également.
 
+## Après la 1.2 · Panneau, raccourci et indicateurs
+
+Contrôles du 27 décembre 2026 après les retours sur la 1.2, RTX 4090, Windows 11, écran 3 840 × 2 160 à 250 %. Les tests manipulent les fenêtres du banc et ses préférences isolées. Les mesures sur *THE FINALS* restent [à réaliser](LATENCE.md#jeux-reels).
+
+| Scénario | Contrôle réussi |
+|---|---|
+| [Interface](../tests/design_test.hpp) et [profils](../tests/profile_smoke.hpp) | Clic sur Raccourci en français, affectation d’une touche, annulation par Échap, libération hors capture et réinitialisation. Les trois profils sont restaurés sans lancer de capture. |
+| [Fenêtre flottante et plein écran](../tests/free_visibility.hpp) | Pas de témoin ON sur la fenêtre flottante. Clic direct sur le bouton de plein écran, panneau accessible, compteur seul, réduction manuelle, arrêt des miniatures et rappel par le raccourci. |
+| [Suivi](../tests/window_smoke.hpp) | Remplacement du raccourci pendant le suivi, refus d’une touche occupée, bascule par messages Win32, arrêt et retour du témoin, choix du coin, redimensionnement, passage des clics et arrêt du partage. La touche de test est libérée à la fermeture. |
+| [Diffusion](../tests/stream_test.hpp) | Deux exécutions sur vidéo animée, entrée Windows puis texture GPU. Panneau et indicateurs visibles avec `WDA_NONE` pendant la transition vers le plein écran. Les recadrages qui incluent la barre de titre reviennent à Windows. |
+
+Les tests d’affectation envoient les événements au panneau de test. Ils n’injectent aucune frappe dans un jeu. L’affichage distant est vérifié au niveau des fenêtres Windows. Le transport par une application tierce reste à mesurer.
+
 <a id="jeux-explicites"></a>
 
 ## Jeux DirectX 12 et Vulkan par ReShade

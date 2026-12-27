@@ -1,5 +1,6 @@
 #pragma once
 #include "resource.h"
+#include "shortcut.hpp"
 #include "studio.hpp"
 #include <windowsx.h>
 #include <dwmapi.h>
@@ -28,7 +29,6 @@ class Overlay {
     bool movingShell = false;
     HWND target = nullptr;
     HWND previousTarget = nullptr;
-    bool previousLock = false;
     RECT restored{};
     RECT tracked{};
     // In a screen share, the native window may extend beyond the single
@@ -45,6 +45,9 @@ class Overlay {
     bool passKeys_ = false, effectKey_ = false;
     static constexpr int stopKey = 710, lockKey = 711, fullKey = 712, freezeKey = 713;
     static constexpr int moreKey = 714, fewerKey = 715, toggleKey = 716;
+    static constexpr int alternateToggle = 717;
+    int toggleId = toggleKey;
+    Shortcut bound{};
 
     static RECT monitorRect(HMONITOR screen) {
         MONITORINFO m{};
@@ -440,7 +443,25 @@ public:
     }
     HWND handle() const { return hwnd; }
 
-    void open(HWND follow,bool floating,bool forStream) {
+    // Reserve the new combination before releasing the old one. When idle,
+    // only probe availability, so typing in another app is unaffected.
+    bool bindEffect(Shortcut choice) {
+        if (!choice.valid()) return false;
+        if (effectKey_ && bound==choice) return true;
+        const auto id=effectKey_ && toggleId==toggleKey ? alternateToggle : toggleKey;
+        if (!RegisterHotKey(panel,id,choice.mods|MOD_NOREPEAT,choice.key)) return false;
+        if (!active_) {
+            UnregisterHotKey(panel,id);
+            return true;
+        }
+        if (effectKey_) UnregisterHotKey(panel,toggleId);
+        toggleId=id;
+        bound=choice;
+        effectKey_=true;
+        return true;
+    }
+
+    void open(HWND follow,bool floating,bool forStream,Shortcut choice={}) {
         if (active_) return;
         const UINT mods = MOD_CONTROL|MOD_ALT|MOD_NOREPEAT;
         auto reserve = [&](int id, UINT code, const char* name) {
@@ -457,7 +478,6 @@ public:
         passKeys_ = RegisterHotKey(panel,moreKey,mods,VK_PRIOR)
                  && RegisterHotKey(panel,fewerKey,mods,VK_NEXT);
         if (!passKeys_) UnregisterHotKey(panel,moreKey);
-        effectKey_ = RegisterHotKey(panel,toggleKey,mods,'E')!=FALSE;
         shared=forStream;
         for (auto win : {panel,hwnd,shell})
             SetWindowDisplayAffinity(win,shared ? WDA_NONE : WDA_EXCLUDEFROMCAPTURE);
@@ -466,6 +486,7 @@ public:
             throw std::runtime_error("Windows n’a pas confirmé le mode de capture.");
         }
         active_ = true;
+        bindEffect(choice);
         ++generation;
         if (!follow) {
             fit();
@@ -537,7 +558,6 @@ public:
         underneath=nullptr;
         target=nullptr;
         previousTarget=nullptr;
-        previousLock=false;
         paused=false;
         full_ = locked_ = active_ = dragging = false;
         movingShell=false;
@@ -546,17 +566,26 @@ public:
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,GetWindowLongPtrW(hwnd,GWL_EXSTYLE) & ~WS_EX_TRANSPARENT);
         SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         for (auto win : {panel,hwnd,shell}) SetWindowDisplayAffinity(win,WDA_NONE);
-        for (int id = stopKey; id <= toggleKey; ++id) UnregisterHotKey(panel,id);
+        for (int id = stopKey; id <= fewerKey; ++id) UnregisterHotKey(panel,id);
+        if (effectKey_) UnregisterHotKey(panel,toggleId);
+        toggleId=toggleKey;
         passKeys_ = effectKey_ = false;
     }
-    void lock(bool enabled) {
-        if (!active_ || dragging) return;
-        if (enabled || target || full_) ShowWindow(shell,SW_HIDE);
+private:
+    // Pointer transparency belongs to the output mode. Only a deliberate
+    // Hide / Lock action may minimize the panel.
+    void interactionStyle() {
+        if (locked_ || target || full_) ShowWindow(shell,SW_HIDE);
         LONG_PTR flags = GetWindowLongPtrW(hwnd,GWL_EXSTYLE);
-        flags = enabled || target || full_ || shared ? flags|WS_EX_TRANSPARENT : flags & ~WS_EX_TRANSPARENT;
+        flags = locked_ || target || full_ || shared ? flags|WS_EX_TRANSPARENT : flags & ~WS_EX_TRANSPARENT;
         SetWindowLongPtrW(hwnd,GWL_EXSTYLE,flags);
         SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_FRAMECHANGED);
+    }
+public:
+    void lock(bool enabled) {
+        if (!active_ || dragging) return;
         locked_ = enabled;
+        interactionStyle();
         if (enabled) {
             if (target) {
                 if (IsIconic(target)) ShowWindowAsync(target,SW_RESTORE);
@@ -565,7 +594,7 @@ public:
             ShowWindow(panel,target ? SW_SHOWMINNOACTIVE : SW_MINIMIZE);
         }
         else {
-            ShowWindow(panel,SW_RESTORE);
+            if (IsIconic(panel)) ShowWindow(panel,SW_RESTORE);
             orderForEditing();
         }
     }
@@ -587,30 +616,33 @@ public:
                 fit();
                 if (shared) resetCrop();
             }
-            lock(previousLock);
+            interactionStyle();
+            if (!locked_) orderForEditing();
             return;
         }
         previousTarget=target;
-        previousLock=locked_;
         if (!target) restored=manualRect();
         target=nullptr;
         paused=false;
         position(monitorRect(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST)));
         full_ = true;
         if (shared) resetCrop();
-        lock(true);
+        interactionStyle();
+        if (!locked_) orderForEditing();
     }
     bool preferDirect=true;
     Viewport view() const {
         if (!active_) return {};
-        if (target) return {hwnd,nullptr,tracked,false,!locked_,target,generation,paused,false,shared,preferDirect};
+        const bool preview=!locked_ && !IsIconic(panel);
+        if (target) return {hwnd,nullptr,tracked,false,preview,target,generation,paused,false,shared,preferDirect};
         auto screen = MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
-        if (shared) return {hwnd,screen,cropBox,dragging,!locked_,underneath,generation,paused,full_,true,preferDirect};
+        if (shared) return {hwnd,screen,cropBox,dragging,preview,underneath,generation,paused,full_,true,preferDirect};
         const auto rect=clientOnScreen(hwnd);
-        return {hwnd,screen,rect,dragging,!locked_,nullptr,generation,false,full_};
+        return {hwnd,screen,rect,dragging,preview,nullptr,generation,false,full_};
     }
-    static int action(WPARAM key) {
-        return key >= stopKey && key <= toggleKey ? int(key)-stopKey : -1;
+    int action(WPARAM key) const {
+        if (key==WPARAM(toggleId)) return 6;
+        return key >= stopKey && key <= fewerKey ? int(key)-stopKey : -1;
     }
 };
 } // namespace lens

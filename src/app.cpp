@@ -1,4 +1,5 @@
 #include "overlay.hpp"
+#include "effect_badge.hpp"
 #include "landscape.hpp"
 #include <type_traits>
 #include "preferences.hpp"
@@ -172,11 +173,20 @@ void caption(const char* text) { ui::TextColored(muted,"%s",text); }
 void space(float h=4) { ui::Dummy({0,u(h)}); }
 float avail() { return ui::GetContentRegionAvail().x/scale; }
 
+fs::path savedSettings(const fs::path& root) {
+    for (int version=5;version>=1;--version) {
+        const auto path=root/"local"/std::format("preferences-v{}.txt",version);
+        if (fs::exists(path)) return path;
+    }
+    return root/"local/preferences-v5.txt";
+}
+
 struct Panel {
     HWND window;
     fs::path root;
     PanelRenderer renderer;
     Overlay lens;
+    EffectBadge badge;
     Studio studio;
     Settings settings;
     Status state;
@@ -186,6 +196,9 @@ struct Panel {
     bool persistence=false, autoSave=false, showStats=true;
     bool resizeUi=false;
     bool streaming=true;
+    enum class KeyProblem { None, Invalid, Taken };
+    KeyProblem keyProblem=KeyProblem::None;
+    ULONGLONG listeningUntil=0;
     std::string lastSaved, preferenceNotice;
     ULONGLONG noticeUntil=0, nextAffinityCheck=0;
     WindowSource selectedWindow;
@@ -207,7 +220,7 @@ struct Panel {
 #ifdef LENS_UI_TEST
     fs::path testPreferencePath;
     ImVec2 featureToggles[3]{}, editorTop{}, editorBottom{};
-    ImVec2 openPoint{},freezePoint{},languagePoints[2]{},resetPoint{};
+    ImVec2 openPoint{},freezePoint{},languagePoints[2]{},resetPoint{},bindingPoint{};
 #endif
     const char* tr(const char* english,const char* french) const {
         return prefs.english ? english : french;
@@ -217,7 +230,7 @@ struct Panel {
 #ifdef LENS_UI_TEST
         if (!testPreferencePath.empty()) return testPreferencePath;
 #endif
-        return root/"local/preferences-v4.txt";
+        return root/"local/preferences-v5.txt";
     }
 
     void restorePreferences() {
@@ -225,11 +238,7 @@ struct Panel {
         autoSave=false;
         try {
             auto path=preferencePath();
-            if (path==root/"local/preferences-v4.txt" && !fs::exists(path)) {
-                path=root/"local/preferences-v3.txt";
-                if (!fs::exists(path)) path=root/"local/preferences-v2.txt";
-                if (!fs::exists(path)) path=root/"local/preferences-v1.txt";
-            }
+            if (path==root/"local/preferences-v5.txt") path=savedSettings(root);
             prefs=Preferences::load(path);
             lastSaved=prefs.encode();
             autoSave=true;
@@ -361,7 +370,9 @@ struct Panel {
         try {
             if (mode==ViewMode::Track && !selectedWindow.exists())
                 throw std::runtime_error("Choisir une fenêtre disponible dans Source.");
-            lens.open(mode==ViewMode::Track ? selectedWindow.handle : nullptr,mode==ViewMode::Free,streaming);
+            listeningUntil=0;
+            keyProblem=KeyProblem::None;
+            lens.open(mode==ViewMode::Track ? selectedWindow.handle : nullptr,mode==ViewMode::Free,streaming,prefs.shortcut);
             if (lens.following()) follow();
             if (mode==ViewMode::Monitor) lens.fullscreen();
             lens.syncUnderlay();
@@ -376,6 +387,8 @@ struct Panel {
         mode=lens.full() ? ViewMode::Monitor : lens.following() ? ViewMode::Track : ViewMode::Free;
         // Notify the worker before hide() removes display affinity.
         request(Task::CloseLive);
+        listeningUntil=0;
+        badge.hide();
         lens.hide();
         finishing = true;
         waiting=false;
@@ -384,11 +397,43 @@ struct Panel {
             SetForegroundWindow(window);
         } else if (IsIconic(window)) ShowWindow(window,SW_SHOWNOACTIVATE);
     }
+    void chooseShortcut(Shortcut choice) {
+        listeningUntil=0;
+        if (!choice.valid()) { keyProblem=KeyProblem::Invalid; return; }
+        if (!lens.bindEffect(choice)) { keyProblem=KeyProblem::Taken; return; }
+        keyProblem=KeyProblem::None;
+        prefs.shortcut=choice;
+        savePreferences();
+    }
+    bool captureKey(UINT message,WPARAM key,LPARAM flags) {
+        if (!listeningUntil) return false;
+        if (message==WM_KILLFOCUS || GetTickCount64()>=listeningUntil) {
+            listeningUntil=0;
+            return false;
+        }
+        if (message==WM_HOTKEY) {
+            const auto action=lens.action(key);
+            if (action==0) return false; // Never swallow the emergency stop.
+            if (action<0) return false;
+            listeningUntil=0;
+            keyProblem=action==6 ? KeyProblem::None : KeyProblem::Invalid;
+            return true;
+        }
+        if (message!=WM_KEYDOWN && message!=WM_SYSKEYDOWN) return false;
+        if (flags&(LPARAM(1)<<30)) return true;
+        if (key==VK_ESCAPE) { listeningUntil=0; return true; }
+        if (key==VK_CONTROL || key==VK_SHIFT || key==VK_MENU) return true;
+        const auto held=[](int vk) { return GetKeyState(vk)<0; };
+        const unsigned mods=(held(VK_CONTROL) ? MOD_CONTROL : 0) | (held(VK_MENU) ? MOD_ALT : 0)
+            | (held(VK_SHIFT) ? MOD_SHIFT : 0) | (held(VK_LWIN) || held(VK_RWIN) ? MOD_WIN : 0);
+        chooseShortcut({UINT(key),mods});
+        return true;
+    }
     void shortcut(WPARAM key) {
         if (!lens.active()) return;
-        switch (Overlay::action(key)) {
+        switch (lens.action(key)) {
         case 0: stopLens(); break;
-        case 1: lens.lock(!lens.locked()); break;
+        case 1: lens.lock(!lens.locked() && !IsIconic(window)); break;
         case 2:
             if (lens.fromWindow() && !selectedWindow.exists()) {
                 stopLens();
@@ -405,7 +450,7 @@ struct Panel {
         case 4:
         case 5:
             if (settings.effect && lens.passKeys()) {
-                const int delta = Overlay::action(key)==4 ? 1 : -1;
+                const int delta = lens.action(key)==4 ? 1 : -1;
                 settings.livePasses=std::clamp(settings.livePasses+delta,1,maxLivePasses);
                 updateWorker();
             }
@@ -419,6 +464,7 @@ struct Panel {
         }
     }
     void tick() {
+        if (listeningUntil && (modelPage || GetTickCount64()>=listeningUntil)) listeningUntil=0;
         if (resizeUi && !IsIconic(window)) {
             resizeUi=false;
             const auto nextScale=panelScale(window);
@@ -470,6 +516,12 @@ struct Panel {
                 warning = msg.empty() ? "Aucune image reçue. Vérifier la source et relancer." : msg;
             }
         }
+        const bool on=prefs.showEffect && mode!=ViewMode::Free && settings.effect && state.livePasses>0;
+        if ((on || prefs.metrics) && lens.current(state) && IsWindowVisible(lens.handle()) &&
+            !lens.view().dragging && state.error.empty()) {
+            badge.sync(lens.handle(),prefs.indicator,streaming,on,prefs.metrics,
+                       state.frozen || state.loopPaused ? 0. : state.fps,state.gpuMs);
+        } else badge.hide();
         updateWorker();
     }
 
@@ -1001,8 +1053,8 @@ struct Panel {
             mode==ViewMode::Track ?
             tr("The overlay follows the selected window and pauses when it moves to the background.",
                "Le cadre suit la fenêtre choisie et se met en pause si elle passe au second plan.") :
-            tr("The panel minimizes when you start. Press Ctrl + Alt + L to show the settings.",
-               "Le panneau se réduit à l’ouverture. Ctrl + Alt + L rappelle les réglages."));
+            tr("Settings stay open. Press Ctrl + Alt + L to hide or show the panel.",
+               "Les réglages restent accessibles. Ctrl + Alt + L masque ou rappelle le panneau."));
         ui::PopStyleColor();
         ui::PopFont();
     }
@@ -1042,12 +1094,16 @@ struct Panel {
         const char* prefix=compact ? "Ctrl+Alt+" : "Ctrl + Alt + ";
         const char* pages=compact ? "Pg↑/Pg↓" : "Pg↑ / Pg↓";
         const float half=ui::GetWindowWidth()*.5f;
-        auto key=[&](const char* chord,const char* action,bool available=true) {
+        auto key=[&](const char* chord,const char* action,bool available=true,bool custom=false) {
             const float x=ui::GetCursorPosX();
             const float width=ui::CalcTextSize(prefix).x+ui::CalcTextSize(x>half-1 ? pages : "L").x;
-            ui::TextColored(available ? ink : muted,"%s%s",prefix,chord);
-            ui::SameLine(x+width+u(16));
-            ui::TextColored(muted,"%s",available ? action : tr("Unavailable","Indisponible"));
+            const auto label=available ? action : tr("Unavailable","Indisponible");
+            auto text=std::string(custom ? "" : prefix)+chord;
+            if (custom && (compact || ui::CalcTextSize(text.c_str()).x>width)) std::erase(text,' ');
+            ui::TextColored(available ? ink : warn,"%s",text.c_str());
+            ui::SameLine(x+std::max(width,ui::CalcTextSize(text.c_str()).x)+u(12));
+            if (ui::CalcTextSize(label).x<=ui::GetContentRegionAvail().x) ui::TextColored(muted,"%s",label);
+            else ui::TextColored(warn,"!");
         };
         const bool tracking=mode==ViewMode::Track;
         key("L",tracking || mode==ViewMode::Monitor ? tr("Panel","Panneau") : tr("Lock","Verrouiller"));
@@ -1055,7 +1111,7 @@ struct Panel {
         key(pages,"Passes",!lens.active() || lens.passKeys());
         key("C",state.frozen ? tr("Resume","Reprendre") : tr("Freeze","Figer"));
         ui::SameLine(half);
-        key("E",tr("Effect","Effet"),!lens.active() || lens.effectKey());
+        key(prefs.shortcut.label(prefs.english).c_str(),tr("Effect","Effet"),!lens.active() || lens.effectKey(),true);
         key("F",lens.full() ? tr("Back","Retour") : tr("Full screen","Plein écran"));
         ui::SameLine(half);
         key("X",tr("Stop","Arrêter"));
@@ -1105,8 +1161,8 @@ struct Panel {
             const float size=(avail()-24)/4;
             ui::BeginDisabled(GetTickCount64()<actionsAfter);
             ui::BeginDisabled(!ready && !tracking);
-            if (button(tracking ? tr("Play","Jouer") :
-                       full ? tr("Hide","Masquer") : tr("Lock","Verrouiller"),size,1,39)) lens.lock(true);
+            if (button(tracking || full ? tr("Hide panel","Masquer") :
+                       tr("Lock","Verrouiller"),size,1,39)) lens.lock(true);
             ui::SameLine();
             if (button(full ? tr("Back","Retour") : tr("Full screen","Plein écran"),size,0,39)) shortcut(712);
             ui::EndDisabled();
@@ -1137,6 +1193,12 @@ struct Panel {
         opacity=100;
         showStats=true;
         lens.preferDirect=true;
+        prefs.showEffect=prefs.metrics=false;
+        prefs.indicator=Indicator::Right;
+        listeningUntil=0;
+        keyProblem=KeyProblem::None;
+        if (!lens.active() || lens.bindEffect({})) prefs.shortcut={};
+        else keyProblem=KeyProblem::Taken;
         updateWorker();
         savePreferences(); // Current session only, never overwrite a named profile.
         preferenceNotice="Réglages réinitialisés";
@@ -1170,6 +1232,64 @@ struct Panel {
             ui::SetTooltip(tr("Overwrite the %s profile with the current settings.",
                               "Remplacer le profil %s par les réglages actuels."),names[prefs.slot]);
         ui::EndDisabled();
+    }
+
+    void bindingControl() {
+        auto key=prefs.shortcut.label(prefs.english);
+        const auto titleText=tr("Effect key","Raccourci");
+        const float spaceForKey=avail()-ui::CalcTextSize(titleText).x/scale-12;
+        ui::AlignTextToFramePadding();
+        ui::TextColored(muted,"%s",titleText);
+        ui::SameLine();
+        ui::PushFont(captionFont);
+        if (listeningUntil) key=tr("Press a key...","Appuyer sur une touche");
+        else if (ui::CalcTextSize(key.c_str()).x>u(spaceForKey-12)) std::erase(key,' ');
+        const auto text=key+"###effectKey";
+        if (button(text.c_str(),-1,listeningUntil ? 2 : 0,28)) {
+            listeningUntil=listeningUntil ? 0 : GetTickCount64()+12000;
+            keyProblem=KeyProblem::None;
+        }
+#ifdef LENS_UI_TEST
+        const auto a=ui::GetItemRectMin(),b=ui::GetItemRectMax();
+        bindingPoint={(a.x+b.x)/2,(a.y+b.y)/2};
+#endif
+        if (ui::IsItemHovered())
+            ui::SetTooltip("%s",tr("Press a key, optionally with Ctrl, Alt or Shift. Esc cancels.\n"
+                                   "While capturing, Windows reserves this key for DLSS5IT.",
+                                   "Appuyer sur une touche, seule ou avec Ctrl, Alt ou Maj. Échap annule.\n"
+                                   "Pendant la capture, Windows réserve cette touche à DLSS5IT."));
+        else if (ui::IsMouseClicked(ImGuiMouseButton_Left)) listeningUntil=0;
+        const char* message=nullptr;
+        if (listeningUntil) message=tr("Esc to cancel","Échap pour annuler");
+        else if (keyProblem==KeyProblem::Invalid) message=tr("Reserved or unsupported key.","Touche réservée ou non prise en charge.");
+        else if (keyProblem==KeyProblem::Taken) message=tr("Key in use. Previous key kept.","Touche occupée. Raccourci conservé.");
+        else if (lens.active() && !lens.effectKey()) message=tr("Key unavailable. Choose another.","Touche indisponible. En choisir une autre.");
+        if (message) {
+            ui::PushStyleColor(ImGuiCol_Text,listeningUntil ? cyan : warn);
+            ui::TextWrapped("%s",message);
+            ui::PopStyleColor();
+        }
+        ui::PopFont();
+    }
+
+    void overlayControls() {
+        const auto old=prefs.indicator;
+        bool changed=toggle(tr("DLSS5 ON indicator","Témoin DLSS5 ON"),prefs.showEffect,
+                   tr("Show only during active rendering in Track window and Full screen.",
+                      "Visible pendant le traitement en fenêtre suivie et en plein écran."));
+        changed|=toggle(tr("FPS and GPU time","FPS et temps GPU"),prefs.metrics,
+                   tr("Distinct frames per second and GPU processing time per frame.\n"
+                      "Excludes capture and display latency. Available in all three modes.",
+                      "Images distinctes par seconde et temps GPU par image.\n"
+                      "Hors capture et affichage. Disponible dans les trois modes."));
+        if (prefs.showEffect || prefs.metrics) {
+            if (button(tr("Top left","En haut à gauche"),(avail()-8)/2,prefs.indicator==Indicator::Left ? 2 : 0,28))
+                prefs.indicator=Indicator::Left;
+            ui::SameLine();
+            if (button(tr("Top right","En haut à droite"),-1,prefs.indicator==Indicator::Right ? 2 : 0,28))
+                prefs.indicator=Indicator::Right;
+        }
+        if (changed || prefs.indicator!=old) savePreferences();
     }
 
     void resolution() {
@@ -1276,8 +1396,8 @@ struct Panel {
                       "Lire la texture partagée des applications compatibles. Les autres utilisent la capture Windows."));
             ui::EndDisabled();
             toggle(tr("Neural rendering","Traitement neuronal"),settings.effect,
-                   tr("Turn off to see the original source.  Ctrl + Alt + E",
-                      "Désactiver pour afficher la source brute.  Ctrl + Alt + E"));
+                   tr("Turn off to see the original source.","Désactiver pour afficher la source brute."));
+            bindingControl();
             ui::BeginDisabled(!settings.effect);
             level("Passes",settings.livePasses,1,maxLivePasses,"%d");
             presets(settings.livePasses);
@@ -1317,11 +1437,15 @@ struct Panel {
                       "Atténuer les variations entre captures, après la dernière passe.\nFonctionne aussi sans Optical Flow."));
             if (settings.stabilize) slider(tr("Stability","Stabilité"),settings.stability,0.f,1.f);
             hudControls();
+            ui::EndDisabled();
+            group(tr("ON-SCREEN INDICATORS","INDICATEURS À L’ÉCRAN"));
+            overlayControls();
+            ui::BeginDisabled(!settings.effect);
             group(tr("DISPLAY AND LOOP","AFFICHAGE ET BOUCLE"));
             compareControls();
             toggle(tr("Live loop","Boucle en direct"),settings.liveLoop,
-                   tr("Feed the previous output back into the current frame.",
-                      "Réinjecter la sortie précédente dans la capture en cours."));
+                   tr("Feed the previous output back into the current frame.\nRate also limits capture, initially to 5 FPS.",
+                      "Réinjecter la sortie précédente dans la capture en cours.\nLa cadence limite aussi la capture à 5 i/s par défaut."));
             if (settings.liveLoop) {
                 slider("Feedback",settings.liveBeta,0,1);
                 level(tr("Rate","Cadence"),settings.hz,1,60,tr("%d/s","%d / s"));
@@ -1479,6 +1603,7 @@ struct Panel {
 
 LRESULT CALLBACK events(HWND window, UINT msg, WPARAM w, LPARAM l) {
     auto* p=reinterpret_cast<Panel*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+    if (p && p->captureKey(msg,w,l)) return 0;
     if (p && ImGui_ImplWin32_WndProcHandler(window,msg,w,l)) return 1;
     switch (msg) {
     case WM_ERASEBKGND: return 1;
@@ -1678,6 +1803,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         // DXGI can synchronously message its HWND when presenting or releasing
         // a swap chain. Keep servicing those messages until the worker exits.
         p.savePreferences();
+        p.badge.hide();
         p.lens.hide();
         p.studio.shutdown();
         ShowWindow(hwnd,SW_HIDE);
@@ -1716,7 +1842,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int) {
         } else {
             wchar_t message[2048]{};
             bool english=true;
-            try { english=Preferences::load(projectRoot()/"local/preferences-v4.txt").english; }
+            try { english=Preferences::load(savedSettings(projectRoot())).english; }
             catch (const std::exception&) {} // Use English if preferences are unavailable.
             const auto error=uiMessage(e.what(),english);
             MultiByteToWideChar(CP_UTF8,0,error.c_str(),-1,message,int(std::size(message)));

@@ -57,8 +57,8 @@ L’application s’ouvre sur **Live** (**Direct**) et restaure les réglages sa
 | Mode dans Direct | Mise en route | Pendant le traitement |
 |---|---|---|
 | **Fenêtre flottante** | Cliquer sur **Ouvrir la fenêtre**. Aucune sélection préalable. | La barre de titre permet de déplacer la fenêtre, les bords permettent de la redimensionner. **Verrouiller** masque la barre et réduit le panneau. |
-| **Fenêtre suivie** | Choisir le jeu par son exécutable et son titre dans **Source**. Sélectionner **Suivre la fenêtre** puis **Jouer**. | La lentille suit la zone cliente en pixels physiques. Elle est traversante dès le départ. Réduire la cible ou passer à une autre application suspend la capture. Revenir au jeu la réactive. |
-| **Plein écran** | Choisir l’échelle de calcul, puis **Activer le plein écran**. Le panneau se réduit. | Le traitement couvre l’application au centre de l’écran en diffusion, ou le moniteur entier en capture locale. **Ctrl + Alt + L** ouvre les réglages au-dessus du rendu. **Masquer** les réduit. **Ctrl + Alt + F** revient à l’affichage précédent. |
+| **Fenêtre suivie** | Choisir le jeu par son exécutable et son titre dans **Source**. Sélectionner **Suivre la fenêtre**. Le bouton **Masquer** réduit le panneau sur demande (**Jouer** en 1.2). | La lentille suit la zone cliente en pixels physiques. Elle est traversante dès le départ. Réduire la cible ou passer à une autre application suspend la capture. Revenir au jeu la réactive. |
+| **Plein écran** | Choisir l’échelle de calcul, puis **Activer le plein écran**. La version locale laisse les réglages ouverts. La 1.2 publiée les réduit. | Le traitement couvre l’application au centre de l’écran en diffusion, ou le moniteur entier en capture locale. **Ctrl + Alt + L** affiche ou masque le panneau au-dessus du rendu. **Ctrl + Alt + F** revient à l’affichage précédent. |
 
 **Bureau à distance** est activé au lancement dans **Direct → Rendu**. Le panneau, la fenêtre et le résultat restent visibles dans les captures du bureau Windows. En mode flottant, les clics traversent le centre dès l’ouverture. Faire glisser la fenêtre transparente sur le jeu, la photo ou la vidéo. DLSS5IT privilégie l’application sous le centre et traite une seule fenêtre à la fois. La partie qui dépasse reste transparente. La capture par fenêtre peut montrer des parties de l’application recouvertes par une autre fenêtre. Sans source compatible, la barre reste disponible. Le fond d’écran et la barre des tâches ne sont pas traités.
 
@@ -79,17 +79,30 @@ Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. 
 | **Ctrl + Alt + X** | Arrêter, masquer la lentille et rappeler le panneau |
 | **Ctrl + Alt + L** | Verrouiller ou déverrouiller la fenêtre flottante. Dans les deux autres modes, rappeler ou réduire le panneau |
 | **Ctrl + Alt + F** | Étendre au moniteur ou revenir au mode précédent |
-| **Ctrl + Alt + E** | Désactiver ou réactiver le traitement sans perdre les réglages |
+| **Ctrl + Alt + E** par défaut | Désactiver ou réactiver le traitement sans perdre les réglages |
 | **Ctrl + Alt + Page haut / Page bas** | Quand l’effet est actif, ajouter ou retirer une passe dans les limites de 1 à 100 |
 | **Ctrl + Alt + C** | Figer la source en place ou reprendre la capture. |
 
-Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si E ou les touches de pages sont indisponibles, utiliser **Traitement neuronal** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
+Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si le raccourci de l’effet ou les touches de pages sont indisponibles, utiliser **Traitement neuronal** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
+
+<a id="indicateurs"></a>
+
+### Raccourci et indicateurs de la version locale après la 1.2
+
+**Direct → Rendu → Raccourci** permet de remplacer la bascule **Ctrl + Alt + E**. Cliquer sur la combinaison puis appuyer sur une touche, par exemple **F8**, seule ou avec Ctrl, Alt ou Maj. **Échap** annule. Les touches réservées et les conflits sont signalés. Une touche seule est réservée à DLSS5IT pendant toute la capture, même si l’effet est éteint. Choisir une touche que le jeu n’utilise pas. Si une autre application l’occupe au démarrage, le bouton **Traitement neuronal** reste utilisable.
+
+Sous **Indicateurs à l’écran**, deux options indépendantes sont désactivées par défaut. Choisir le coin supérieur gauche ou droit. Le réglage est commun aux trois profils.
+
+- **Témoin DLSS5 ON** apparaît en suivi ou en plein écran après la première image traitée. Il disparaît à la désactivation, à la suspension ou à l’arrêt. La fenêtre flottante ne l’affiche jamais.
+- **FPS et temps GPU** fonctionne aussi dans la fenêtre flottante et lorsque l’effet est coupé. Les FPS correspondent aux images source distinctes présentées par DLSS5IT. Les ms GPU mesurent le travail de rendu de DLSS5IT. Le temps de capture, d’affichage ou de transport à distance reste hors de ce chiffre. Un tiret indique une valeur indisponible, par exemple la cadence d’une image figée.
+
+L’indicateur laisse passer les clics et reste en dehors des exports PNG. Le compteur du panneau **Statistiques** est indépendant. Réduire manuellement le panneau suspend le rafraîchissement de sa miniature, tout en laissant le traitement et les indicateurs actifs.
 
 <a id="effets"></a>
 
 ## Régler le mouvement et protéger le HUD
 
-Dans **Direct → Rendu**, les trois interrupteurs fonctionnent en fenêtre flottante, en suivi de fenêtre et en plein écran. Ils sont éteints à la première utilisation. On peut les combiner pendant le traitement. **Ctrl + Alt + L** rappelle le panneau. **Ctrl + Alt + E** coupe tout le traitement et le rétablit avec les réglages choisis.
+Dans **Direct → Rendu**, les trois interrupteurs fonctionnent en fenêtre flottante, en suivi de fenêtre et en plein écran. Ils sont éteints à la première utilisation. On peut les combiner pendant le traitement. **Ctrl + Alt + L** rappelle le panneau. Le raccourci de l’effet (**Ctrl + Alt + E** par défaut) coupe tout le traitement et le rétablit avec les réglages choisis.
 
 | Interrupteur | Premier essai | Ce qu’il faut surveiller |
 |---|---|---|
@@ -119,7 +132,7 @@ Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures d
 
 **Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinit.**. Une coupe détectée réamorce le calcul depuis la scène courante. **Figer l’image** immobilise la source. La boucle peut continuer sur cet original. Pour examiner une passe précise, désactiver la boucle et choisir le nombre de passes.
 
-**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v4.txt`. Si ce fichier est absent, DLSS5IT cherche dans `local/` le premier fichier disponible parmi `preferences-v3.txt`, `preferences-v2.txt` et `preferences-v1.txt`, dans cet ordre. Les anciens fichiers restent intacts. Les profils incluent les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Lors de la migration, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
+**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v5.txt` pour la version locale. Si ce fichier est absent, DLSS5IT cherche dans `local/` le premier fichier disponible parmi `preferences-v4.txt` (version 1.2), `preferences-v3.txt`, `preferences-v2.txt` et `preferences-v1.txt`, dans cet ordre. Les anciens fichiers restent intacts. Les profils incluent les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
 
 **Réinitialiser les réglages** (*Reset settings*) rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La capture en cours continue. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
 

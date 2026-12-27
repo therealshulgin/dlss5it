@@ -15,12 +15,30 @@ void reject(Operation operation) {
 }
 
 int main() try {
+    require(Shortcut{}.valid() && Shortcut{}.label()=="Ctrl + Alt + E","Default effect shortcut");
+    for (unsigned key=VK_F1; key<=VK_F24; ++key)
+        require(Shortcut{key,0}.valid()==(key!=VK_F12),"Function key policy");
+    for (const auto key : {'X','L','F','C',char(VK_PRIOR),char(VK_NEXT)})
+        require(!Shortcut{unsigned(key),MOD_CONTROL|MOD_ALT}.valid() &&
+                Shortcut{unsigned(key),0}.valid(),"Conflict only with the full combination");
+    require(Shortcut{VK_NUMPAD0,0}.label()=="Num 0" && Shortcut{'0',0}.label()=="0" &&
+            Shortcut{VK_NUMPAD9,MOD_SHIFT}.label(false)=="Maj + Num 9" &&
+            Shortcut{VK_HOME,MOD_CONTROL}.label(false)=="Ctrl + Début" &&
+            Shortcut{VK_F24,MOD_CONTROL|MOD_SHIFT}.label()=="Ctrl + Shift + F24" &&
+            Shortcut{VK_DELETE,0}.label()=="Del","Effect shortcut labels");
+    for (const auto shortcut : {Shortcut{VK_F12,MOD_SHIFT}, Shortcut{0,0}, Shortcut{VK_ESCAPE,0},
+            Shortcut{VK_CONTROL,0}, Shortcut{VK_LWIN,0}, Shortcut{VK_RBUTTON,0},
+            Shortcut{'E',MOD_WIN}, Shortcut{'E',MOD_NOREPEAT}, Shortcut{VK_F4,MOD_ALT},
+            Shortcut{VK_TAB,MOD_ALT|MOD_SHIFT}, Shortcut{VK_DELETE,MOD_ALT|MOD_CONTROL},
+            Shortcut{VK_SPACE,MOD_ALT}, Shortcut{VK_RETURN,MOD_ALT}, Shortcut{256,0}})
+        require(!shortcut.valid(),"Rejected effect shortcut");
     auto root = fs::temp_directory_path() / ("DLSS5IT-preferences-" + std::to_string(GetCurrentProcessId())
                                             + "-" + std::to_string(GetTickCount64()));
     require(fs::create_directory(root),"Temporary directory");
     const auto path = root / L"préférences.txt";
     Preferences config = Preferences::load(path);
     require(!fs::exists(path) && config.english && config.current.settings.livePasses==1 &&
+            config.shortcut==Shortcut{} && config.indicator==Indicator::Right && !config.showEffect && !config.metrics &&
             config.profiles[1].settings.livePasses==10 && config.profiles[2].extended,"Factory settings");
     config.save(path);
     require(Preferences::load(path).english,"English saved");
@@ -31,6 +49,9 @@ int main() try {
     config.stats = false;
     config.comparison = 2;
     config.manual = {-3210,-10,-1920,710};
+    config.shortcut={VK_F8,0};
+    config.indicator=Indicator::Right;
+    config.showEffect=true;
     config.current.extended = true;
     auto& s = config.current.settings;
     s.temporal = s.compareLive = s.motion = s.liveLoop = true;
@@ -66,10 +87,29 @@ int main() try {
             loaded.profiles[1].settings.comparison==config.profiles[1].settings.comparison &&
             loaded.profiles[1].settings.referencePass==3 && !loaded.profiles[0].settings.referencePass &&
             loaded.mode==ViewMode::Track && EqualRect(&loaded.manual,&config.manual) &&
+            loaded.shortcut==config.shortcut && loaded.indicator==Indicator::Right &&
+            loaded.showEffect && !loaded.metrics &&
             loaded.profiles[0].settings.hz==1 && loaded.profiles[2].settings.livePasses==100,
             "Profiles and last session");
     loaded.mode = ViewMode::Monitor;
-    require(Preferences::decode(loaded.encode()).mode==ViewMode::Monitor,"Monitor mode");
+    loaded.shortcut={'G',MOD_CONTROL|MOD_SHIFT};
+    loaded.indicator=Indicator::Left;
+    loaded.showEffect=false;
+    loaded.metrics=true;
+    const auto monitor=Preferences::decode(loaded.encode());
+    require(monitor.mode==ViewMode::Monitor && monitor.indicator==Indicator::Left &&
+            monitor.shortcut==loaded.shortcut && !monitor.showEffect && monitor.metrics,
+            "Monitor mode with modified shortcut and independent frame metrics");
+    loaded.showEffect=true;
+    require(Preferences::decode(loaded.encode()).encode()==loaded.encode(),"Indicator and frame metrics together");
+    loaded.shortcut={'X',MOD_CONTROL|MOD_ALT};
+    reject([&]{ loaded.save(path); });
+    loaded=config;
+    loaded.indicator=Indicator(3);
+    reject([&]{ loaded.save(path); });
+    loaded.indicator=Indicator::Off;
+    reject([&]{ loaded.save(path); });
+    loaded=config;
     loaded.current.extended = false;
     reject([&]{ loaded.save(path); });
     loaded = config;
@@ -83,11 +123,24 @@ int main() try {
     reject([&]{ loaded.save(path); });
     reject([&]{ Preferences::decode(expected + " x"); });
     reject([&]{ Preferences::decode(expected.substr(0,expected.size()-3)); });
-    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"5")); });
-    const std::string header="DLSS5IT 4\n2 1 0 0 2 ";
+    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"6")); });
+    const std::string header="DLSS5IT 5\n2 1 0 0 2 ";
     require(expected.starts_with(header+"0\n"),"French language marker");
     for (const char* value : {"2","-1","fr",""})
         reject([&]{ Preferences::decode(std::string(expected).replace(header.size(),1,value)); });
+    const std::string shortcutLine=std::to_string(VK_F8)+" 0 2 1 0\n";
+    const auto lineAt=expected.find(shortcutLine);
+    require(lineAt!=std::string::npos,"Global v5 shortcut and indicator");
+    for (const char* invalid : {"-1 0 2 1 0", "0 0 2 1 0", "88 3 2 1 0", "69 -1 2 1 0", "69 8 2 1 0",
+                                "69 0 -1 1 0", "69 0 0 1 0", "69 0 3 1 0", "123 0 2 1 0", "69 0 2 1",
+                                "69 0 2 2 0", "69 0 2 1 -1", "text", "4294967365 0 2 1 0"})
+        reject([&]{ Preferences::decode(std::string(expected).replace(lineAt,shortcutLine.size()-1,invalid)); });
+    const auto v4=Preferences::decode(std::string(expected).erase(lineAt,shortcutLine.size()).replace(8,1,"4"));
+    auto defaults=config;
+    defaults.shortcut=Shortcut{};
+    defaults.indicator=Indicator::Right;
+    defaults.showEffect=defaults.metrics=false;
+    require(v4.encode()==defaults.encode(),"Legacy v4 profiles retained with default shortcut and indicator");
     loaded=config;
     loaded.current.settings.hudCount=5;
     reject([&]{ loaded.encode(); });
@@ -118,6 +171,9 @@ int main() try {
     const auto body="-3210 -10 -1920 710\n"+row+row+row+row+"end\n";
     auto v2=Preferences::decode("DLSS5IT 2\n2 1 0 0 2\n"+body);
     auto v3=Preferences::decode("DLSS5IT 3\n2 1 0 0 2 0\n"+body);
+    for (const auto* item : {&legacy,&v2,&v3})
+        require(item->shortcut==Shortcut{} && item->indicator==Indicator::Right && !item->showEffect &&
+                !item->metrics,"Legacy shortcut defaults");
     require(v2.english && !v3.english,"Legacy language preference");
     v2.english=false;
     require(v2.encode()==v3.encode() && v3.slot==2 && !v3.stats && v3.mode==ViewMode::Track &&
@@ -142,7 +198,7 @@ int main() try {
     std::ofstream(path,std::ios::binary) << expected << std::string(8192,' ');
     reject([&]{ Preferences::load(path); });
     require(fs::remove(path) && fs::remove(root),"Temporary file cleanup");
-    std::cout << "Preferences OK: v1-v3 migration, Live comparisons, geometry, malformed data, atomic writes\n";
+    std::cout << "Preferences OK: v1-v4 migration, shortcut, indicator, Live comparisons, geometry, malformed data, atomic writes\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr << "FAIL " << e.what() << '\n';

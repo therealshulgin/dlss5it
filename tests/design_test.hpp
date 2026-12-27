@@ -30,7 +30,7 @@ struct DesignTest {
             setAppIcons(window,dpi);
             checkIcons(window,dpi);
         }
-        p.testPreferencePath=p.root/"runs"/std::format("language-{}-{}",GetCurrentProcessId(),GetTickCount64())/"preferences-v4.txt";
+        p.testPreferencePath=p.root/"runs"/std::format("language-{}-{}",GetCurrentProcessId(),GetTickCount64())/"preferences-v5.txt";
         p.restorePreferences();
         if (!p.prefs.english || !p.autoSave || fs::exists(p.testPreferencePath))
             throw std::runtime_error("Expected a fresh English session");
@@ -60,6 +60,9 @@ struct DesignTest {
         } else if (frame>=61 && frame<=63) {
             move(p.resetPoint);
             io.AddMouseButtonEvent(0,frame==62);
+        } else if (frame>=72 && frame<=74) {
+            move(p.bindingPoint);
+            io.AddMouseButtonEvent(0,frame==73);
         }
         else move({1,1});
     }
@@ -153,6 +156,21 @@ struct DesignTest {
                 p.openPoint.x<=0 || p.openPoint.y<=0 || p.openPoint.y>=ui::GetIO().DisplaySize.y)
                 throw std::runtime_error("Invalid compact Live layout");
             p.renderer.screenshot(p.root/"local"/std::format("compact-fr-{}.png",GetCurrentProcessId()));
+        }
+        if (frame==75) {
+            if (!p.listeningUntil) throw std::runtime_error("Effect shortcut button inaccessible");
+            SendMessageW(p.window,WM_KEYDOWN,VK_F19,0);
+            if (p.listeningUntil || p.prefs.shortcut!=Shortcut{VK_F19,0} ||
+                !RegisterHotKey(p.window,799,MOD_NOREPEAT,VK_F19))
+                throw std::runtime_error("Effect shortcut recording or idle release failed");
+            UnregisterHotKey(p.window,799);
+            p.listeningUntil=GetTickCount64()+1000;
+            SendMessageW(p.window,WM_KEYDOWN,VK_ESCAPE,0);
+            if (p.listeningUntil || p.prefs.shortcut!=Shortcut{VK_F19,0})
+                throw std::runtime_error("Recording cancellation changed the shortcut");
+            p.resetSettings();
+            if (p.prefs.shortcut!=Shortcut{}) throw std::runtime_error("Shortcut reset failed");
+            log<<"Effect binding via button, Escape, idle release and reset OK\n";
             log<<"PASS\n";
             p.close=true;
         }

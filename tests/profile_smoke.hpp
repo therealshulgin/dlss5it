@@ -16,7 +16,7 @@ struct ProfileSmoke {
         expect(!p.persistence && !p.autoSave,"Unexpected startup preferences in profile test");
         const auto dir=p.root/"runs"/std::format("profiles-{}-{}",GetCurrentProcessId(),start);
         expect(fs::create_directories(dir),"Profile test directory already exists");
-        file=dir/"preferences-v4.txt";
+        file=dir/"preferences-v5.txt";
         p.testPreferencePath=file;
         expect(p.preferencePath()==file && !fs::exists(file),"Test preferences not isolated");
         log<<std::unitbuf<<dir.filename().string()<<" dpi="<<GetDpiForWindow(p.window)<<'\n';

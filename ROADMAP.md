@@ -4,6 +4,14 @@
 
 **La version 1.2 permet de comparer les passes sans quitter Direct et de recevoir les images d’une application compatible directement sur le GPU.** La fenêtre flottante, le suivi et le plein écran fonctionnent aussi avec la capture Windows. [Guide d’utilisation](docs/STUDIO.md) · [Compatibilité GPU](docs/COMPATIBILITE.md#gpu) · [Régler les trois effets](docs/STUDIO.md#effets) · [Mesures de latence](docs/LATENCE.md).
 
+## Après la 1.2 · Développement local
+
+Le [panneau reste ouvert](docs/STUDIO.md#indicateurs) en plein écran. Le raccourci de l’effet, le témoin DLSS5 ON et le compteur FPS / ms GPU sont configurables. Les deux indicateurs sont facultatifs et indépendants. La 1.2 publiée reste inchangée.
+
+**Priorité aux jeux réels.** Un utilisateur signale un débit très faible dans *THE FINALS* sur RTX 4090. Le [protocole de test](docs/LATENCE.md#jeux-reels) commence par la capture Windows sans extension. Mesurer aussi un jeu hors ligne qui autorise le partage GPU et conserver les résultats de Gate Run comme témoin. La lenteur signalée reste à reproduire.
+
+**Piste d’interpolation 2×.** Évaluer [NVIDIA NvFRUC](https://docs.nvidia.com/video-technologies/optical-flow-sdk/nvfruc-programming-guide/index.html) entre deux sorties réelles, avec traitement distinct des zones du HUD. Commencer sur une séquence enregistrée puis sur un jeu hors ligne. Mesurer les images réelles et interpolées séparément, les défauts sur les coupes, les occultations et les mouvements rapides, le coût GPU et le délai supplémentaire. Conserver un mode sans interpolation pour le jeu compétitif.
+
 <a id="version-1-2"></a>
 
 ## Version 1.2 · Capture et comparaison dans Direct

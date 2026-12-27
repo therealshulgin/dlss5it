@@ -2,7 +2,7 @@
 // pixels stay in memory. The sole test artifact is local/ui-test.log.
 struct WindowSmoke {
     enum Phase { init, select, first, moved, resized, panelFocus, minimized,
-                 suspended, restored, locked, lockedMove, background, resumed, unlocked, effect, hudResized,
+                 suspended, restored, locked, lockedMove, background, resumed, unlocked, effect, bypass, reenabled, hudResized,
                  frozenTrack, heldTrack, resumedTrack, full, panelUp, panelDown, frozenFull,
                  heldFull, resumedFull, backToWindow, closed };
     Phase phase=init;
@@ -216,6 +216,20 @@ struct WindowSmoke {
         expect(hits==before+1,"Target missed click");
     }
 
+    void checkBadge(Panel& p) {
+        const auto win=p.badge.handle();
+        RECT r{},area{};
+        DWORD affinity=0;
+        expect(win && IsWindowVisible(win) && GetWindowRect(win,&r) && GetWindowRect(p.lens.handle(),&area)
+               && r.top>=area.top && r.bottom<=area.bottom && r.left>=area.left && r.right<=area.right,
+               "Badge outside the active rendering area");
+        const auto left=r.left-area.left,right=area.right-r.right;
+        expect(p.prefs.indicator==Indicator::Left ? left<=right : right<=left,"Wrong indicator corner");
+        expect(GetWindowDisplayAffinity(win,&affinity) && affinity==WDA_EXCLUDEFROMCAPTURE &&
+               GetForegroundWindow()!=win && SendMessageW(win,WM_NCHITTEST,0,0)==HTTRANSPARENT,
+               "Indicator interferes with capture or input");
+    }
+
     void poll(Panel& p) {
         const auto& s=p.state;
         const auto elapsed=GetTickCount64()-since;
@@ -336,6 +350,8 @@ struct WindowSmoke {
             log<<"Lock/unlock and "<<hits<<" click-through checks OK\n";
             p.settings.livePasses=3;
             p.settings.effect=true;
+            p.prefs.showEffect=true;
+            p.prefs.indicator=Indicator::Left;
 #ifdef LENS_OPTICAL
             p.settings.optical=true;
 #endif
@@ -345,12 +361,38 @@ struct WindowSmoke {
             break;
         case effect:
             if (s.passesDone || !hudPreview(p)) return;
+            checkBadge(p);
             log<<"Live x3 "<<s.ms<<" ms\n";
+            expect(p.lens.effectKey(),"Default shortcut unavailable");
+            p.chooseShortcut({VK_F19,0});
+            expect(p.prefs.shortcut==Shortcut{VK_F19,0} && p.lens.action(717)==6 &&
+                   p.lens.action(716)<0,"Live binding not replaced");
+            expect(RegisterHotKey(p.window,799,MOD_NOREPEAT,VK_F20)!=FALSE,"Cannot reserve test key");
+            p.chooseShortcut({VK_F20,0});
+            UnregisterHotKey(p.window,799);
+            expect(p.prefs.shortcut==Shortcut{VK_F19,0} && p.keyProblem==Panel::KeyProblem::Taken,
+                   "Shortcut conflict discarded the current key");
+            SendMessageW(p.window,WM_HOTKEY,717,MAKELPARAM(0,VK_F19));
+            advance(bypass);
+            break;
+        case bypass:
+            if (s.livePasses || !p.lens.current(s) || elapsed<100) return;
+            expect(!p.settings.effect && !IsWindowVisible(p.badge.handle()),"ON indicator during bypass");
+            SendMessageW(p.window,WM_HOTKEY,717,MAKELPARAM(0,VK_F19));
+            p.prefs.indicator=Indicator::Right;
+            p.prefs.metrics=true;
+            advance(reenabled);
+            break;
+        case reenabled:
+            if (s.livePasses!=3 || !hudPreview(p)) return;
+            checkBadge(p);
+            log<<"Effect shortcut, conflict rollback, bypass and combined metrics OK\n";
             place(17,11,536,308);
             advance(hudResized);
             break;
         case hudResized:
             if (!hudPreview(p)) return;
+            checkBadge(p);
             monitorGeneration=s.generation;
             p.shortcut(713);
             advance(frozenTrack);
@@ -383,10 +425,11 @@ struct WindowSmoke {
             break;
         case full:
             if (!p.lens.current(s) || s.livePasses!=3 || elapsed<250) return;
-            expect(p.lens.full() && p.lens.locked() && p.lens.fromWindow(),"Monitor lock lost tracked source");
+            expect(p.lens.full() && !p.lens.locked() && !IsIconic(p.window) &&
+                   p.lens.fromWindow(),"Monitor transition hid controls or lost tracked source");
+            checkBadge(p);
             expect(s.presentedWidth==unsigned(GetSystemMetrics(SM_CXSCREEN)) &&
                 s.presentedHeight==unsigned(GetSystemMetrics(SM_CYSCREEN)),"Monitor dimensions");
-            p.shortcut(711);
             advance(panelUp);
             break;
         case panelUp:
@@ -441,6 +484,7 @@ struct WindowSmoke {
             log<<"Monitor "<<s.presentedWidth<<'x'<<s.presentedHeight
                <<" freeze: identical input after repaint, fresh input after resume, return target preserved\n";
             p.settings.scale=1.f;
+            p.shortcut(711); // Deliberately restore controls before changing modes.
             p.shortcut(712);
             advance(backToWindow);
             break;
@@ -454,6 +498,9 @@ struct WindowSmoke {
             break;
         case closed:
             if (p.lens.active() || IsWindowVisible(p.lens.handle()) || s.live || s.busy) return;
+            expect(!IsWindowVisible(p.badge.handle()) && RegisterHotKey(p.window,799,MOD_NOREPEAT,VK_F19),
+                   "Badge or shortcut remained active on close");
+            UnregisterHotKey(p.window,799);
             {
                 RECT actual{};
                 expect(GetWindowRect(p.lens.handle(),&actual) && EqualRect(&actual,&manual),

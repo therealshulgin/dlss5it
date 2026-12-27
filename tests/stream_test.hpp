@@ -558,6 +558,7 @@ struct StreamTest {
             const LONG x=(GetSystemMetrics(SM_CXSCREEN)-client.right+client.left)/2;
             const LONG y=(GetSystemMetrics(SM_CYSCREEN)-client.bottom+client.top)/2;
             expect(SetWindowPos(source.win,HWND_TOP,x,y,0,0,SWP_NOSIZE)!=FALSE,"Cannot center test video");
+            p.prefs.metrics=p.prefs.showEffect=true;
             source.launch(p,ViewMode::Track);
             advance(tracked);
             break;
@@ -567,19 +568,24 @@ struct StreamTest {
             visible(p.lens.handle());
             expect(p.state.livePasses==1 && p.lens.view().streaming,"Stream tracking missing");
             expect(p.state.directGpu==directGpu,"Tracked client chose the wrong input");
+            visible(p.badge.handle());
             log<<"Tracked video, one neural pass, WDA_NONE\n";
+            p.shortcut(711);
             p.shortcut(712);
             advance(full);
             break;
         case full: {
             if (elapsed<250 || !p.lens.current(p.state) || !p.lens.full()) return;
             visible(p.lens.handle());
+            visible(p.badge.handle());
+            visible(p.window);
+            expect(!p.lens.locked(),"Streaming full screen hid controls");
             RECT frame{},actual{};
             expect(p.lens.view().target==source.win && p.lens.captureSafe() && p.state.livePasses==1 &&
                    SUCCEEDED(DwmGetWindowAttribute(source.win,DWMWA_EXTENDED_FRAME_BOUNDS,&frame,sizeof(frame))) &&
                    GetWindowRect(p.lens.handle(),&actual) && EqualRect(&frame,&actual),
                    "Full display did not isolate the centered test video");
-            log<<"Full display, visible part of video isolated, WDA_NONE\n";
+            log<<"Full display, panel and indicators visible, video isolated, WDA_NONE\n";
             expect(!p.state.directGpu,"Title bar needs Windows capture");
             p.stopLens();
             advance(finished);
