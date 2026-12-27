@@ -1,23 +1,25 @@
-# DLSS5IT 1.2 · Guide d’utilisation
+# DLSS5IT 1.3 · Guide d’utilisation
 
 [Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#j4)
 
-## Installer la version 1.2
+## Installer la version 1.3
 
-1. Télécharger [DLSS5IT-1.2-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.2/DLSS5IT-1.2-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
+1. Télécharger [DLSS5IT-1.3-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.3/DLSS5IT-1.3-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
 2. [Vérifier et ajouter son propre modèle](../README.md#add-your-own-dll) dans `local\model\nvngx_dlssnr.dll` à partir de ce dossier. Le modèle reste à fournir séparément. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`.
 3. Ouvrir **DLSS5IT.exe**. Le [premier essai](#premier-essai-en-une-minute) fonctionne avec la capture Windows, sans modifier le jeu.
 
-La version 1.2 regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran.
+**Mise à jour depuis la 1.2.** Fermer DLSS5IT et conserver le dossier `local`. En cas de changement de dossier, copier le modèle privé et `local/preferences-v4.txt` aux mêmes emplacements dans le nouveau dossier. La 1.3 lit les anciens profils et enregistre les changements dans `local/preferences-v6.txt`.
 
-### Protections de la version locale
+DLSS5IT regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran.
+
+### Protections et reprise
 
 - Si les deux dimensions de calcul tombent à 64 pixels, Direct affiche la source originale. Le panneau reste disponible. Augmenter **Échelle** ou agrandir la source pour réactiver le traitement. Par exemple, une source de 480 × 320 à 12,5 % déclenche cette protection. À 25 %, le traitement reprend à 120 × 80. La boucle reste en pause si elle l’était avant le changement.
 - En plein écran diffusé, **Retour** reste accessible après le délai de double-clic, même si la fenêtre capturée a été réduite et qu’aucune autre source n’est disponible.
 - Si l’enregistrement PNG échoue, l’alerte reste six secondes dans la barre d’état. Survoler **Enregistrer PNG** pour relire l’erreur jusqu’au prochain essai. Les indicateurs continuent de fonctionner tant que la capture reste valide.
 - En boucle et en pause, activer puis désactiver **Comparer** conserve l’itération et le résultat si la référence est disponible. Demander une passe de référence absente nécessite un nouveau calcul.
 
-### DLL au démarrage de la version locale
+### DLL au démarrage
 
 Avant d’ouvrir le panneau, DLSS5IT réunit dans une seule alerte les chemins complets des fichiers manquants. Le message suit la langue enregistrée dans les préférences.
 
@@ -26,7 +28,7 @@ Avant d’ouvrir le panneau, DLSS5IT réunit dans une seule alerte les chemins c
 
 Le contrôle porte sur ces deux fichiers. Windows gère les bibliothèques Visual C++ avant le lancement. Les composants facultatifs pour Optical Flow ou ReShade peuvent rester absents. Seul le modèle est à fournir. La [génération d’images locale](CADENCE.md) fonctionne avec le traitement neuronal actif, sans DLL supplémentaire.
 
-### Régler la cadence dans la version locale
+### Régler la cadence
 
 Dans **Direct → Rendu**, les trois options sous l’échelle sont désactivées par défaut. Elles s’appliquent à la fenêtre flottante, au suivi et au plein écran.
 
@@ -83,8 +85,8 @@ L’application s’ouvre sur **Live** (**Direct**) et restaure les réglages sa
 | Mode dans Direct | Mise en route | Pendant le traitement |
 |---|---|---|
 | **Fenêtre flottante** | Cliquer sur **Ouvrir la fenêtre**. Aucune sélection préalable. | La barre de titre permet de déplacer la fenêtre, les bords permettent de la redimensionner. **Verrouiller** masque la barre et réduit le panneau. |
-| **Fenêtre suivie** | Choisir le jeu par son exécutable et son titre dans **Source**. Sélectionner **Suivre la fenêtre**. Le bouton **Masquer** réduit le panneau sur demande (**Jouer** en 1.2). | La lentille suit la zone cliente en pixels physiques. Elle est traversante dès le départ. Réduire la cible ou passer à une autre application suspend la capture. Revenir au jeu la réactive. |
-| **Plein écran** | Choisir l’échelle de calcul, puis **Activer le plein écran**. La version locale laisse les réglages ouverts. La 1.2 publiée les réduit. | Le traitement couvre l’application au centre de l’écran en diffusion, ou le moniteur entier en capture locale. **Ctrl + Alt + L** affiche ou masque le panneau au-dessus du rendu. **Ctrl + Alt + F** revient à l’affichage précédent. |
+| **Fenêtre suivie** | Choisir le jeu par son exécutable et son titre dans **Source**. Sélectionner **Suivre la fenêtre**. Le bouton **Masquer** réduit le panneau sur demande. | La lentille suit la zone cliente en pixels physiques. Elle est traversante dès le départ. Réduire la cible ou passer à une autre application suspend la capture. Revenir au jeu la réactive. |
+| **Plein écran** | Choisir l’échelle de calcul, puis **Activer le plein écran**. Le panneau reste ouvert. **Masquer** le réduit sur demande. | Le traitement couvre l’application au centre de l’écran en diffusion, ou le moniteur entier en capture locale. **Ctrl + Alt + L** affiche ou masque le panneau au-dessus du rendu. **Ctrl + Alt + F** revient à l’affichage précédent. |
 
 **Bureau à distance** est activé au lancement dans **Direct → Rendu**. Le panneau, la fenêtre et le résultat restent visibles dans les captures du bureau Windows. En mode flottant, les clics traversent le centre dès l’ouverture. Faire glisser la fenêtre transparente sur le jeu, la photo ou la vidéo. DLSS5IT privilégie l’application sous le centre et traite une seule fenêtre à la fois. La partie qui dépasse reste transparente. La capture par fenêtre peut montrer des parties de l’application recouvertes par une autre fenêtre. Sans source compatible, la barre reste disponible. Le fond d’écran et la barre des tâches ne sont pas traités.
 
@@ -113,7 +115,7 @@ Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. 
 
 <a id="indicateurs"></a>
 
-### Raccourci et indicateurs de la version locale après la 1.2
+### Raccourci et indicateurs
 
 **Direct → Rendu → Raccourci** permet de remplacer la bascule **Ctrl + Alt + E**. Cliquer sur la combinaison puis appuyer sur une touche, par exemple **F8**, seule ou avec Ctrl, Alt ou Maj. **Échap** annule. Les touches réservées et les conflits sont signalés. Une touche seule est réservée à DLSS5IT pendant toute la capture, même si l’effet est éteint. Choisir une touche que le jeu n’utilise pas. Si une autre application l’occupe au démarrage, le bouton **Traitement neuronal** reste utilisable.
 
@@ -158,7 +160,7 @@ Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures d
 
 **Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinit.**. Une coupe détectée réamorce le calcul depuis la scène courante. **Figer l’image** immobilise la source. La boucle peut continuer sur cet original. Pour examiner une passe précise, désactiver la boucle et choisir le nombre de passes.
 
-**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v6.txt` pour la version locale. En son absence, DLSS5IT recherche les formats 5 à 1, dans cet ordre, sans écraser les anciens fichiers. Les profils incluent les réglages de cadence, les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
+**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v6.txt`. En son absence, DLSS5IT recherche les formats 5 à 1, dans cet ordre, sans écraser les anciens fichiers. Les profils incluent les réglages de cadence, les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
 
 **Réinitialiser les réglages** (*Reset settings*) rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La capture en cours continue. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
 
@@ -195,7 +197,7 @@ Les images du bureau restent en mémoire, sauf export volontaire. Les journaux d
 
 ## Compiler et vérifier
 
-Le [rapport de validation](VALIDATION.md#comparaison-live) détaille les essais de comparaison, de gel et de partage GPU. Les commandes ci-dessous créent une compilation de test de la version 1.2. Pour reconstruire également l’extension, consulter le [guide de compilation ReShade](FLUX-GPU.md#jeux).
+Le [rapport de validation](VALIDATION.md#comparaison-live) détaille les essais de comparaison, de gel et de partage GPU. Les commandes ci-dessous créent une compilation de test de la version 1.3. Pour reconstruire également l’extension, consulter le [guide de compilation ReShade](FLUX-GPU.md#jeux).
 
 Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit CUDA. L’option `-Optical` prépare également les en-têtes NVIDIA. Sans cette option, seul l’interrupteur matériel devient indisponible. Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
 

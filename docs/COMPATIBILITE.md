@@ -1,4 +1,4 @@
-# DLSS5IT 1.2 · Compatibilité des trois modes
+# DLSS5IT 1.3 · Compatibilité des trois modes
 
 [Guide](STUDIO.md) · [Validation](VALIDATION.md) · [Performances](PERFORMANCES.md) · [Sources](SOURCES.md)
 
@@ -6,13 +6,15 @@
 
 ## Cartes graphiques
 
-Sous Windows 11 x64, DLSS5IT 1.2 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont la compatibilité avec le [modèle requis](../README.md#add-your-own-dll) est probable. Les tests matériels ont porté sur la **GeForce RTX 4090**. Il reste à confirmer le rendu et les performances sur les autres cartes.
+Sous Windows 11 x64, DLSS5IT 1.3 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont la compatibilité avec le [modèle requis](../README.md#add-your-own-dll) est probable. Les tests matériels ont porté sur la **GeForce RTX 4090**. Il reste à confirmer le rendu et les performances sur les autres cartes.
 
-## Capture Windows et GPU direct en 1.2
+## Capture Windows et GPU direct
 
 La capture Windows fonctionne dans les trois modes sans extension. Pour essayer l’[entrée GPU directe](FLUX-GPU.md#essayer-la-source-autonome), lancer `DLSS5IT-Source.exe` depuis le dossier extrait. Pour les jeux x64 en SDR qui l’autorisent, le sous-dossier `ReShade` contient l’[extension facultative](FLUX-GPU.md#jeux) et sa licence.
 
 Les essais de [comparaison dans Direct](VALIDATION.md#comparaison-live) couvrent les trois modes. Les essais [DirectX 11](VALIDATION.md#jeu-d3d11), [DirectX 12 et Vulkan](VALIDATION.md#jeux-explicites) utilisent le jeu de test Gate Run sur RTX 4090. La compatibilité avec chaque jeu tiers reste à vérifier.
+
+Les [réglages de cadence](CADENCE.md) ont été testés sur des sources contrôlées. La génération d’images utilise l’interpolation D3D12 de DLSS5IT, sans DLL supplémentaire. À une taille interne de 64 × 64 exactement, une [protection](VALIDATION.md#stabilite) suspend le traitement neuronal. Augmenter l’échelle ou agrandir la source pour le rétablir.
 
 ## Archives 1.0 · Essais des trois modes
 

@@ -1,22 +1,24 @@
-# DLSS5IT 1.2 · Feuille de route
+# DLSS5IT 1.3 · Feuille de route
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.2 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.2/DLSS5IT-1.2-windows-x64.zip) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.3 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.3/DLSS5IT-1.3-windows-x64.zip) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
 
-**La version 1.2 permet de comparer les passes sans quitter Direct et de recevoir les images d’une application compatible directement sur le GPU.** La fenêtre flottante, le suivi et le plein écran fonctionnent aussi avec la capture Windows. [Guide d’utilisation](docs/STUDIO.md) · [Compatibilité GPU](docs/COMPATIBILITE.md#gpu) · [Régler les trois effets](docs/STUDIO.md#effets) · [Mesures de latence](docs/LATENCE.md).
+**La version 1.3 ajoute l’échelle automatique, la demi-cadence et la génération d’images jusqu’à 6×.** Ces trois options expérimentales sont disponibles en fenêtre flottante, en suivi de fenêtre et en plein écran. [Guide d’utilisation](docs/STUDIO.md) · [Compatibilité GPU](docs/COMPATIBILITE.md#gpu) · [Régler les trois effets](docs/STUDIO.md#effets) · [Mesures de latence](docs/LATENCE.md).
 
-## Après la 1.2 · Développement local
+<a id="version-1-3"></a>
 
-Le [panneau reste ouvert](docs/STUDIO.md#indicateurs) en plein écran. Le raccourci de l’effet, le témoin DLSS5 ON et le compteur FPS / ms GPU sont configurables. Les deux indicateurs sont facultatifs et indépendants. La 1.2 publiée reste inchangée.
+## Version 1.3 · Cadence, commandes et stabilité
 
-Le [diagnostic des DLL au démarrage](docs/STUDIO.md#dll-au-démarrage-de-la-version-locale) indique où remettre l’adaptateur et le modèle. Le panneau peut s’ouvrir sans modèle et la vérification d’empreinte reste obligatoire avant le premier calcul.
+Le [panneau reste ouvert](docs/STUDIO.md#indicateurs) en plein écran. Le raccourci de l’effet, le témoin DLSS5 ON et le compteur FPS / ms GPU sont configurables. Les deux indicateurs sont facultatifs et indépendants.
 
-**Stabilité après la [revue contradictoire](docs/reviews/2d2b5da/README.md).** Les huit défauts reproduits ont un correctif et des [tests de régression](docs/VALIDATION.md#stabilite). La paire de calcul 64 × 64 reste bloquée après l’incident GPU. Direct restitue l’original à cette taille. La cause de la perte du périphérique reste à établir avant toute levée de cette protection.
+Le [diagnostic des DLL au démarrage](docs/STUDIO.md#dll-au-démarrage) indique où remettre l’adaptateur et le modèle. Le panneau peut s’ouvrir sans modèle et la vérification d’empreinte reste obligatoire avant le premier calcul.
 
-Avant publication, vérifier les transitions sur un vrai bureau distant, observer les images de même horodatage pendant le suivi Windows et mesurer les présentations effectivement acceptées à 60 Hz. Conserver les tests avec le modèle privé hors de CTest.
+**Stabilité après la [revue contradictoire](docs/reviews/2d2b5da/README.md).** Les huit défauts reproduits ont un correctif et des [tests de régression](docs/VALIDATION.md#stabilite). Depuis l’incident GPU, Direct affiche la source originale si le plafond de calcul donne exactement 64 × 64 pixels. La cause de la perte du périphérique reste à établir avant toute levée de cette protection.
+
+**Essais restant à mener.** Vérifier les transitions sur un vrai bureau distant, observer les images de même horodatage pendant le suivi Windows et mesurer les présentations effectivement acceptées à 60 Hz. Conserver les tests avec le modèle privé hors de CTest.
 
 **Priorité aux jeux réels.** Un utilisateur signale un débit très faible dans *THE FINALS* sur RTX 4090. Le [protocole de test](docs/LATENCE.md#jeux-reels) commence par la capture Windows sans extension. Mesurer aussi un jeu hors ligne qui autorise le partage GPU et conserver les résultats de Gate Run comme témoin. La lenteur signalée reste à reproduire.
 
-### V2 · Budget GPU et génération d’images en local
+### Budget GPU et génération d’images
 
 Les trois sorties de Direct utilisent les [réglages de cadence](docs/CADENCE.md). Chaque option démarre désactivée. L’utilisateur garde le choix du nombre de passes et des dimensions de sortie. Les nouvelles fonctions s’exécutent dans DLSS5IT, sans installation dans le jeu ni redistribution de modèles.
 
@@ -46,13 +48,13 @@ L’archive Windows de la [version 1.2](https://github.com/therealshulgin/dlss5i
 
 ## V2 · Travaux à venir
 
-La version 1.2 intègre déjà le partage GPU et la comparaison dans Direct. Les étapes ci-dessous précisent ce qui reste à développer ou à vérifier pour la V2.
+Après le partage GPU et la comparaison introduits en 1.2, la 1.3 apporte les réglages de cadence. Les étapes ci-dessous précisent ce qui reste à développer ou à vérifier pour la V2.
 
 | Ordre | Travail prévu | Comment le vérifier |
 |---|---|---|
 | 1 | **Étendre les mesures de latence.** Étudier les variations de Vulkan Mailbox à 60 images/s. Compléter le [rapport Gate Run](tools/game-report.ps1) par un graphique intégré qui distingue capture, calcul et attente de présentation. | Mesurer à 1080p et une passe sur une source marquée, un ancien jeu et un émulateur. Viser une médiane sous 20 ms entre présentations sur les sources compatibles. Publier aussi le p95, la proportion sous 20 ms et le débit réel. Mesurer séparément le délai à l’écran avec une caméra rapide. |
 | 2 | **Élargir les intégrations GPU.** Tester d’autres jeux autorisant les extensions et d’autres configurations Vulkan. Intégrer le [producteur de texture](docs/FLUX-GPU.md) à un émulateur ou à un lecteur vidéo volontaire. | Faire tourner les deux chemins sur la même séquence. Comparer les pixels, le décalage et la charge GPU. Vérifier la déconnexion et la reprise sans injection dans le jeu. |
-| 3 | **Qualifier les réglages de cadence en jeu.** La [version locale](docs/CADENCE.md) ajuste déjà l’échelle, réutilise la correction et interpole jusqu’à 6×. | Alterner scènes simples et chargées, mesurer les oscillations et comparer les profils sur le même parcours. Contrôler les détails fins et les textes en mouvement. |
+| 3 | **Qualifier les réglages de cadence en jeu.** La [version 1.3](docs/CADENCE.md) ajuste déjà l’échelle, réutilise la correction et interpole jusqu’à 6×. | Alterner scènes simples et chargées, mesurer les oscillations et comparer les profils sur le même parcours. Contrôler les détails fins et les textes en mouvement. |
 | 4 | **Profils par application.** Mémoriser l’échelle, les effets, les zones du HUD et les raccourcis par jeu. Permettre l’import et l’export locaux. | Alterner deux jeux, redimensionner leurs fenêtres et relancer DLSS5IT. Retrouver les bons réglages sans démarrer de capture à l’insu de l’utilisateur. |
 | 5 | **HUD et sous-titres adaptatifs.** Suggérer des masques à partir des éléments fixes et du texte, avec validation et retouche manuelles. | Tester un HUD animé, des barres noires et des sous-titres intermittents. Contrôler que les pixels protégés restent intacts et que les masques disparaissent lors d’un changement de scène. |
 | 6 | **Étendre les essais de dérive.** Rejouer les cinq réglages de passes sur une même scène dans chaque mode. | Sur les trois modes, comparer 1, 3, 10, 20 puis 100 passes, figer une image et reprendre la capture. Vérifier le cadrage commun, les zones protégées sur les deux vues et le contenu du PNG. |

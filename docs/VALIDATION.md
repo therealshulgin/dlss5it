@@ -2,7 +2,7 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
-## Développement local après 1.2
+## Version 1.3 · Cadence et stabilité
 
 <a id="stabilite"></a>
 ### Correctifs de la revue du 27 décembre
@@ -37,13 +37,17 @@ ctest --test-dir build/Stability-Final -C Release --repeat until-fail:3 -R 'gpu-
 
 Le premier essai de reprise a planté pendant une compilation où la structure partagée `Status` venait de changer. Une recompilation des dépendances puis une compilation dans un répertoire neuf ont réussi. L’échec initial n’a pas été reproduit avec les binaires reconstruits ensemble.
 
-### Contrôles précédents
+### Contrôles de publication de la 1.3
 
-**Diagnostic des DLL.** Les six cas de `pwsh -File tests/startup_dlls.ps1 -Bin build/Live-V2/Release` passent sur des copies isolées de la compilation de production. Le test ouvre brièvement des fenêtres Windows. Il vérifie l’alerte groupée en français, l’absence de l’adaptateur seul malgré une copie dans le répertoire de travail, l’ouverture du panneau sans modèle avec `--direct`, la reprise après restauration des deux fichiers, le rejet d’un adaptateur corrompu et le démarrage sans alerte avec les deux chemins présents. Un fichier vide tient lieu de modèle pour tester la présence sans lancer d’inférence.
+**Diagnostic des DLL.** Les six cas de `pwsh -File tests/startup_dlls.ps1 -Bin build/Release-1.3/Release` passent sur des copies isolées de la compilation de production. Le test ouvre brièvement des fenêtres Windows. Il vérifie l’alerte groupée en français, l’absence de l’adaptateur seul malgré une copie dans le répertoire de travail, l’ouverture du panneau sans modèle avec `--direct`, la reprise après restauration des deux fichiers, le rejet d’un adaptateur corrompu et le démarrage sans alerte avec les deux chemins présents. Un fichier vide tient lieu de modèle pour tester la présence sans lancer d’inférence.
+
+**Interface.** Le test `--design-test` de la version 1.3 a produit les captures du panneau anglais et de l’éditeur de HUD du README sur une mire interne. Les changements de langue, le raccourci de l’effet, la réinitialisation et le choix de la cible 120 i/s avec demi-cadence et génération 6× ont réussi. Les 16 tests CTest passent également sur la 1.3.
+
+### Contrôles précédents
 
 Le binaire instrumenté refuse également l’adaptateur de la révision `88e8558`, qui ne fournit pas `resizeWithin`. Les tests `--missing-test` et `--variant-test` confirment séparément le refus du modèle absent ou d’empreinte inattendue à la première demande de calcul.
 
-Le [rapport de cadence](CADENCE.md) décrit le banc de résolution dynamique, de demi-cadence et de génération locale jusqu’à 6×. Les 14 tests CTest passent, dont sept tests GPU. Les essais supplémentaires avec le modèle privé sont lancés séparément. Le test `--design-test` vérifie les commandes sur le panneau compact en français, les clics pour activer les deux options, choisir 120 i/s et 6×, et la réinitialisation. Le test `--profile-test` vérifie la restauration des trois profils au format 6.
+Le [rapport de cadence](CADENCE.md) décrit le banc de résolution dynamique, de demi-cadence et de génération locale jusqu’à 6×. Au premier jalon, les 14 tests CTest ont réussi, dont sept tests GPU. La suite actuelle comprend les deux [tests de régression supplémentaires](#stabilite). Les essais supplémentaires avec le modèle privé sont lancés séparément. Le test `--design-test` vérifie les commandes sur le panneau compact en français, les clics pour activer les deux options, choisir 120 i/s et 6×, et la réinitialisation. Le test `--profile-test` vérifie la restauration des trois profils au format 6.
 
 <a id="comparaison-live"></a>
 
@@ -68,7 +72,7 @@ Le test `--floating-compare-test` utilise une vidéo dédiée placée sous la fe
 
 Après intégration de l’extension, les cinq parcours passent à nouveau. Le contrôle de suivi et de plein écran se trouve dans `local/cache/window-test-12448.log`. Les quatre journaux du processus 54260 sous `runs/sources-20261227-*` couvrent la démo autonome, la diffusion complète, puis la comparaison flottante par GPU et par Windows. Les 12 contrôles CTest réussissent, dont le [test des formats et des demandes](../tests/game_frame_tests.cpp) qui couvre RGBA8 et BGRA8 linéaires et sRGB, alpha, état du périphérique, tailles impaires, adaptateurs et fermeture du dernier lecteur. Les essais du moteur T1 à T4, les séries de 20, 50 et 100 passes, la gestion d’un échec d’export et la reprise après perte simulée du périphérique passent également.
 
-## Après la 1.2 · Panneau, raccourci et indicateurs
+## Version 1.3 · Panneau, raccourci et indicateurs
 
 Contrôles du 27 décembre 2026 après les retours sur la 1.2, RTX 4090, Windows 11, écran 3 840 × 2 160 à 250 %. Les tests manipulent les fenêtres du banc et ses préférences isolées. Les mesures sur *THE FINALS* restent [à réaliser](LATENCE.md#jeux-reels).
 

@@ -1,8 +1,8 @@
-# Cadence de rendu · Développement local après la 1.2
+# DLSS5IT 1.3 · Cadence de rendu
 
 [Guide de Direct](STUDIO.md) · [Roadmap](../ROADMAP.md) · [Mesures de latence](LATENCE.md)
 
-Les trois réglages sont indépendants. Les profils existants démarrent en mode manuel, à pleine cadence et sans interpolation. L’archive publique 1.2 reste inchangée.
+Les trois réglages expérimentaux sont indépendants. À la première utilisation ou lors de la migration des profils de la 1.2, DLSS5IT démarre à échelle manuelle, à pleine cadence et sans interpolation.
 
 ## Chaîne de traitement
 
@@ -97,4 +97,4 @@ L’âge va de l’horodatage de publication GPU à l’instant précédant le `
 - Avec la capture Windows de la fenêtre de test et Optical Flow, 16 captures demandent huit calculs. Le recadrage flottant et le flux complet sont simulés par les paramètres de sortie du moteur. Sur chacun de ces deux chemins à deux passes, 16 captures donnent 16 calculs et 16 intermédiaires.
 - L’[essai de suivi visible](../tests/gpu_source_test.hpp) vérifie séparément le passage entre capture Windows et partage GPU, le redimensionnement de la source à 800 × 450, le gel, la comparaison et la reprise. En fin d’essai, la fenêtre reste suivie avec les trois réglages activés et 13 images intermédiaires envoyées en mode 2×. Journal local `runs/sources-20261227-230203-962-59156/1-gpu/ui-test.log`.
 
-Avant publication, mesurer le défilement, les contours en mouvement et la stabilité du HUD dans un jeu hors ligne, sur écran rapide puis sur le bureau distant. Refaire le test plein écran visible en 4K. Conserver un essai à cadence de source identique pour quantifier le seul surcoût de chaque multiplicateur.
+**Essais restant à mener.** Mesurer le défilement, les contours en mouvement et la stabilité du HUD dans un jeu hors ligne, sur écran rapide puis sur le bureau distant. Refaire le test plein écran visible en 4K. Conserver un essai à cadence de source identique pour quantifier le seul surcoût de chaque multiplicateur.

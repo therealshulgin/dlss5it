@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.2/DLSS5IT-1.2-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
+  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.3/DLSS5IT-1.3-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
   <a href="#live">Live</a> ·
   <a href="#build">Build</a> ·
   <a href="#add-your-own-dll">Bring your own DLL</a> ·
@@ -20,9 +20,13 @@
 
 [![DLSS5IT Live in English with Floating window selected, direct GPU input enabled and the Open window button](docs/images/live.png)](docs/images/live.png)
 
-**Source build after 1.2.** Going full screen now keeps the settings panel open. Choose **Hide panel** or press **Ctrl + Alt + L** to hide it. In **Live → Rendering**, click **Effect key** and press a key such as **F8** to replace **Ctrl + Alt + E**. The key is reserved only during capture. Under **On-screen indicators**, choose a top corner and independently enable **DLSS5 ON indicator** for tracking and full screen or **FPS and GPU time** in any mode. Both are off by default. These changes are local to the source build until the next release.
+## New in 1.3
 
-**Experimental performance controls in the local build.** Open **Live → Rendering**. All three options start off and can be used independently.
+**Keep the controls open in full screen.** Choose **Hide panel** or press **Ctrl + Alt + L** when you're ready to play. In **Live → Rendering**, click **Effect key** and press a key such as **F8** to replace **Ctrl + Alt + E**. DLSS5IT reserves the key only during capture.
+
+**See when the effect is active.** Under **On-screen indicators**, choose a top corner and enable **DLSS5 ON indicator** for tracking and full screen or **FPS and GPU time** in any mode. Both are optional and off by default.
+
+**Tune performance in Live → Rendering.** These three experimental options are independent and off by default.
 
 | Control | What it changes |
 |---|---|
@@ -32,9 +36,9 @@
 
 Interpolation adds latency. For fast games, try Half Rate alone first. **Statistics** distinguishes source FPS, neural processing rate and submissions to DXGI. A display can show fewer frames than the app submits. [Details and test protocol](docs/CADENCE.md).
 
-**Small windows in local builds.** A GPU hang occurred during a test at an internal resolution of 64 × 64. Live temporarily shows the original image if the scale ceiling would produce exactly that size. Increase **Scale** or enlarge the source to resume the effect. Auto scale avoids this size whenever the ceiling allows it. [Regression tests and remaining checks](docs/VALIDATION.md#stabilite).
+**Small windows.** A GPU hang occurred during a test at an internal resolution of 64 × 64. Live temporarily shows the original image if the scale ceiling would produce exactly that size. Increase **Scale** or enlarge the source to resume the effect. Auto scale avoids this size whenever the ceiling allows it. [Regression tests and remaining checks](docs/VALIDATION.md#stabilite).
 
-## New in 1.2
+## Capture and comparison
 
 - **Direct GPU input** reads a shared texture from a compatible app or the optional [ReShade add-on for DirectX 11, DirectX 12 and Vulkan games](#game-capture). To try it without modifying a game, run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. Watch the status bar switch between **Direct GPU** and **Windows capture**.
 - **Compare passes in Live.** Turn on **Compare** to see how the picture changes between passes. Try the split view on a moving scene or freeze a frame to inspect a small detail. The [same controls](docs/STUDIO.md#comparer) work in the floating window, tracked window and full screen.
@@ -47,13 +51,13 @@ On **Windows 11 x64**, DLSS5IT should work with **GeForce RTX 40 Series and newe
 
 ## Get started on Windows
 
-1. Download **DLSS5IT-1.2-windows-x64.zip** from the [1.2 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) and extract it to a writable folder. The ZIP includes Optical Flow, a sample GPU source and an optional ReShade add-on.
+1. Download **DLSS5IT-1.3-windows-x64.zip** from the [1.3 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) and extract it to a writable folder. The ZIP includes Optical Flow, a sample GPU source and an optional ReShade add-on.
 2. [Verify your model](#add-your-own-dll) and place it in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
 3. Open **DLSS5IT.exe** and try the [floating window](#floating-window). If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
-**Local builds after 1.2** list missing DLSS5IT files and their full paths in one dialog at startup. Restore `lens-nvngx.dll` from the matching ZIP and select **Retry**. If only `nvngx_dlssnr.dll` is missing, select **OK** to open the panel. You can add your model before starting neural rendering. The built-in frame generator uses local D3D12 interpolation and needs no extra DLL.
+**Missing a DLL?** The startup dialog lists missing files and their full paths. Restore `lens-nvngx.dll` from the matching ZIP and select **Retry**. If only `nvngx_dlssnr.dll` is missing, select **OK** to open the panel. You can add your model before starting neural rendering. The built-in frame generator uses local D3D12 interpolation and needs no extra DLL.
 
-**Upgrading from 1.1?** Close DLSS5IT and keep your `local` folder. If you extract the ZIP to a new folder, copy your private model and `local\preferences-v3.txt` to the same locations there. Version 1.2 reads those profiles and saves changes in `preferences-v4.txt`.
+**Upgrading from 1.2?** Close DLSS5IT and keep your `local` folder. Extract the full ZIP so the app and adapter match. For a separate install, copy your private model and `local\preferences-v4.txt` to the same locations in the new folder. Version 1.3 reads existing profiles and saves changes in `preferences-v6.txt`.
 
 ## Live
 
@@ -63,7 +67,7 @@ Move the window by its title bar and resize it by the edges. The floating result
 
 Use **Opacity** to blend the processed image with the original, or press **Ctrl + Alt + E** to switch between them. Once the window is in place, press **Ctrl + Alt + L** to lock it, hide the title bar and send clicks to the app underneath. Press the shortcut again to move or resize it.
 
-To follow a moving or resizable game, select **Track window**, choose the **Source** and click **Start tracking**. Tracking pauses when the app is minimized or loses the foreground to another app. To cover the display, choose **Full screen → Go full screen**. Press **Ctrl + Alt + L** to bring the panel back.
+To follow a moving or resizable game, select **Track window**, choose the **Source** and click **Start tracking**. Tracking pauses when the app is minimized or loses the foreground to another app. To cover the display, choose **Full screen → Go full screen**. The panel stays open. **Back** returns to the previous mode even while waiting for a source.
 
 ### Rendering and HUD protection
 
@@ -81,7 +85,7 @@ For the whole desktop on a local monitor, stop capture and turn **Remote desktop
 
 ## Build
 
-The [Windows download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) includes the app and the optional game add-on. Follow the steps below if you want to compile them yourself.
+The [Windows download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) includes the app and the optional game add-on. Follow the steps below if you want to compile them yourself.
 
 Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK. The tested SDK is `10.0.26100.0`.
 
@@ -181,7 +185,7 @@ Open **DLSS5IT.exe** in the extracted folder. Opening the panel does not start d
 | While capturing | Action |
 |---|---|
 | **Ctrl + Alt + X** | Stop capture and restore the panel |
-| **Ctrl + Alt + E** | Toggle neural rendering. Configurable in the source build |
+| **Ctrl + Alt + E** | Toggle neural rendering. Customize it under **Live → Rendering → Effect key** |
 | **Ctrl + Alt + Page Up / Page Down** | Add or remove one pass, from 1 to 100 |
 | **Ctrl + Alt + L** | Lock or unlock the floating window, or toggle the panel in the other modes |
 | **Ctrl + Alt + F** | Switch to full screen or return to the previous mode |
@@ -211,4 +215,4 @@ The engineering notes and measurement reports are in French.
 
 ## License
 
-DLSS5IT's original code is available under the [MIT License](LICENSE). The local build includes [two MIT-licensed headers from MFG-Unlocker](third_party/MFG-Unlocker/README.md) by Michael Robles. Keep `LICENSE-MFG-Unlocker.txt` with the executable. Third-party SDKs, libraries and the user-supplied model remain subject to their own terms. This is an independent project with no NVIDIA affiliation.
+DLSS5IT's original code is available under the [MIT License](LICENSE). The app includes [two MIT-licensed headers from MFG-Unlocker](third_party/MFG-Unlocker/README.md) by Michael Robles. Keep `LICENSE-MFG-Unlocker.txt` with the executable. Third-party SDKs, libraries and the user-supplied model remain subject to their own terms. This is an independent project with no NVIDIA affiliation.
