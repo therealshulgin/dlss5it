@@ -4,6 +4,25 @@
 
 **La fenêtre flottante reste au premier plan quand on déplace le panneau de réglages.** La version 1.1 conserve les trois modes de capture et s’ouvre sur **Direct**. Les essais ont été réalisés sur une GeForce RTX 4090, sous Windows 11 avec un moniteur SDR. [Compatibilité GPU](docs/COMPATIBILITE.md#gpu) · [Compiler et lancer l’application](README.md#build) · [Régler les trois effets](docs/STUDIO.md#effets) · [Validation du direct](docs/VALIDATION.md#effets-direct) · [Mesures de latence](docs/LATENCE.md).
 
+<a id="v2"></a>
+
+## V2 · Priorités proposées
+
+L’objectif est de rendre le direct plus réactif sur les jeux tout en gardant la liberté d’explorer les dérives à 10, 20 ou 100 passes. Ces propositions restent à valider. La 1.1 est la dernière version publiée.
+
+| Ordre | Amélioration | Comment la vérifier |
+|---|---|---|
+| 1 | **Mesurer la latence en jeu.** Distinguer capture, calcul et attente de présentation. Ajouter un graphique local et un export des percentiles. | Mesurer à 1080p et une passe sur une source marquée, un ancien jeu et un émulateur. Viser une médiane sous 20 ms entre présentations sur les sources compatibles. Publier aussi le p95, la proportion sous 20 ms et le débit réel. Mesurer séparément le délai à l’écran avec une caméra rapide. |
+| 2 | **Entrée GPU directe pour les applications compatibles.** Proposer un exemple de sortie par texture partagée pour un émulateur ou un lecteur vidéo volontaire. Conserver la capture Windows pour les autres sources. | Faire tourner les deux chemins sur la même séquence. Comparer les pixels, le décalage et la charge GPU. Vérifier la déconnexion et la reprise sans injection dans le jeu. |
+| 3 | **Débit cible facultatif.** Ajuster progressivement la résolution interne pour viser 30, 60 ou 120 images/s. Conserver un plancher d’échelle et le nombre de passes choisi. | Alterner scènes simples et chargées. Éviter les oscillations, signaler une cible inaccessible et conserver le mode manuel pour les séries expérimentales. |
+| 4 | **Profils par application.** Mémoriser l’échelle, les effets, les zones du HUD et les raccourcis par jeu. Permettre l’import et l’export locaux. | Alterner deux jeux, redimensionner leurs fenêtres et relancer DLSS5IT. Retrouver les bons réglages sans démarrer de capture à l’insu de l’utilisateur. |
+| 5 | **HUD et sous-titres adaptatifs.** Suggérer des masques à partir des éléments fixes et du texte, avec validation et retouche manuelles. | Tester un HUD animé, des barres noires et des sous-titres intermittents. Contrôler que les pixels protégés restent intacts et que les masques disparaissent lors d’un changement de scène. |
+| 6 | **Comparateur de dérive.** Depuis une image figée, épingler plusieurs passes et parcourir une carte des différences avec zoom synchronisé. | Rejouer une série 1×, 3×, 10×, 20× et 100×, exporter la planche et ses réglages, puis retrouver la même série. |
+| 7 | **Plusieurs écrans et HDR.** Gérer le passage entre moniteurs de DPI et de fréquence différents, puis qualifier une chaîne HDR séparée. | Déplacer la fenêtre en cours de traitement entre deux écrans. Contrôler le cadrage, les noirs et les hautes lumières sur des mires SDR et HDR. |
+| 8 | **Compatibilité et diagnostic local.** Étendre la matrice aux RTX 30, 40 et 50, portables compris. Expliquer les erreurs du pilote ou du modèle dès le démarrage. | Vérifier les trois modes et la reprise après perte de périphérique sur chaque configuration annoncée. Exporter un bilan sans image, chemin personnel ni DLL. |
+
+Les deux premières priorités vont de pair. Le [banc de capture Windows](docs/LATENCE.md#capture-windows) montre pourquoi la cadence du jeu et la file de présentation doivent être isolées avant de choisir le prochain chemin de capture.
+
 <a id="version-1-1"></a>
 
 ## DLSS5IT 1.1 · Fenêtre flottante et inspection d’images

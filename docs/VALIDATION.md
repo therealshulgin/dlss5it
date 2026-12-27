@@ -2,6 +2,18 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+## Capture Windows et nouvelle interface · version locale
+
+Le 27 décembre 2026, sous Windows 11 avec la RTX 4090, la compilation avec Optical Flow réussit les 11 tests CTest. Le [rapport de capture](LATENCE.md#capture-windows) compare séparément trois réglages de présentation en 1080p et les deux cadences du lecteur. Les mesures de diffusion concernent l’hôte Windows.
+
+| Essai | Résultat et trace locale |
+|---|---|
+| Fenêtre flottante en diffusion | Les trois lectures de la zone de 320 × 192 pixels donnent 61 440 correspondances exactes. La vidéo en pause reste recadrable, y compris au-dessus du panneau et en cas de couverture partielle. Reprise, suivi et plein écran réussis. `runs/sources-20261227-095256-865-67240/1-video/ui-test.log`. |
+| Trois modes et effets | 42 étapes sur 42, dont Optical Flow, stabilisation, HUD, combinaisons et boucle. `runs/sources-20261227-095306-450-67240/1-video/ui-test.log`. Le parcours à 1, 3, 10 et 20 passes en fenêtre flottante se termine avec les marqueurs attendus dans `runs/bench-67056-514072078`. |
+| Interface | Les tests de clic, changement de langue, zones protégées, réinitialisation et fenêtre compacte réussissent. Les trois profils sont préservés. Les captures anglaises du [README](../README.md) proviennent du rendu interne de cette compilation. `local/cache/design-test-65520.log` et `local/cache/profile-test-63532.log`. |
+| Superposition et suivi | Les bords de la fenêtre restent accessibles, le panneau réapparaît après le plein écran et la cible suivie est conservée après inspection. `local/cache/free-visibility-test-56908.log` et `local/cache/window-test-69320.log`. |
+| Compilation sans sondes | La démo locale termine ses dix passes et se ferme normalement avec le code 0. Processus 58736. |
+
 ## Optimisation locale après la 1.1
 
 Essais du 27 décembre 2026 sur la RTX 4090, sous Windows 11. Le [rapport de latence](LATENCE.md#flottante) détaille les comparaisons avec la 1.1 et leurs limites.
