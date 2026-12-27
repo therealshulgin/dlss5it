@@ -13,6 +13,9 @@
 namespace lens {
 namespace fs = std::filesystem;
 using Picture = std::shared_ptr<const Image>;
+using Stages = std::array<int,5>;
+inline constexpr Stages defaultStages{1,3,10,20,100};
+using Gallery = std::array<Picture,6>;
 inline constexpr int maxLivePasses = 100;
 
 struct Settings {
@@ -40,11 +43,14 @@ struct Settings {
 };
 
 enum class Task { Load, Demo, Restart, Step, Run, Loop, Stop, Reset, Review, Export,
+                  Explore, ExportGallery, Replay,
                   Live, Freeze, CloseLive, Refresh, PauseLive, StepLive, ResetLive, Reinitialize };
 struct Request {
     Task task;
     int number = 0;
     fs::path file;
+    Stages stages = defaultStages;
+    bool previewPass = true;
     Request(Task t, int i = 0, fs::path path = {}) : task(t), number(i), file(std::move(path)) {}
 };
 struct Viewport {
@@ -58,6 +64,7 @@ struct Viewport {
     bool paused = false;
     bool full = false;
     bool streaming = false;
+    bool preferDirect = true;
 };
 struct FrameSample {
     uint64_t frame, dropped, tick;
@@ -69,6 +76,7 @@ struct FrameSample {
     int passes;
     bool cut;
     double beforeCopyMs=0, flipMs=0;
+    bool directGpu=false;
 };
 #ifdef LENS_STUDIO_PROBES
 struct TestProbe {
@@ -82,8 +90,13 @@ struct TestProbe {
     std::vector<uint8_t> original, displayed;
 };
 #endif
+struct Recipe;
 struct Status {
     Picture original, image;
+    Gallery gallery{};
+    Stages stages = defaultStages;
+    bool exploring = false, directGpu = false;
+    std::shared_ptr<const Recipe> replay;
     std::string source, message, error;
     bool live = false, running = false, loop = false, busy = false, firstFrame = false;
     int step = 0, oldest = 0, latest = 0, goal = 0;

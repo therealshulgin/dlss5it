@@ -2,6 +2,7 @@
 #include "landscape.hpp"
 #include <type_traits>
 #include "preferences.hpp"
+#include "explorer.hpp"
 #include "ui_messages.hpp"
 #include "window_source.hpp"
 #ifdef LENS_UI_TEST
@@ -187,6 +188,7 @@ struct Panel {
     bool returnToWindow=false, returnLocked=false;
     bool resizeUi=false;
     bool streaming=true;
+    std::shared_ptr<const Recipe> appliedReplay;
     std::string lastSaved, preferenceNotice;
     ULONGLONG noticeUntil=0, nextAffinityCheck=0;
     WindowSource selectedWindow;
@@ -201,6 +203,7 @@ struct Panel {
     bool direct=false, waiting=false, finishing=false, close=false, extreme=false;
     int display=1;
     float zoomFactor=1;
+#include "explorer_ui.hpp"
     ImVec2 offset{};
     ImFont *bold = nullptr, *title = nullptr;
     std::string warning;
@@ -394,7 +397,9 @@ struct Panel {
         returnLocked=lens.wasLocked();
         // Queue the stop before hide() clears display affinity. Otherwise
         // a racing worker can discard the source of a pending freeze.
-        request(freeze ? Task::Freeze : Task::CloseLive);
+        Request action{freeze ? Task::Freeze : Task::CloseLive};
+        action.previewPass=!explorer;
+        request(std::move(action));
         lens.hide();
         finishing = true;
         waiting=false;
@@ -452,6 +457,17 @@ struct Panel {
             }
         }
         state = studio.state();
+        if (state.replay!=appliedReplay) {
+            appliedReplay=state.replay;
+            if (explorer && appliedReplay) {
+                explorerStages=appliedReplay->stages;
+                settings.feedback=appliedReplay->feedback;
+                settings.temporal=appliedReplay->temporal;
+                settings.model=appliedReplay->model;
+                const auto& m=settings.model;
+                extreme=std::max({m.intensity,m.tone,m.structure})>1;
+            }
+        }
         if (finishing && !state.live) finishing = false;
         if (lens.active()) {
             if (lens.locked() && !IsIconic(window)) lens.lock(false);
@@ -515,6 +531,25 @@ struct Panel {
             request({save ? Task::Export : Task::Load,0,path});
             if (!save) { zoomFactor=1; offset={}; }
         }
+    }
+
+    void explorerDialog(bool load) {
+        wchar_t path[32768]{};
+        if (!load) swprintf_s(path,L"DLSS5IT-%ls-%03d.png",prefs.english ? L"sheet" : L"planche",state.latest);
+        const auto folder=root/"runs";
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize=sizeof(dialog);
+        dialog.hwndOwner=window;
+        dialog.lpstrInitialDir=folder.c_str();
+        dialog.lpstrFilter=load ? L"DLSS5IT JSON\0*.png.json\0\0" : L"PNG\0*.png\0\0";
+        dialog.lpstrTitle=load ? (prefs.english ? L"Replay recipe" : L"Rejouer la recette")
+                               : (prefs.english ? L"Export sheet" : L"Exporter la planche");
+        dialog.lpstrDefExt=load ? L"json" : L"png";
+        dialog.lpstrFile=path;
+        dialog.nMaxFile=DWORD(std::size(path));
+        dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(load ? OFN_FILEMUSTEXIST : 0);
+        if (load ? GetOpenFileNameW(&dialog) : GetSaveFileNameW(&dialog))
+            request({load ? Task::Replay : Task::ExportGallery,0,path});
     }
 
     // Native ImGui controls retain keyboard focus and keyboard operation.
@@ -671,19 +706,45 @@ struct Panel {
                 ui::TextColored(muted,"{%d %s}",settings.livePasses,
                                 settings.livePasses==1 ? tr("pass","passe") : "passes");
             else ui::TextColored(muted,"{original}");
+            ui::SameLine(0,u(14));
+            ui::BeginDisabled(finishing || state.busy || state.running ||
+                              (lens.active() ? !lens.current(state) : !state.original));
+            if (button(tr("Explore →","Explorer →"),106,0,30)) openExplorer();
+#ifdef LENS_UI_TEST
+            liveExplorerPoint=explorerItemCenter();
+#endif
+            ui::EndDisabled();
+            if (ui::IsItemHovered())
+                ui::SetTooltip("%s",lens.active() ?
+                    tr("Freeze this frame and compare passes.","Figer cette image et comparer les passes.") :
+                    tr("Compare passes on a scene or PNG.","Comparer les passes sur une scène ou un PNG."));
         } else {
             ui::BeginDisabled(finishing || state.live || state.busy);
             if (button(tr("Back to live","Retour au direct"),158,1,39)) {
                 if (state.running) request(Task::Stop);
+                if (explorer) {
+                    explorer=false;
+                    releaseExplorer();
+                }
                 if (canResume) resumeLens();
                 // Allow picking a new source if the tracked app closed.
                 direct=true;
                 if (!lens.active()) canResume=false;
             }
+#ifdef LENS_UI_TEST
+            backToLivePoint=explorerItemCenter();
+#endif
             ui::EndDisabled();
             if (canResume && ui::IsItemHovered())
                 ui::SetTooltip("%s",tr("Resume capture and clear the pass history.",
                                        "Reprendre la capture et effacer l’historique des passes."));
+            if (explorer) {
+                ui::SameLine(0,u(14));
+                ui::PushFont(bold);
+                ui::TextColored(accent,"%s",ui::GetWindowWidth()<u(1150) ? tr("Explorer","Explorateur") :
+                    tr("Hallucination explorer","Explorateur d’hallucinations"));
+                ui::PopFont();
+            }
         }
         const float right=ui::GetWindowWidth()-u(124);
         const bool compact=ui::GetWindowWidth()<u(1080);
@@ -719,9 +780,20 @@ struct Panel {
             ui::SameLine();
             if (button(tr("Open PNG","Ouvrir PNG"),116,0,30)) fileDialog(false);
             ui::SameLine();
-            if (button(tr("Export","Exporter"),116,0,30)) fileDialog(true);
-            if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Save a PNG and its settings in a separate .png.json file.",
-                                                            "Enregistrer le PNG et ses réglages dans un fichier .png.json."));
+            if (explorer) {
+                if (button(tr("← Series","← Série"),116,0,30)) {
+                    if (state.exploring) request(Task::Reset);
+                    explorer=modelPage=false;
+                    releaseExplorer();
+                }
+#ifdef LENS_UI_TEST
+                leaveExplorerPoint=explorerItemCenter();
+#endif
+            } else {
+                if (button(tr("Export","Exporter"),116,0,30)) fileDialog(true);
+                if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Save a PNG and its settings in a separate .png.json file.",
+                                                                "Enregistrer le PNG et ses réglages dans un fichier .png.json."));
+            }
             ui::EndDisabled();
         } else {
             ui::SameLine(right-u(459));
@@ -887,6 +959,10 @@ struct Panel {
     }
 
     void laboratory() {
+        if (explorer) {
+            explorerPanel();
+            return;
+        }
         const char* names[]{tr("Before","Avant"),tr("Compare","Comparer"),tr("After","Après")};
         int index=0;
         for (auto label : names) {
@@ -894,6 +970,16 @@ struct Panel {
             ++index;
             ui::SameLine();
         }
+        ui::BeginDisabled(state.running || state.busy);
+        if (button(tr("Explore →","Explorer →"),106,0,30)) openExplorer();
+#ifdef LENS_UI_TEST
+        explorerPoint=explorerItemCenter();
+#endif
+        ui::EndDisabled();
+        if (ui::IsItemHovered())
+            ui::SetTooltip("%s",tr("Compare five checkpoints from this source image.",
+                                   "Comparer cinq jalons à partir de cette image source."));
+        ui::SameLine();
         ui::SetCursorPosX(ui::GetWindowWidth()-u(93));
         if (button(std::format("{:.0f} %##zoom",zoomFactor*100).c_str(),92,0,30)) {
             offset={}; zoomFactor=1;
@@ -1112,9 +1198,9 @@ struct Panel {
                  state.fps,state.gpuMs,state.p95,state.postAcquireMs);
         if (ui::IsItemHovered())
             ui::SetTooltip(tr("Time from frame acquisition to the presentation call.\n"
-                              "Excludes source, compositor and display latency. WGC timestamp %+.1f ms.",
+                              "Excludes source, compositor and display latency. Frame age %+.1f ms.",
                               "Après capture : de l’acquisition à l’appel de présentation.\n"
-                              "Hors délai de la source, du compositeur et de l’écran. Horodatage WGC %+.1f ms."),state.age);
+                              "Hors délai de la source, du compositeur et de l’écran. Âge de l’image %+.1f ms."),state.age);
         ui::TextColored(muted,tr("%llu unique  ·  %llu dropped  ·  %u MiB VRAM  ·  %u MiB RAM",
                                  "%llu distinctes  ·  %llu écartées  ·  %u Mio VRAM  ·  %u Mio RAM"),
                         state.distinct,state.dropped,state.vram,state.ram);
@@ -1229,9 +1315,11 @@ struct Panel {
         hudIndex=0;
         opacity=100;
         showStats=true;
+        lens.preferDirect=true;
         display=1;
         zoomFactor=1;
         offset={};
+        resetExplorer();
         studio.update(settings,lens.view());
         savePreferences(); // Current session only, never overwrite a named profile.
         preferenceNotice="Réglages réinitialisés";
@@ -1290,7 +1378,9 @@ struct Panel {
         auto& m=settings.model;
         const float half=(avail()-8)*.5f;
         ui::PushFont(bold);
-        if (button(direct ? tr("Rendering","Rendu") : tr("Series","Série"),half,modelPage ? 0 : 2,35)) modelPage=false;
+        const auto* mainLabel=direct ? tr("Rendering","Rendu") :
+                              explorer ? tr("Explorer","Explorateur") : tr("Series","Série");
+        if (button(mainLabel,half,modelPage ? 0 : 2,35)) modelPage=false;
         ui::SameLine();
         if (button(tr("Model","Modèle"),-1,modelPage ? 2 : 0,35)) modelPage=true;
         ui::PopFont();
@@ -1304,6 +1394,7 @@ struct Panel {
                    corner.y-ui::GetFontSize()*.5f,rail);
             ui::PopFont();
         };
+        if (!direct && explorer && !modelPage) { explorerControls(group); return; }
         auto presets=[&](int& count) {
             const float size=(avail()-32.f)/5.f;
             for (const int n : {1,3,5,10,20}) {
@@ -1319,6 +1410,11 @@ struct Panel {
                       "Processes one app at a time. Turn off to process the entire desktop locally.",
                       "Garder DLSS5IT visible dans Moonlight, Parsec et les partages d’écran.\n"
                       "Une application à la fois. Désactiver pour traiter le bureau complet en local."));
+            ui::EndDisabled();
+            ui::BeginDisabled(!streaming && mode!=ViewMode::Track);
+            toggle(tr("Prefer direct GPU input","Priorité au GPU direct"),lens.preferDirect,
+                   tr("Read a shared texture from compatible apps. Other sources use Windows capture.",
+                      "Lire la texture partagée des applications compatibles. Les autres utilisent la capture Windows."));
             ui::EndDisabled();
             toggle(tr("Neural rendering","Traitement neuronal"),settings.effect,
                    tr("Turn off to see the original source.  Ctrl + Alt + E",
@@ -1396,7 +1492,7 @@ struct Panel {
             toggle(tr("Temporal history","Historique temporel"),settings.temporal);
             slider(tr("Output gain","Gain externe"),settings.gain,0.f,4.f,"%.2f ×");
         } else {
-            ui::BeginDisabled(direct && !settings.effect);
+            ui::BeginDisabled((direct && !settings.effect) || (explorer && (state.running || state.busy)));
             const float high=extreme ? 10.f : 1.f;
             slider(tr("Intensity","Intensité"),m.intensity,0,high);
             slider(tr("Tone","Tonalité"),m.tone,0,high);
@@ -1438,6 +1534,11 @@ struct Panel {
                 ui::EndDisabled();
                 if (settings.optical)
                     caption(tr("Optical Flow guides the first pass.","Optical Flow guide la première passe."));
+            }
+            if (!direct && explorer) {
+                slider("Feedback",settings.feedback,0,1);
+                ui::EndDisabled();
+                return;
             }
             group(tr("OUTPUT","SORTIE"));
             slider(tr("Output gain","Gain externe"),settings.gain,0.f,4.f,"%.2f ×");
@@ -1521,6 +1622,9 @@ struct Panel {
             if (direct && !state.live) {
                 caption(tr("SDR    ·    Capture on demand","SDR    ·    Capture à l’ouverture"));
             } else if (state.live && state.firstFrame) {
+                ui::TextColored(state.directGpu ? accent : muted,"%s",state.directGpu ?
+                                tr("Direct GPU","GPU direct") : tr("Windows capture","Capture Windows"));
+                ui::SameLine(0,u(18));
                 ui::Text("%s  %u × %u    ·    %s  %u × %u",tr("Render","Calcul"),state.width,state.height,
                          tr("Display","Affichage"),state.presentedWidth,state.presentedHeight);
                 if (showStats) {
@@ -1584,7 +1688,8 @@ LRESULT CALLBACK events(HWND window, UINT msg, WPARAM w, LPARAM l) {
         if (p && !p->direct && !p->finishing && !p->state.running &&
             DragQueryFileW(drop,0,path,DWORD(std::size(path)))) {
             p->offset={}; p->zoomFactor=1;
-            p->request({Task::Load,0,path});
+            const bool recipe=p->explorer && !_wcsicmp(fs::path(path).extension().c_str(),L".json");
+            p->request({recipe ? Task::Replay : Task::Load,0,path});
         }
         DragFinish(drop);
         return 0;
@@ -1626,10 +1731,12 @@ HWND createPanel(HINSTANCE instance) {
 #include "peer_smoke.hpp"
 #include "peer_fixture.hpp"
 #include "controlled_source.hpp"
+#include "gpu_source_test.hpp"
 #include "stream_test.hpp"
 #include "benchmark.hpp"
 #include "features_test.hpp"
 #include "design_test.hpp"
+#include "explorer_smoke.hpp"
 #include "source_test.hpp"
 #include "interaction_test.hpp"
 #include "failure_smoke.hpp"
@@ -1664,6 +1771,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         if (mode.starts_with(L"--") && mode!=L"--direct" && mode!=L"--stream-test" && mode!=L"--design-test")
             p.streaming=false;
         std::unique_ptr<StreamTest> streamTest;
+        std::unique_ptr<GpuSourceTest> gpuTest;
+        if (mode==L"--gpu-source-test") gpuTest=std::make_unique<GpuSourceTest>(p);
         if (mode==L"--stream-test") streamTest=std::make_unique<StreamTest>(p);
         std::unique_ptr<Smoke> test;
         std::unique_ptr<WindowSmoke> windowTest;
@@ -1674,6 +1783,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         std::unique_ptr<FeaturesTest> features;
         std::unique_ptr<DesignTest> design;
         if (mode==L"--design-test") design=std::make_unique<DesignTest>(p);
+        std::unique_ptr<ExplorerTest> explorerTest;
+        if (mode==L"--explorer-test") explorerTest=std::make_unique<ExplorerTest>(p);
         if (mode==L"--features-test") features=std::make_unique<FeaturesTest>(p);
         std::unique_ptr<Soak> soak;
         if (mode==L"--soak" || mode==L"--soak-quick") soak=std::make_unique<Soak>(p,mode==L"--soak-quick");
@@ -1709,6 +1820,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                     ImGui_ImplWin32_NewFrame();
 #ifdef LENS_UI_TEST
                     if (design) design->input(p);
+                    if (explorerTest) explorerTest->input(p);
                     if (freeVisibility) freeVisibility->input(p);
                     if (streamTest) streamTest->input(p);
 #endif
@@ -1718,6 +1830,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                     p.renderer.render(hwnd);
 #ifdef LENS_UI_TEST
                     if (design) design->check(p);
+                    if (explorerTest) explorerTest->check(p);
 #endif
                 }
 #ifdef LENS_UI_TEST
@@ -1725,6 +1838,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 if (windowTest) windowTest->poll(p);
                 if (freeVisibility) freeVisibility->poll(p);
                 if (streamTest) streamTest->poll(p);
+                if (gpuTest) gpuTest->poll(p);
                 if (peerTest) peerTest->poll(p);
                 if (bench) bench->poll(p);
                 if (features) features->poll(p);

@@ -69,7 +69,7 @@ def join_trace(sample, origin, records, hz):
         index = bench["unwrapped"](f.clip, origin)
         require(index in records, f"code vidéo absent de la trace du lecteur à l’image {index}")
         r = records[index]
-        # age_ms is signed. Adding the corresponding WGC timestamp gives
+        # age_ms is signed. Adding the corresponding capture timestamp gives
         # the QPC read just before the lens Present probe (within a few µs).
         source = f.stamp100ns / 10000 + f.age_ms - f.source_ms
         require(abs(r.present_qpc * 1000 / hz - source) < 2,
@@ -156,8 +156,10 @@ def main():
     parser = argparse.ArgumentParser(description="Comparer deux séries courtes en fenêtre flottante.")
     parser.add_argument("--before", type=Path, nargs="+", required=True, help="références runs/bench-…")
     parser.add_argument("--after", type=Path, nargs="+", required=True, help="candidats runs/bench-…")
+    parser.add_argument("--one-pass", action="store_true",
+                        help="ne réunir que les essais à une passe, même dans les séries de quatre profils")
     args = parser.parse_args()
-    series, traces = {}, {}
+    series, traces, inputs = {}, {}, {}
     pairs = {}
     profile = None
     for folder in args.before + args.after:
@@ -165,6 +167,12 @@ def main():
             folder = folder.resolve()
             require(folder not in series, "relevé utilisé plusieurs fois")
             current, series[folder], traces[folder], pair = load(folder)
+            if args.one_pass:
+                # Keep the usual validation of all rows in a longer run.
+                current = (*current[:3], PASSES[:1])
+            route = folder / "input.txt"
+            inputs[folder] = route.read_text(encoding="ascii").strip() if route.exists() else "windows"
+            require(inputs[folder] in ("gpu", "windows"), "entrée de capture inconnue")
             if pair:
                 pairs[folder] = pair
             require(profile is None or profile == current,
@@ -182,6 +190,9 @@ def main():
         for folders in (args.before, args.after):
             if len({pairs[f.resolve()][1] for f in folders}) != 1:
                 parser.error("binaires différents au sein d’une même série")
+    for folders in (args.before, args.after):
+        if len({inputs[f.resolve()] for f in folders}) != 1:
+            parser.error("sources Windows et GPU mélangées dans un même groupe")
     paced, buffers, hz, source_hz, tearing, blt = profile[2]
     print(f"## Fenêtre flottante · {profile[0]} · horloge du lecteur {source_hz} Hz · "
           f"{'blt' if blt else 'flip'} · paced_source={paced} · {buffers} tampons · tearing={tearing}\n")
@@ -190,6 +201,8 @@ def main():
     rows = []
     for i, passes in enumerate(profile[3]):
         for label, folders in (("Avant", args.before), ("Après", args.after)):
+            if "gpu" in inputs.values():
+                label += " · " + ("GPU direct" if inputs[folders[0].resolve()] == "gpu" else "Windows")
             trials = [series[f.resolve()][i] for f in folders]
             row = dict(name=f"{passes}× · {label}", runs=len(trials), **bench["summarize"](trials, DURATION))
             row.update(diagnostics(trials))
@@ -200,16 +213,21 @@ def main():
                            timeouts=sum(t.timeouts for t in data), skips=sum(t.skips for t in data))
             rows.append(row)
     print(bench["table"](
-        "Passes|Essais|Lecteur → présentation|Avant acquisition|Après acquisition|NR GPU|Images distinctes/s",
-        "name runs latency incoming process nr clip", rows))
+        "Passes|Essais|Images distinctes|Lecteur → présentation|Avant acquisition|Après acquisition|NR GPU|Images distinctes/s",
+        "name runs ids latency incoming process nr clip", rows))
     print("\nPremière présentation de chaque code vidéo par essai. Délais depuis l’appel du lecteur, "
           "jusqu’à l’appel ou jusqu’au retour de Present de la lentille. Le retour ne mesure pas l’affichage physique.\n")
     print(bench["table"](
         "Passes|Avant collecte ≈|Collecte CPU ≈|Present lentille|Lecteur → retour|Appel < 20 ms|Retour < 20 ms",
         "name upstream poll flip returned under under_return", rows))
-    print("\nLa collecte estime le temps des contrôles, de la lecture WGC et de la soumission D3D11 "
+    print("\nLa collecte estime le temps des contrôles, de la lecture de la source et de la soumission D3D11 "
           "par frame_ms − flip_ms − (age_ms − acquire_ms). Le délai qui la précède inclut le lecteur, "
           "Windows et l’attente du moteur.")
+    if "gpu" in inputs.values():
+        print("\nLe lecteur publie sa texture avant son appel à Present. La charge GPU inclut tous les processus.\n")
+        print(bench["table"](
+            "Passes|Charge GPU moyenne (%)|Pic GPU (%)|RAM max (Mio)|VRAM max (Mio)",
+            "name nvml peak ram vram", rows))
     if hz:
         print("\nTemps dans Present du lecteur pour les codes présentés. Les dépassements d’attente de 100 ms "
               "et les sauts d’horloge du lecteur sont comptés du premier au dernier code de chaque essai.\n")

@@ -24,7 +24,7 @@ public:
 class Capture {
 public:
     Capture(CaptureContext& context, HMONITOR monitor);
-    Capture(CaptureContext& context, HWND target, bool cropFrame = false);
+    Capture(CaptureContext& context, HWND target, bool cropFrame = false, bool preferDirect = true);
     ~Capture();
 
     // For a monitor supply a crop inside it. For a window supply its complete
@@ -42,6 +42,7 @@ public:
     ID3D12Resource* texture() const;
     int64_t time100ns() const;
     uint64_t dropped() const;
+    bool directGpu() const;
     void waitForFrame(DWORD ms) const;
 
 private:

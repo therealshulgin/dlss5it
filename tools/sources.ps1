@@ -1,6 +1,6 @@
 #requires -Version 7.4
 param(
-    [ValidateSet('photo','text','win32','video','emulator','chart','animated','d3d')]
+    [ValidateSet('photo','text','win32','video','emulator','chart','animated','d3d','gpu')]
     [string[]] $Source = @('photo','text','win32','video','emulator','chart','animated','d3d'),
     [string] $App,
     [string] $Argument = '--source-test',
@@ -9,6 +9,8 @@ param(
     [ValidateRange(1,10800)] [int] $Timeout = $(switch -Wildcard ($Argument) { '--benchmark*' {1800} '--soak*' {2200} default {180} }),
     [switch] $Prepare,
     [switch] $FixtureMouse,
+    [switch] $DirectGpu,
+    [switch] $WindowsFirst,
     [switch] $Check,
     [string] $CompareApp
 )
@@ -23,6 +25,9 @@ $player = Join-Path $cache 'snes9x-x64.exe'
 $playerHash = 'C843D906C1FA1FEFA672E99CFD218041D229EF7598BCE720465FE7A0905F3A4B'
 $null = New-Item -ItemType Directory -Force $cache
 $shortFloating = $Argument -cin @('--benchmark-float-latency-quick','--benchmark-float-latency-single-quick')
+if ($DirectGpu -and ($Source.Count -ne 1 -or $Source[0] -ne 'video')) { throw 'DirectGpu nécessite -Source video.' }
+if ($WindowsFirst -and !($CompareApp -and $DirectGpu)) { throw 'WindowsFirst nécessite -CompareApp et -DirectGpu.' }
+if ('gpu' -in $Source -and ($Check -or $Argument -ne '--gpu-source-test')) { throw 'Utiliser -Source gpu -Argument --gpu-source-test.' }
 if ($CompareApp) {
     if ($Check -or $Prepare -or $Source.Count -ne 1 -or $Source[0] -ne 'video' -or !$shortFloating) {
         throw 'La comparaison nécessite uniquement le test vidéo court en fenêtre flottante.'
@@ -192,7 +197,12 @@ function Invoke-LensSource([string]$Kind,[string]$Folder) {
         default {'unused'}
     }
     $arguments = @($Kind, ('"{0}"' -f $media), $VideoWidth)
+    if ($Kind -eq 'gpu') {
+        $binary=Join-Path (Split-Path $App) 'DLSS5IT-Source.exe'
+        $arguments=@(('"{0}"' -f (Join-Path $root 'docs/images/live.png')))
+    }
     $variables = @{}
+    if ($DirectGpu) { $variables.DLSS5IT_TEST_SOURCE_GPU='1' }
     if ($FixtureMouse) { $variables.DLSS5IT_FIXTURE_MOUSE='1' }
     if ($Kind -eq 'video' -and !$Check -and $shortFloating) {
         $variables.DLSS5IT_TEST_SOURCE_TRACE='1'
@@ -288,6 +298,10 @@ HideMenu = TRUE
                     $destination = Join-Path $run '2-video'
                     $null = New-Item -ItemType Directory $destination
                     Copy-Item -LiteralPath $trace -Destination $destination
+                }
+                if ($DirectGpu) {
+                    $useWindows = $CompareApp -and ([bool]$WindowsFirst -ne [bool]$test)
+                    $envs.DLSS5IT_TEST_INPUT = if ($useWindows) { 'windows' } else { 'gpu' }
                 }
                 $before = [DateTime]::UtcNow
                 $test = Start-Process -FilePath $binaryPath -ArgumentList $Argument -Environment $envs -WorkingDirectory $root -WindowStyle Hidden -PassThru

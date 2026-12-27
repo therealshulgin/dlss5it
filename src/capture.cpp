@@ -1,4 +1,5 @@
 #include "capture.hpp"
+#include "gpu_feed.hpp"
 
 #include <d3d11_4.h>
 #include <dwmapi.h>
@@ -13,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <format>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -280,6 +282,9 @@ struct Capture::Impl {
     const bool catchUp=resyncEnabled();
     Resync cadence;
     winrt::event_token readyToken{};
+    std::unique_ptr<feed::Consumer> reader;
+    bool preferDirect = false;
+    int64_t nextProbe = 0;
 
     Impl(CaptureContext& owner, HMONITOR screen, HWND window, bool crop)
         : link(owner.acquire()), gpu(link->gpu), monitor(screen), target(window), cropFrame(crop),
@@ -287,6 +292,14 @@ struct Capture::Impl {
         if (!monitor && !IsWindow(target)) throw std::invalid_argument("Invalid capture target");
     }
     void start() {
+        if (preferDirect && feed::available(target)) return; // Verify crop before opening either source.
+        startWindows();
+    }
+
+    void startWindows() {
+        closed=std::make_shared<std::atomic_bool>(false);
+        wake=std::make_shared<Arrival>();
+        cadence={};
         auto& factory=link->factory;
         const auto iid = winrt::guid_of<wgc::IGraphicsCaptureItem>();
         if (target)
@@ -319,7 +332,7 @@ struct Capture::Impl {
         session.StartCapture();
     }
 
-    ~Impl() {
+    void stopWindows() noexcept {
         if (pool && readyToken.value) try { pool.FrameArrived(readyToken); } catch (const winrt::hresult_error&) {}
         if (item && closedToken.value) try { item.Closed(closedToken); } catch (const winrt::hresult_error&) {}
         if (session) try { session.Close(); } catch (const winrt::hresult_error&) {}
@@ -327,6 +340,14 @@ struct Capture::Impl {
         if (pending) try { pending.Close(); } catch (const winrt::hresult_error&) {}
         if (snapshot) try { snapshot.Close(); } catch (const winrt::hresult_error&) {}
         if (pool) try { pool.Close(); } catch (const winrt::hresult_error&) {}
+        closedToken=readyToken={};
+        pending=snapshot=nullptr;
+        pool=nullptr;
+        item=nullptr;
+    }
+
+    ~Impl() {
+        stopWindows();
         crop11.Reset();
         cached.Reset();
         context->Flush();
@@ -493,9 +514,84 @@ struct Capture::Impl {
         return true;
     }
 
+    void invalidate() {
+        cached.Reset();
+        timestamp=0;
+        mismatches=0;
+        last=lastBox={};
+        available=false;
+    }
+
+    // The producer shares the client only. A streaming crop which includes
+    // the title bar must stay on the ordinary HWND capture for exact coverage.
+    std::optional<bool> pollDirect(RECT rect) {
+        const auto now=steadyUs();
+        if (!reader) {
+            if (now<nextProbe) return {};
+            nextProbe=now+250000;
+            if (!feed::available(target)) return {};
+        }
+        RECT client{}, clipped{};
+        if (!clientRect(target,client) || !IntersectRect(&clipped,&client,&rect) ||
+            !EqualRect(&clipped,&rect) || (!cropFrame && !EqualRect(&client,&rect))) return {};
+        if (!reader) reader=std::make_unique<feed::Consumer>(device.Get(),target);
+        if (reader->width()!=UINT(client.right-client.left) ||
+            reader->height()!=UINT(client.bottom-client.top)) return {};
+        RECT box=rect;
+        OffsetRect(&box,-client.left,-client.top);
+        const bool fresh=reader->poll([&](ID3D11Texture2D* frame,int64_t stamp) {
+            // Keep a working Windows session until a first validated
+            // publication arrives. A stale advertisement is not a frame.
+            if (session) invalidate();
+            // Only a movable subregion needs a separate full-size snapshot
+            // for recropping when the producer is paused or showing a photo.
+            if (cropFrame && !EqualRect(&rect,&client)) {
+                if (!cached) {
+                    D3D11_TEXTURE2D_DESC desc{};
+                    frame->GetDesc(&desc);
+                    desc.BindFlags=desc.MiscFlags=0;
+                    check(device->CreateTexture2D(&desc,nullptr,&cached),"GPU snapshot");
+                }
+                context->CopyResource(cached.Get(),frame);
+                context->Flush();
+            } else {
+                cached.Reset();
+                publish(frame,box);
+            }
+            timestamp=stamp;
+        });
+        if (!fresh && (session || !available)) return {};
+        if (session) stopWindows();
+        if (!fresh && EqualRect(&last,&rect) && EqualRect(&lastBox,&box)) return false;
+        if (!fresh && !cached && !EqualRect(&lastBox,&box)) {
+            // Last frame was the whole client. Keep its GPU texture while
+            // publish() allocates a different-sized crop.
+            cached=crop11;
+        }
+        if (cached) publish(cached.Get(),box);
+        last=rect;
+        lastBox=box;
+        return true;
+    }
+
     bool pollWindow(RECT rect) {
         PhysicalPixels dpi;
         if (!dpi.previous) throw std::runtime_error("Physical capture coordinates unavailable");
+        if (preferDirect) {
+            try {
+                if (auto result=pollDirect(rect)) return *result;
+            } catch (const std::runtime_error& e) {
+                OutputDebugStringA(e.what());
+                check(device->GetDeviceRemovedReason(),"D3D11 GPU input");
+            }
+            if (reader) {
+                discarded+=reader->dropped();
+                reader.reset();
+                if (!session) invalidate();
+                nextProbe=steadyUs()+250000;
+            }
+            if (!session) startWindows();
+        }
         if (cropFrame) return pollFrameCrop(rect);
         RECT current{};
         const bool visible = clientRect(target, current);
@@ -552,7 +648,7 @@ struct Capture::Impl {
     }
 
     bool poll(RECT rect) {
-        if (closed->load() || (target && !IsWindow(target)))
+        if ((session && closed->load()) || (target && !IsWindow(target)))
             throw std::runtime_error("Capture target closed");
         check(device->GetDeviceRemovedReason(), "D3D11 device status");
         if (target) return pollWindow(rect);
@@ -599,7 +695,10 @@ catch (const winrt::hresult_error& e) {
     throw captureError(e);
 }
 
-Capture::Capture(CaptureContext& gpu, HWND target, bool cropFrame) try : impl_(std::make_unique<Impl>(gpu, nullptr, target, cropFrame)) { impl_->start(); }
+Capture::Capture(CaptureContext& gpu, HWND target, bool cropFrame, bool preferDirect) try : impl_(std::make_unique<Impl>(gpu, nullptr, target, cropFrame)) {
+    impl_->preferDirect=preferDirect;
+    impl_->start();
+}
 catch (const winrt::hresult_error& e) {
     throw captureError(e);
 }
@@ -607,6 +706,7 @@ catch (const winrt::hresult_error& e) {
 Capture::~Capture() = default;
 
 void Capture::refreshPending() try {
+    if (!impl_->pool) return; // The producer already retains the latest frame.
     if (impl_->closed->load()) throw std::runtime_error("Capture target closed");
     impl_->pending=impl_->nextFrame(false);
 } catch (const winrt::hresult_error& e) {
@@ -621,7 +721,11 @@ bool Capture::poll(RECT screenRect) try {
 
 ID3D12Resource* Capture::texture() const { return impl_->available ? impl_->crop12.Get() : nullptr; }
 int64_t Capture::time100ns() const { return impl_->available ? impl_->timestamp : 0; }
-uint64_t Capture::dropped() const { return impl_->discarded; }
-void Capture::waitForFrame(DWORD ms) const { WaitForSingleObject(impl_->wake->event.get(),ms); }
+uint64_t Capture::dropped() const { return impl_->discarded+(impl_->reader ? impl_->reader->dropped() : 0); }
+bool Capture::directGpu() const { return bool(impl_->reader); }
+void Capture::waitForFrame(DWORD ms) const {
+    if (impl_->reader) impl_->reader->waitForFrame(ms);
+    else WaitForSingleObject(impl_->wake->event.get(),ms);
+}
 
 } // namespace lens

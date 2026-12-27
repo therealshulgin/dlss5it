@@ -606,11 +606,12 @@ public:
         if (shared) resetCrop();
         lock(true);
     }
+    bool preferDirect=true;
     Viewport view() const {
         if (!active_) return {};
-        if (target) return {hwnd,nullptr,tracked,false,!locked_,target,generation,paused,false,shared};
+        if (target) return {hwnd,nullptr,tracked,false,!locked_,target,generation,paused,false,shared,preferDirect};
         auto screen = MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
-        if (shared) return {hwnd,screen,cropBox,dragging,!locked_,underneath,generation,paused,full_,true};
+        if (shared) return {hwnd,screen,cropBox,dragging,!locked_,underneath,generation,paused,full_,true,preferDirect};
         const auto rect=clientOnScreen(hwnd);
         return {hwnd,screen,rect,dragging,!locked_,nullptr,generation,false,full_};
     }

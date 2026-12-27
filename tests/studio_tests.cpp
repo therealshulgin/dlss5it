@@ -1,4 +1,5 @@
 #include "studio.hpp"
+#include "explorer.hpp"
 
 #include <objbase.h>
 #include <algorithm>
@@ -202,6 +203,63 @@ void loopAndRecovery(Studio& studio, const Settings& config) {
     require(*recovered.image != *original.image, "No NR result after recovery");
 }
 
+void explorerTest(Studio& studio, Settings config, const fs::path& root) {
+    // The previous run has 100 ordinary passes in the FP16 history.
+    Gallery expected{};
+    const auto full=studio.state();
+    require(full.latest==100 && full.oldest==1,"Missing full reference series");
+    expected[0]=full.original;
+    for (size_t i=0;i<defaultStages.size();++i) {
+        const int pass=defaultStages[i];
+        studio.send({Task::Review,pass});
+        expected[i+1]=awaitState(studio,"review reference",[&](const Status& s) {
+            return idle(s) && s.step==pass;
+        }).image;
+    }
+    config.gain=2.f; // External display gain must never reach the gallery.
+    reset(studio,config);
+    studio.send(Task::Explore);
+    const auto completed=awaitState(studio,"explore",[](const Status& s) {
+        return idle(s) && s.exploring && s.latest==100;
+    });
+    const auto compare=[&](const Status& s) {
+        require(s.stages==defaultStages && s.step==100 && s.goal==100,"Incorrect explorer stages");
+        for (size_t i=0;i<s.gallery.size();++i) {
+            require(bool(s.gallery[i]),"Missing checkpoint");
+            checkRgb(*s.gallery[i],*expected[i],std::format("gallery frame {}",i));
+        }
+    };
+    compare(completed);
+    const auto folder=root/"runs"/std::format("explorer-{}-{}",GetCurrentProcessId(),GetTickCount64());
+    require(fs::create_directories(folder),"Unexpected existing output");
+    config.model.style=2;
+    config.feedback=.25f;
+    config.temporal=true;
+    config.gain=.75f;
+    studio.update(config,{});
+    studio.send({Task::ExportGallery,0,folder/"canal.png"});
+    awaitState(studio,"export gallery",[](const Status& s) { return s.message=="Planche et recette enregistrées"; });
+    studio.send({Task::Replay,0,folder/"canal.png.json"});
+    const auto replay=awaitState(studio,"replay",[](const Status& s) { return s.replay && idle(s); });
+    require(replay.replay->feedback==1 && !replay.replay->temporal,"Recipe was mutated after the run");
+    compare(replay);
+    std::cout<<"Explorer 0/1/3/10/20/100 and replay match full history RGB in "<<folder.filename().string()<<'\n';
+    reset(studio,config);
+    Request custom{Task::Explore};
+    custom.stages={1,2,4,6,9};
+    studio.send(custom);
+    const auto shortened=awaitState(studio,"custom stages",[](const Status& s) { return s.exploring && idle(s); });
+    require(shortened.latest==9 && shortened.stages==custom.stages && shortened.gallery.back(),"Custom checkpoints");
+    studio.send(Task::Explore);
+    awaitState(studio,"restart",[](const Status& s) { return s.running && s.latest>=3; });
+    studio.send(Task::Stop);
+    const auto partial=awaitState(studio,"stop explorer",[](const Status& s) { return idle(s); });
+    require(partial.exploring && partial.gallery[2] && !partial.gallery.back(),"Interrupted gallery");
+    studio.send(Task::Step);
+    awaitState(studio,"leave explorer",[](const Status& s) { return idle(s) && !s.exploring && s.step==1; });
+    std::cout<<"Custom stages, stop and return to normal series verified\n";
+}
+
 void exercise(const fs::path& root, const fs::path& model, const fs::path& reference) {
     Settings settings;
     settings.count = 10;
@@ -220,6 +278,7 @@ void exercise(const fs::path& root, const fs::path& model, const fs::path& refer
         settings.feedback = beta;
         runSeries(studio, settings);
     }
+    explorerTest(studio,settings,root);
     loopAndRecovery(studio, settings);
     const auto visible=studio.state();
     studio.simulateDeviceLoss();

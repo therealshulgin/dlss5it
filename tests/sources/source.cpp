@@ -1,5 +1,6 @@
 // Independent Win32 targets for cross-process testing. No capture code, no model.
 #include "image.hpp"
+#include "gpu_feed.hpp"
 #include "orbit.hpp"
 #include <windows.h>
 #include <shellapi.h>
@@ -72,6 +73,8 @@ class Clip {
     ComPtr<ID3D11Texture2D> planes[3];
     ComPtr<ID3D11RenderTargetView> target;
     ComPtr<ID3D11Buffer> counter;
+    std::unique_ptr<lens::feed::Producer> producer;
+    bool cooperative=false;
     unsigned w = 0, h = 0, index = 0;
     struct Presented { uint16_t label = 0; LARGE_INTEGER tick{}; };
     std::array<Presented,256> stamps{};
@@ -192,6 +195,12 @@ class Clip {
         context->UpdateSubresource(counter.Get(),0,nullptr,label,0,0);
         context->OMSetRenderTargets(1,target.GetAddressOf(),nullptr);
         context->Draw(3,0);
+        if (producer) {
+            context->OMSetRenderTargets(0,nullptr,nullptr);
+            ComPtr<ID3D11Texture2D> back;
+            check(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
+            producer->publish(back.Get());
+        }
         auto& stamp=stamps[index%stamps.size()];
         stamp.label=uint16_t(index);
         QueryPerformanceCounter(&stamp.tick);
@@ -244,7 +253,8 @@ public:
             swapFlags|=DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
         }
         d.BufferCount=buffers;
-        d.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+        cooperative=GetEnvironmentVariableW(L"DLSS5IT_TEST_SOURCE_GPU",value,2)==1 && value[0]==L'1';
+        d.BufferDesc.Format=cooperative ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
         d.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;
         d.OutputWindow=win;
         d.SampleDesc.Count=1;
@@ -261,8 +271,10 @@ public:
             throw std::runtime_error("Blt requires tracing, unpaced, no tearing");
         if (paced) swapFlags|=DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         d.Flags=swapFlags;
-        check(D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,
+        check(D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,
+              cooperative ? D3D11_CREATE_DEVICE_BGRA_SUPPORT : 0,nullptr,0,
               D3D11_SDK_VERSION,&d,&swap,&device,nullptr,&context));
+        if (cooperative) producer=std::make_unique<lens::feed::Producer>(win,device.Get());
         shaders();
         if (paced) {
             ComPtr<IDXGISwapChain2> chain;
@@ -302,7 +314,11 @@ public:
             const auto& stamp=stamps[size_t(frame)%stamps.size()];
             return stamp.label==frame ? LRESULT(stamp.tick.QuadPart) : 0;
         }
-        else if (code!=4) return 0;
+        else if (cooperative && code==6) producer.reset();
+        else if (cooperative && code==7 && !producer) {
+            producer=std::make_unique<lens::feed::Producer>(win,device.Get());
+            draw(win);
+        } else if (code!=4) return 0;
         return LRESULT(index)+1;
     }
     void tick(HWND win,HANDLE timer) {

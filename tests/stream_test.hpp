@@ -7,12 +7,14 @@ struct StreamTest {
         int exact=0, maxError=0, differentFromRaw=0;
     };
     std::future<Comparison> witness;
-    enum Phase { init, click, waitImage, sample, monitorSample, translated, partial, restored, empty, resumed,
+    enum Phase { init, click, waitImage, sample, fallback, windows, reconnect, monitorSample, translated, partial, restored, empty, resumed,
                  french, english, changed, reset, stopped, tracked, full, finished };
     Phase phase=init;
     ULONGLONG since=GetTickCount64();
     int clickFrame=0;
     bool moved=false, covered=false;
+    bool directGpu=false;
+    std::shared_ptr<const TestProbe> reference;
     RECT box{}, patch{}, savedVideo{}, originalPanel{};
     uint64_t previousGeneration=0;
     ImVec2 point{};
@@ -25,6 +27,8 @@ struct StreamTest {
         p.mode=ViewMode::Free;
         expect(p.streaming,"Streaming should be enabled by default");
         p.settings=Settings{};
+        wchar_t input[16]{};
+        directGpu=GetEnvironmentVariableW(L"DLSS5IT_TEST_INPUT",input,16)==3 && std::wstring_view(input)==L"gpu";
     }
 
     static void expect(bool ok,const char* why) {
@@ -281,12 +285,42 @@ struct StreamTest {
             const auto probe=p.studio.probe();
             if (!probe) return;
             verify(*probe);
+            expect(p.state.directGpu==directGpu,"Unexpected capture transport");
+            if (directGpu && !reference) {
+                reference=probe;
+                source.video(6);
+                advance(fallback);
+                break;
+            }
+            if (directGpu && !moved) {
+                expect(probe->original==reference->original,"GPU reconnect changed the paused crop");
+                log<<"GPU direct resumed with identical pixels\n";
+            }
             expect(SUCCEEDED(DwmFlush()),"Cannot flush desktop composition");
             witness=std::async(std::launch::async,compare,probe,source,p.lens.handle(),p.lens.shellHandle(),
                                covered ? p.window : source.win);
             advance(monitorSample);
             break;
         }
+        case fallback:
+            if (elapsed<150 || p.state.directGpu || p.state.frames<=reference->frame) return;
+            p.studio.probe(patch,true);
+            advance(windows);
+            break;
+        case windows: {
+            const auto probe=p.studio.probe();
+            if (!probe) return;
+            expect(!p.state.directGpu && probe->original==reference->original,"GPU and Windows source pixels differ");
+            log<<"GPU direct -> Windows, identical 320x192 source pixels\n";
+            source.video(7);
+            advance(reconnect);
+            break;
+        }
+        case reconnect:
+            if (!p.state.directGpu) return;
+            p.studio.probe(patch,true);
+            advance(sample);
+            break;
         case monitorSample: {
             checkImage(p);
             if (witness.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready) return;
@@ -415,6 +449,7 @@ struct StreamTest {
             if (elapsed<250 || !source.ready(p,ViewMode::Track)) return;
             visible(p.lens.handle());
             expect(p.state.livePasses==1 && p.lens.view().streaming,"Stream tracking missing");
+            expect(p.state.directGpu==directGpu,"Tracked client chose the wrong input");
             log<<"Tracked video, one neural pass, WDA_NONE\n";
             p.shortcut(712);
             advance(full);
@@ -428,6 +463,7 @@ struct StreamTest {
                    GetWindowRect(p.lens.handle(),&actual) && EqualRect(&frame,&actual),
                    "Full display did not isolate the centered test video");
             log<<"Full display, visible part of video isolated, WDA_NONE\n";
+            expect(!p.state.directGpu,"Title bar needs Windows capture");
             p.stopLens();
             advance(finished);
             break;

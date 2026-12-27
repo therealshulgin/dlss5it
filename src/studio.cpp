@@ -1,5 +1,6 @@
 #include "studio.hpp"
 #include "capture.hpp"
+#include "explorer.hpp"
 #include "motion.hpp"
 #include "stabilizer.hpp"
 #ifdef LENS_OPTICAL
@@ -99,6 +100,7 @@ struct Studio::Worker {
     std::unique_ptr<Presenter> output;
     HMONITOR display = nullptr;
     HWND targetWindow = nullptr;
+    bool preferDirect = true;
     uint64_t generation = 0;
     RECT last{};
     Texture input, review, preview, monitor, still;
@@ -200,8 +202,24 @@ struct Studio::Worker {
         labGain = config.gain;
     }
 
+    void beginExplore(const Recipe& recipe) {
+        if (!validStages(recipe.stages)) throw std::runtime_error("Jalons invalides.");
+        rewind();
+        s.exploring = s.running = true;
+        s.stages = recipe.stages;
+        s.gallery[0] = src;
+        s.goal = s.stages.back();
+        used = config;
+        used.model = recipe.model;
+        used.feedback = recipe.feedback;
+        used.temporal = recipe.temporal;
+        labGain = used.gain = 1.f;
+        next = {};
+        log << "explore goal=" << s.goal << " beta=" << used.feedback << " temporal=" << used.temporal << '\n';
+    }
+
     void step() {
-        if (!s.latest || different(used,config)) {
+        if (!s.exploring && (!s.latest || different(used,config))) {
             const bool loop = s.loop;
             const int goal = s.goal;
             const bool run = s.running;
@@ -222,6 +240,23 @@ struct Studio::Worker {
             if (host.quit_ || !host.requests_.empty()) return;
         }
         s.ms = nr->step(input.Get(), used.model, used.feedback, used.temporal, !s.latest);
+        if (s.exploring) {
+            // Only selected passes leave the GPU. Keep feeding the unmodified
+            // FP16 result forward, even at a checkpoint or during comparison.
+            const auto stage = std::find(s.stages.begin(),s.stages.end(),++s.latest);
+            if (stage!=s.stages.end()) {
+                auto png = readFrame(gpu,nr->output()).png;
+                for (size_t i=3;i<png.rgba.size();i+=4) png.rgba[i]=255;
+                s.image = std::make_shared<Image>(std::move(png));
+                s.gallery[1+(stage-s.stages.begin())] = s.image;
+                s.step = s.latest;
+                s.vram = unsigned(gpu.memoryUsed()>>20);
+            }
+            s.running = s.latest < s.goal;
+            s.message = s.running ? "Calcul" : "Terminé";
+            if (!s.running) log << "explored steps=" << s.latest << '\n';
+            return;
+        }
         auto raw = readFrame(gpu,nr->output());
         if (history.size() >= maxHistory) history.pop_front();
         history.push_back({std::move(raw.half),s.ms});
@@ -274,7 +309,7 @@ struct Studio::Worker {
         if (s.live) rewind();
     }
 
-    void freeze() {
+    void freeze(bool previewPass) {
         if (!grab || !grab->texture() || !lastTime) throw std::runtime_error("Aucune capture disponible.");
         auto* raw = grab->texture();
         const auto d = raw->GetDesc();
@@ -283,6 +318,7 @@ struct Studio::Worker {
         auto frozen = *pixels(still.Get());
         endLive();
         load(std::move(frozen),"Capture");
+        if (!previewPass) return;
         s.running = true;
         s.goal = 1;
         next = {};
@@ -294,6 +330,7 @@ struct Studio::Worker {
         const auto& view = host.viewport_;
         return host.quit_ || view.dragging || view.window != port.window || view.display != port.display
             || view.target != port.target || view.paused || view.generation != port.generation
+            || (port.target && view.preferDirect!=port.preferDirect)
             || (!port.target && !EqualRect(&view.rect,&port.rect)) || liveChanged(pending,config)
             || std::any_of(host.requests_.begin(),host.requests_.end(),[](const Request& r) {
                 return r.task == Task::ResetLive || r.task == Task::CloseLive || r.task == Task::Freeze || r.task == Task::Live;
@@ -369,6 +406,17 @@ struct Studio::Worker {
 
     bool recover(const std::exception& e) {
         if (FAILED(gpu.device()->GetDeviceRemovedReason())) return false;
+        // A destroyed HWND cannot be re-opened. Let the UI stop tracking
+        // or reselect the underlay before tearing the session down, rather
+        // than recycling the entire D3D11 bridge during window destruction.
+        if (port.target && !IsWindow(port.target)) {
+            s.firstFrame=false;
+            s.image.reset();
+            previewPending=false;
+            retryAfter=Clock::now()+50ms;
+            publish();
+            return true;
+        }
         if (++failures>3) {
             if (!port.streaming || !port.display || port.full) return false;
             // In floating mode the UI pauses this crop after the startup
@@ -400,6 +448,7 @@ struct Studio::Worker {
                 resetLive=true;
                 lastTime=0;
                 s.paused=true;
+                s.directGpu=false;
                 s.firstFrame=false;
                 s.image.reset();
                 s.fps=s.age=s.ms=s.postAcquireMs=0;
@@ -418,14 +467,16 @@ struct Studio::Worker {
                 return;
         }
         if ((!port.target && !port.display) || Clock::now()<retryAfter) return;
-        if (!grab || display != port.display || targetWindow != port.target || generation != port.generation) {
+        const bool changedInput=port.target && port.preferDirect!=preferDirect;
+        if (!grab || display != port.display || targetWindow != port.target || generation != port.generation || changedInput) {
             const bool cropWindow=port.streaming && port.display;
             // A new crop on the same window can reuse its last GPU frame,
             // even if the application has stopped repainting (e.g. a photo).
-            if (!cropWindow || !grab || display!=port.display || targetWindow!=port.target) {
+            if (!cropWindow || !grab || display!=port.display || targetWindow!=port.target || changedInput) {
                 grab.reset();
+                preferDirect=port.preferDirect;
                 try {
-                    if (port.target) grab = std::make_unique<Capture>(bridge,port.target,cropWindow);
+                    if (port.target) grab = std::make_unique<Capture>(bridge,port.target,cropWindow,preferDirect);
                     else grab = std::make_unique<Capture>(bridge,port.display);
                 } catch (const std::exception& e) {
                     if (!recover(e)) throw;
@@ -485,7 +536,7 @@ struct Studio::Worker {
                     fresh = grab->poll(box);
                     // A gesture can end on exactly the previous crop. An
                     // idle photo viewer need not submit a replacement frame.
-                    if (!lastTime && port.streaming && port.display && grab->texture()) fresh=true;
+                    if (!lastTime && grab->texture()) fresh=true;
                 } else grab->refreshPending();
             }
             catch (const std::exception& e) {
@@ -493,6 +544,23 @@ struct Studio::Worker {
                 return;
             }
             syncDropped();
+            const bool switched=s.directGpu!=grab->directGpu();
+            if (switched) {
+                s.directGpu=grab->directGpu();
+                resetLive=true;
+                lastTime=0;
+                s.fps=0;
+                stats=Clock::now();
+                sampled=0;
+                log << "input=" << (s.directGpu ? "shared-gpu" : "windows") << '\n';
+            }
+            if ((switched || changedInput) && !fresh) {
+                s.firstFrame=false;
+                previewPending=false;
+                s.image.reset();
+                s.message="Reconnexion à la source…";
+                publish();
+            }
         }
         if (!fresh && (!lastTime || changed || !(redraw || resetLive || advance))) {
             if (previewPending && port.preview && !changed && !resetLive &&
@@ -663,7 +731,7 @@ struct Studio::Worker {
             host.measurements_.push_back({s.frames,s.dropped,tick,qpc.QuadPart,stamp,s.ms,s.motionMs,s.gpuMs,s.age,
                 s.frameMs,acquired,timecode,s.vram,s.ram,s.width,s.height,passes,cut,
                 std::chrono::duration<double,std::milli>(beforeCopy-acquiredAt).count(),
-                std::chrono::duration<double,std::milli>(flipped-flipStart).count()});
+                std::chrono::duration<double,std::milli>(flipped-flipStart).count(),s.directGpu});
         }
 #ifdef LENS_STUDIO_PROBES
         checkProbe(raw,target);
@@ -723,6 +791,7 @@ struct Studio::Worker {
             rewind();
             break;
         case Task::Review:
+            if (s.exploring) break;
             s.running = false;
             s.loop = false;
             inspect(r.number);
@@ -737,12 +806,27 @@ struct Studio::Worker {
         case Task::Loop:
         case Task::Restart:
         case Task::Run:
-            if (r.task == Task::Restart || (r.task == Task::Run && s.latest >= config.count)
+            if (s.exploring || r.task == Task::Restart || (r.task == Task::Run && s.latest >= config.count)
                 || different(used,config)) rewind();
             s.running = true;
             s.loop = r.task == Task::Loop;
             s.goal = r.task == Task::Step ? s.latest+1 : config.count;
             next = {};
+            break;
+        case Task::Explore:
+            beginExplore({r.stages,config.model,config.feedback,config.temporal});
+            break;
+        case Task::Replay: {
+            auto replay = loadGallery(r.file);
+            load(std::move(replay.original),utf8(r.file.filename()));
+            beginExplore(replay.recipe);
+            s.replay = std::make_shared<Recipe>(replay.recipe);
+            break;
+        }
+        case Task::ExportGallery:
+            if (!s.exploring || !s.gallery.back()) throw std::runtime_error("Série incomplète.");
+            exportGallery(r.file,s.gallery,{s.stages,used.model,used.feedback,used.temporal});
+            s.message = "Planche et recette enregistrées";
             break;
         case Task::Export:
             if (!s.image) throw std::runtime_error("Pas d’image à exporter.");
@@ -763,7 +847,7 @@ struct Studio::Worker {
             mini = {};
             last = {};
             break;
-        case Task::Freeze: freeze(); break;
+        case Task::Freeze: freeze(r.previewPass); break;
         case Task::CloseLive: endLive(); break;
         case Task::Refresh: redraw = true; break;
         }
@@ -777,7 +861,7 @@ struct Studio::Worker {
                 std::unique_lock lock(host.mutex_);
                 auto ready = [&] { return host.quit_ || !host.requests_.empty()
                     || (s.live && port.paused && !host.viewport_.paused)
-                    || (!s.live && s.step && config.gain != host.settings_.gain); };
+                    || (!s.live && !s.exploring && s.step && config.gain != host.settings_.gain); };
                 if (s.live && port.paused) host.changed_.wait(lock,ready);
                 else if (s.live && grab && !port.dragging && !config.liveLoop) {
                     if (!ready()) {
@@ -809,7 +893,7 @@ struct Studio::Worker {
                 }
 #endif
                 for (const auto& r : todo) {
-                    saveOnly = r.task == Task::Export;
+                    saveOnly = r.task == Task::Export || r.task == Task::ExportGallery;
                     command(r);
                     saveOnly = false;
                 }
@@ -818,7 +902,7 @@ struct Studio::Worker {
                     capture();
                     if (s.frames == before && todo.empty()) continue;
                 } else if (s.running && Clock::now() >= next) step();
-                else if (s.step && labGain != config.gain) inspect(s.step);
+                else if (!s.exploring && s.step && labGain != config.gain) inspect(s.step);
             } catch (const std::exception& e) {
                 log << "error " << e.what() << '\n';
                 gpu.discard();

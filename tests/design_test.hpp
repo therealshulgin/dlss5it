@@ -66,6 +66,8 @@ struct DesignTest {
     }
     void check(Panel& p) {
         const auto& s=p.settings;
+        // Capture the usable Live screen, after the sample has loaded.
+        if (frame==4 && !p.state.original && p.state.error.empty()) return;
         if (frame==4 || frame==23) {
             p.renderer.screenshot(p.root/"local"/std::format("{}-{}.png",
                 frame==4 ? "rendu" : "hud",GetCurrentProcessId()));

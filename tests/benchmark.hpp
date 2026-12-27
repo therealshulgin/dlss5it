@@ -73,6 +73,7 @@ struct Benchmark {
     struct Run { int n; bool history=false,motion=false; int height=0; unsigned features=0; };
     std::vector<Run> runs;
     bool quick,full,latency,floating;
+    bool expectDirect=false;
     int trial=1;
     size_t index=0;
     uint64_t deadline=0,start=0,lastSystem=0,prevFrame=0,count=0,unique=0;
@@ -87,6 +88,13 @@ struct Benchmark {
         if (source.kind!=L"video") throw std::runtime_error("Benchmark requires test clip");
         const auto folder=p.root/"runs"/std::format("bench-{}-{}",GetCurrentProcessId(),GetTickCount64());
         if (!fs::create_directories(folder)) throw std::runtime_error("Benchmark folder already exists");
+        wchar_t input[16]{};
+        if (GetEnvironmentVariableW(L"DLSS5IT_TEST_INPUT",input,16)) {
+            expectDirect=std::wstring_view(input)==L"gpu";
+            if (!expectDirect && std::wstring_view(input)!=L"windows") throw std::runtime_error("Bad input mode");
+        }
+        p.lens.preferDirect=expectDirect;
+        std::ofstream(folder/"input.txt")<<(expectDirect ? "gpu" : "windows")<<'\n';
         frames.exceptions(std::ios::failbit|std::ios::badbit);
         system.exceptions(std::ios::failbit|std::ios::badbit);
         frames.open(folder/"frames.csv");
@@ -214,6 +222,7 @@ struct Benchmark {
         }
         for (const auto& f:samples) {
             if (f.tick<start || f.tick>=start+duration) continue;
+            if (f.directGpu!=expectDirect) throw std::runtime_error("Unexpected capture transport");
             if (prevFrame && f.frame!=prevFrame+1) throw std::runtime_error("Benchmark queue overflow");
             if (f.passes!=run.n || (full && int(f.height)!=run.height))
                 throw std::runtime_error("Unexpected frame configuration");
