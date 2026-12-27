@@ -35,12 +35,12 @@ namespace {
 using namespace lens;
 using Microsoft::WRL::ComPtr;
 namespace ui = ImGui;
-constexpr ImVec4 ink{.93f,.95f,.97f,1}, muted{.63f,.69f,.74f,1};
-constexpr ImVec4 accent{.4f,.89f,.79f,1}, dark{.047f,.060f,.076f,1};
-constexpr ImVec4 surface{.079f,.098f,.12f,1}, grey{.128f,.153f,.184f,1};
-constexpr ImVec4 hot{.21f,.259f,.297f,1}, selected{.082f,.197f,.193f,1};
-constexpr ImVec4 green=accent, warn{1.f,.63f,.46f,1};
-constexpr ImVec4 rail{.25f,.30f,.35f,1}, border{.162f,.193f,.222f,1}, borderActive{.22f,.54f,.49f,1};
+constexpr ImVec4 ink{.975f,.972f,.996f,1}, muted{.671f,.683f,.753f,1};
+constexpr ImVec4 accent{.977f,.60f,.965f,1}, violet{.613f,.602f,1,1}, cyan{.65f,.92f,1,1};
+constexpr ImVec4 dark{.043f,.055f,.063f,1}, surface{.066f,.077f,.093f,1};
+constexpr ImVec4 grey{.127f,.134f,.163f,1}, hot{.213f,.220f,.297f,1}, selected{.227f,.196f,.355f,1};
+constexpr ImVec4 rail{.27f,.28f,.33f,1}, border{.202f,.208f,.251f,1};
+constexpr ImVec4 warn{1.f,.738f,.59f,1};
 
 float scale = 1.f;
 float u(float units) { return std::round(scale*units); }
@@ -147,14 +147,22 @@ struct Visual {
     }
 };
 
+void dashes(ImDrawList* draw, float x, float right, float y, ImVec4 color) {
+    const auto tint=ui::GetColorU32(color);
+    for (;x<right;x+=u(5))
+        draw->AddRectFilled({x,y},{std::min(right,x+u(3)),y+u(1)},tint);
+}
+
 bool button(const char* label, float width, int tone=0, float height=34) {
     const bool lit = tone == 1, active = tone == 2;
-    ui::PushStyleColor(ImGuiCol_Button,lit ? accent : active ? selected : grey);
-    ui::PushStyleColor(ImGuiCol_ButtonHovered,lit ? ImVec4(.57f,.96f,.86f,1) : hot);
-    ui::PushStyleColor(ImGuiCol_ButtonActive,lit ? ImVec4(.32f,.79f,.71f,1) : selected);
-    ui::PushStyleColor(ImGuiCol_Text,lit ? dark : active ? accent : ink);
+    ui::PushStyleColor(ImGuiCol_Button,lit ? accent : active ? violet : grey);
+    ui::PushStyleColor(ImGuiCol_ButtonHovered,lit ? ImVec4(1,.74f,.99f,1) : active ? ImVec4(.74f,.73f,1,1) : hot);
+    ui::PushStyleColor(ImGuiCol_ButtonActive,lit || active ? cyan : selected);
+    ui::PushStyleColor(ImGuiCol_Text,lit || active ? dark : ink);
+    ui::PushStyleVar(ImGuiStyleVar_FramePadding,{u(4),u(5)});
     bool pressed = ui::Button(label,{width>0 ? u(width) : width,u(height)});
     if (ui::IsItemHovered()) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    ui::PopStyleVar();
     ui::PopStyleColor(4);
     return pressed;
 }
@@ -272,26 +280,30 @@ struct Panel {
         io.IniFilename=nullptr;
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         static const ImWchar chars[]{0x20,0xff,0x150,0x153,0x2000,0x206f,0x2190,0x21ff,0};
-        auto font=[&](const char* path,float size) {
+        wchar_t win[MAX_PATH]{};
+        GetWindowsDirectoryW(win,MAX_PATH);
+        const auto directory=fs::path(win)/"Fonts";
+        auto font=[&](const char* face,const char* fallback,float size) {
             ImFontConfig cfg;
             cfg.OversampleH=2; cfg.OversampleV=2;
-            auto* f=io.Fonts->AddFontFromFileTTF(path,u(size),&cfg,chars);
-            return f ? f : io.Fonts->AddFontDefault();
+            for (const char* name : {face,fallback}) {
+                const auto path=directory/name;
+                if (!fs::is_regular_file(path)) continue;
+                if (auto* f=io.Fonts->AddFontFromFileTTF(path.string().c_str(),u(size),&cfg,chars)) return f;
+            }
+            cfg.SizePixels=u(size);
+            return io.Fonts->AddFontDefault(&cfg);
         };
-        font("C:\\Windows\\Fonts\\segoeui.ttf",17);
-        bold=font("C:\\Windows\\Fonts\\seguisb.ttf",17);
-        title=font("C:\\Windows\\Fonts\\seguisb.ttf",22);
-        captionFont=font("C:\\Windows\\Fonts\\segoeui.ttf",15);
+        font("CascadiaMono.ttf","consola.ttf",16);
+        bold=font("consolab.ttf","seguisb.ttf",17);
+        title=font("consolab.ttf","seguisb.ttf",22);
+        captionFont=font("CascadiaMono.ttf","consola.ttf",14);
         auto& st=ui::GetStyle();
         st=ImGuiStyle{};
         st.WindowPadding={22,14};
         st.ItemSpacing={8,7};
         st.FramePadding={10,6};
-        st.FrameRounding=7;
-        st.PopupRounding=9;
-        st.ScrollbarRounding=5;
-        st.GrabRounding=5;
-        st.ChildRounding=11;
+        st.FrameRounding=st.PopupRounding=st.ScrollbarRounding=st.GrabRounding=st.ChildRounding=0;
         st.ScrollbarSize=7;
         st.WindowBorderSize=0; st.ChildBorderSize=1;
         st.GrabMinSize=12;
@@ -301,14 +313,14 @@ struct Panel {
         c[ImGuiCol_FrameBg]=grey; c[ImGuiCol_FrameBgHovered]=hot;
         c[ImGuiCol_FrameBgActive]=hot; c[ImGuiCol_CheckMark]=accent;
         c[ImGuiCol_Text]=ink; c[ImGuiCol_TextDisabled]=muted;
-        c[ImGuiCol_SliderGrab]=c[ImGuiCol_SliderGrabActive]=accent;
+        c[ImGuiCol_SliderGrab]=violet; c[ImGuiCol_SliderGrabActive]=accent;
         c[ImGuiCol_PopupBg]=surface; c[ImGuiCol_Separator]=grey;
         c[ImGuiCol_Header]=selected; c[ImGuiCol_HeaderHovered]=hot;
         c[ImGuiCol_NavCursor]=accent;
         c[ImGuiCol_Button]=grey; c[ImGuiCol_ButtonHovered]=hot; c[ImGuiCol_ButtonActive]=selected;
         c[ImGuiCol_Border]=border; c[ImGuiCol_Separator]=border; c[ImGuiCol_HeaderActive]=selected;
         c[ImGuiCol_ScrollbarBg]=surface; c[ImGuiCol_ScrollbarGrab]=rail;
-        c[ImGuiCol_TextSelectedBg]={.2f,.56f,.5f,.5f};
+        c[ImGuiCol_TextSelectedBg]={violet.x,violet.y,violet.z,.4f};
     }
 
     void init() {
@@ -529,10 +541,11 @@ struct Panel {
         if (pressed) on=!on;
         const bool hover=ui::IsItemHovered();
         if (hover) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        const float x=p.x+span-u(35),y=p.y+u(4);
+        const float x=p.x+span-u(34),y=p.y+u(5);
         d->AddText({p.x,p.y+(u(27)-ui::GetFontSize())*.5f},ui::GetColorU32(hover ? accent : ink),label);
-        d->AddRectFilled({x,y},{x+u(35),y+u(19)},ui::GetColorU32(on ? accent : hover ? hot : rail),u(10));
-        d->AddCircleFilled({x+u(on?25.5f:9.5f),y+u(9.5f)},u(6.5f),ui::GetColorU32(on ? dark : ink),24);
+        d->AddRectFilled({x,y},{x+u(34),y+u(17)},ui::GetColorU32(on ? hover ? accent : violet : hover ? hot : rail));
+        const float knob=x+u(on ? 20.f : 3.f);
+        d->AddRectFilled({knob,y+u(3)},{knob+u(11),y+u(14)},ui::GetColorU32(on ? dark : ink));
         if (help && ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui::SetTooltip("%s",help);
         ui::PopStyleVar();
         ui::PopID();
@@ -543,7 +556,8 @@ struct Panel {
     void level(const char* label,T& val,T lo,T hi,const char* format,float indent=95.f) {
         const auto start=ui::GetCursorScreenPos();
         const auto span=ui::GetContentRegionAvail().x;
-        const float numeric=u(70);
+        const float numeric=u(76);
+        indent=std::max(indent,ui::CalcTextSize(label).x/scale+7);
         const auto width=span-u(indent+10)-numeric;
         const auto h=ui::GetFrameHeight();
         const bool integral=std::is_integral_v<T>;
@@ -561,10 +575,9 @@ struct Panel {
         const bool focus=ui::IsItemActive() || ui::IsItemHovered();
         const float y=start.y+h*.5f, x=start.x+u(indent+6), end=start.x+u(indent)+width-u(6);
         const float pos=x+(end-x)*std::clamp(float(val-lo)/float(hi-lo),0.f,1.f);
-        d->AddRectFilled({x,y-u(2)},{end,y+u(2)},ui::GetColorU32(rail),u(3));
-        if (pos>x) d->AddRectFilled({x,y-u(2)},{pos,y+u(2)},ui::GetColorU32(accent),u(3));
-        if (focus) d->AddCircleFilled({pos,y},u(10),ui::GetColorU32(selected),32);
-        d->AddCircleFilled({pos,y},u(5.5f),ui::GetColorU32(accent),28);
+        d->AddRectFilled({x,y-u(1)},{end,y+u(1)},ui::GetColorU32(rail));
+        if (pos>x) d->AddRectFilled({x,y-u(1)},{pos,y+u(1)},ui::GetColorU32(violet));
+        d->AddRectFilled({pos-u(4),y-u(8)},{pos+u(4),y+u(8)},ui::GetColorU32(focus ? accent : violet));
         ui::SameLine(0,u(10));
         ui::SetNextItemWidth(-1);
         ui::DragScalar("##entry",type,&val,integral ? .3f : .005f,&lo,&hi,format,ImGuiSliderFlags_AlwaysClamp);
@@ -581,43 +594,37 @@ struct Panel {
         auto point=[&](float x,float y){return ImVec2{c.x+u(r*x),c.y+u(r*y)};};
         auto line=[&](float x,float y,float a,float b){d->AddLine(point(x,y),point(a,b),color,u(1.6f));};
         if (id==1) {
-            d->AddRect(point(-1,-.8f),point(1,.8f),color,u(3),0,u(1.5f));
+            d->AddRect(point(-1,-.8f),point(1,.8f),color,0,0,u(1.5f));
             line(-1,-.25f,1,-.25f);
             d->AddCircleFilled(point(-.62f,-.5f),u(1),color);
-        } else if (id==0 || id==2) {
+        } else {
             for (float i : {-1.f,1.f}) for (float j : {-1.f,1.f}) {
                 line(i,j*.84f,.47f*i,j*.84f);
                 line(i,j*.84f,i,.33f*j);
             }
-            if (id==0) d->AddRect(point(-.54f,-.39f),point(.54f,.39f),color,u(1),0,u(1.3f));
-        } else {
-            d->AddCircle(point(0,0),u(r),color,32,u(1.4f));
-            d->AddTriangleFilled(point(-.25f,-.46f),point(-.25f,.46f),point(.5f,0),color);
+            if (id==0) d->AddRect(point(-.54f,-.39f),point(.54f,.39f),color,0,0,u(1.3f));
         }
     }
 
     bool tab(const char* label,int id,bool active,float width,float height=39) {
         const auto s=ui::GetCursorScreenPos();
         ImVec2 size{width<0 ? ui::GetContentRegionAvail().x : u(width),u(height)};
-        const bool top=id==3;
-        if (top) ui::Dummy(size);
-        const bool pressed=!top && ui::InvisibleButton(label,size,ImGuiButtonFlags_EnableNav);
-        const bool hover=!top && ui::IsItemHovered();
+        const bool pressed=ui::InvisibleButton(label,size,ImGuiButtonFlags_EnableNav);
+        const bool hover=ui::IsItemHovered();
         if (hover) ui::SetMouseCursor(ImGuiMouseCursor_Hand);
         auto* d=ui::GetWindowDrawList();
         const ImVec2 end{s.x+size.x,s.y+size.y};
-        const auto col=ui::GetColorU32(active ? accent : hover ? ink : muted);
-        if (top) {
-            if (active) d->AddRectFilled({s.x,end.y-u(2)},end,col,u(1));
-        } else {
-            d->AddRectFilled(s,end,ui::GetColorU32(active ? selected : hover ? grey : surface),u(8));
-            d->AddRect(s,end,ui::GetColorU32(active ? borderActive : border),u(8),0,std::max(1.f,u(1)));
-        }
-        ui::PushFont(bold);
-        const float left=s.x+(size.x-ui::CalcTextSize(label).x-u(28))*.5f;
-        glyph({left+u(9),s.y+size.y*.5f},id,col);
-        d->AddText({left+u(28),s.y+(size.y-ui::GetFontSize())*.5f},col,label);
-        ui::PopFont();
+        const auto col=ui::GetColorU32(active ? dark : hover ? accent : ink);
+        if (active || hover) d->AddRectFilled(s,end,ui::GetColorU32(active ? violet : grey));
+        const float text=ui::CalcTextSize(label).x;
+        const bool compact=size.x<u(191);
+        const float icon=u(compact ? 21.f : 28.f);
+        const float left=s.x+(size.x-text-icon)*.5f;
+        const float y=s.y+(size.y-ui::GetFontSize())*.5f;
+        const float radius=compact ? 7.f : 9.f;
+        glyph({left+u(radius),s.y+size.y*.5f},id,col,radius);
+        d->AddText({left+icon,y},col,label);
+        if (!active) dashes(d,left+icon,left+icon+text,y+ui::GetFontSize()+u(2),hover ? accent : muted);
         return pressed;
     }
 
@@ -626,7 +633,7 @@ struct Panel {
         auto* draw=ui::GetWindowDrawList();
         const auto start=ui::GetCursorScreenPos();
         const float width=u(42),height=u(30);
-        draw->AddRectFilled(start,{start.x+2*width,start.y+height},ui::GetColorU32(grey),u(8));
+        draw->AddRectFilled(start,{start.x+2*width,start.y+height},ui::GetColorU32(grey));
         for (int i=0;i<2;++i) {
             if (i) ui::SetCursorScreenPos({start.x+width,start.y});
             const char* label=i ? "FR" : "EN";
@@ -642,8 +649,7 @@ struct Panel {
                 ui::SetTooltip("%s",i ? "Français" : "English");
             }
             if (active || hover)
-                draw->AddRectFilled({pos.x+u(2),pos.y+u(2)},{pos.x+width-u(2),pos.y+height-u(2)},
-                                    ui::GetColorU32(active ? accent : hot),u(6));
+                draw->AddRectFilled(pos,{pos.x+width,pos.y+height},ui::GetColorU32(active ? cyan : hot));
             const auto size=ui::CalcTextSize(label);
             draw->AddText({pos.x+(width-size.x)*.5f,pos.y+(height-size.y)*.5f},
                           ui::GetColorU32(active ? dark : hover ? ink : muted),label);
@@ -656,7 +662,15 @@ struct Panel {
 
     void header() {
         if (direct) {
-            tab(tr("Live","Direct"),3,true,101,42);
+            ui::PushFont(title);
+            ui::AlignTextToFramePadding();
+            ui::TextColored(accent,"%s",tr("Live","Direct"));
+            ui::PopFont();
+            ui::SameLine(0,u(12));
+            if (settings.effect)
+                ui::TextColored(muted,"{%d %s}",settings.livePasses,
+                                settings.livePasses==1 ? tr("pass","passe") : "passes");
+            else ui::TextColored(muted,"{original}");
         } else {
             ui::BeginDisabled(finishing || state.live || state.busy);
             if (button(tr("Back to live","Retour au direct"),158,1,39)) {
@@ -677,7 +691,7 @@ struct Panel {
         if (std::max({m.intensity,m.tone,m.structure})>1) {
             ui::SameLine(0,u(14));
             ui::AlignTextToFramePadding();
-            ui::TextColored(warn,"%s",compact && !direct && canResume ? "> 1" : tr("Strength > 1","Forces > 1"));
+            ui::TextColored(warn,"%s",compact ? "> 1" : tr("Strength > 1","Forces > 1"));
             if (ui::IsItemHovered())
                 ui::SetTooltip(tr("Intensity %.2f   ·   Tone %.2f   ·   Structure %.2f\nColors may clip.",
                                   "Intensité %.2f   ·   Tonalité %.2f   ·   Structure %.2f\nRisque de saturation."),
@@ -703,16 +717,16 @@ struct Panel {
                 ui::EndCombo();
             }
             ui::SameLine();
-            if (button(tr("Open PNG","Ouvrir PNG"),116)) fileDialog(false);
+            if (button(tr("Open PNG","Ouvrir PNG"),116,0,30)) fileDialog(false);
             ui::SameLine();
-            if (button(tr("Export","Exporter"),116)) fileDialog(true);
+            if (button(tr("Export","Exporter"),116,0,30)) fileDialog(true);
             if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Save a PNG and its settings in a separate .png.json file.",
                                                             "Enregistrer le PNG et ses réglages dans un fichier .png.json."));
             ui::EndDisabled();
         } else {
-            ui::SameLine(right-u(404));
-            toggle(tr("Statistics","Statistiques"),showStats,nullptr,126);
-            ui::SameLine(right-u(253));
+            ui::SameLine(right-u(459));
+            toggle(tr("Statistics","Statistiques"),showStats,nullptr,152);
+            ui::SameLine(right-u(282));
             ui::AlignTextToFramePadding();
             ui::TextColored(muted,"%s",tr("Emergency stop","Arrêt d’urgence")); ui::SameLine(0,u(14));
             ui::TextColored(warn,"Ctrl + Alt + X");
@@ -756,7 +770,7 @@ struct Panel {
             const auto text=std::to_string(i+1);
             const float dx=std::clamp(from.x+u(4),a.x,std::max(a.x,b.x-u(21)));
             const float dy=std::clamp(from.y+u(4),a.y,std::max(a.y,b.y-u(21)));
-            d->AddRectFilled({dx,dy},{dx+u(19),dy+u(19)},ui::GetColorU32(color),u(4));
+            d->AddRectFilled({dx,dy},{dx+u(19),dy+u(19)},ui::GetColorU32(color));
             d->AddText({dx+u(5),dy+u(1)},ui::GetColorU32(dark),text.c_str());
         }
     }
@@ -813,7 +827,7 @@ struct Panel {
         const auto start=ui::GetCursorScreenPos();
         const ImVec2 size{ui::GetContentRegionAvail().x, std::max(height,u(105))};
         const ImVec2 end{start.x+size.x, start.y+size.y};
-        d->AddRectFilled(start,end,IM_COL32(10,12,16,255),u(9));
+        d->AddRectFilled(start,end,IM_COL32(6,7,9,255));
         ui::InvisibleButton("##canvas",size,ImGuiButtonFlags_MouseButtonLeft|ImGuiButtonFlags_MouseButtonRight);
         Picture img=state.image;
         if (!img || direct != state.live) return;
@@ -861,7 +875,7 @@ struct Panel {
         auto tag=[&](std::string value,bool onRight) {
             const auto w=ui::CalcTextSize(value.c_str()).x;
             const ImVec2 p{onRight ? end.x-u(29)-w : start.x+u(12),start.y+u(12)};
-            d->AddRectFilled(p,{p.x+w+u(17),p.y+u(27)},IM_COL32(20,21,26,220),u(6));
+            d->AddRectFilled(p,{p.x+w+u(17),p.y+u(27)},IM_COL32(20,21,26,220));
             d->AddText({p.x+u(8),p.y+u(4)},ui::GetColorU32(ink),value.c_str());
         };
         if (direct && settings.effect && settings.protectHud && editHud) hudEditor(d,a,b);
@@ -914,8 +928,10 @@ struct Panel {
         ui::EndDisabled();
         ui::SameLine();
         if (button(tr("Clear","Effacer"),-1,0,39)) request(Task::Reset);
-        caption(tr("Scroll to zoom   ·   Right-drag to pan   ·   Drag to compare",
-                   "Molette pour zoomer   ·   Clic droit pour déplacer   ·   Glisser pour comparer"));
+        ui::PushFont(captionFont);
+        caption(tr("Wheel to zoom  ·  Right-drag to pan  ·  Drag to compare",
+                   "Zoom à la molette  ·  Déplacer au clic droit  ·  Glisser pour comparer"));
+        ui::PopFont();
     }
 
     void chooseSource() {
@@ -972,6 +988,11 @@ struct Panel {
 
     void displayModes() {
         const float third=(avail()-16)/3;
+        // Keep all three mode icons even in the smallest French layout.
+        // Measure the longest label so that the Consolas fallback also fits.
+        const auto* floating=tr("Floating window","Fenêtre flottante");
+        const bool narrow=ui::CalcTextSize(floating).x+u(37)>u(third);
+        if (narrow) ui::PushFont(captionFont);
         ui::BeginDisabled(lens.active() || finishing);
         ui::PushID("view-modes");
         auto choose=[&](ViewMode value,const char* label) {
@@ -984,11 +1005,12 @@ struct Panel {
             if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && lens.active() && mode!=value)
                 ui::SetTooltip(tr("Stop capture to switch modes.","Arrêter la capture pour choisir un autre mode."));
         };
-        choose(ViewMode::Free,tr("Floating window","Fenêtre flottante"));
+        choose(ViewMode::Free,floating);
         choose(ViewMode::Track,tr("Track window","Fenêtre suivie"));
         choose(ViewMode::Monitor,tr("Full screen","Plein écran"));
         ui::PopID();
         ui::EndDisabled();
+        if (narrow) ui::PopFont();
         if (mode==ViewMode::Track) chooseSource();
         else {
             auto r=lens.manualRect();
@@ -997,11 +1019,12 @@ struct Panel {
             info.cbSize=sizeof(info);
             if (monitor && GetMonitorInfoW(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&info)) r=info.rcMonitor;
             ui::AlignTextToFramePadding();
-            ui::TextColored(muted,"%s    ·    %ld × %ld px",
-                            monitor ? tr("Screen","Écran") : tr("Transparent window","Fenêtre transparente"),
+            const bool compact=avail()<660;
+            ui::TextColored(muted,"%s  ·  %ld × %ld px",
+                            monitor ? tr("Screen","Écran") : compact ? tr("Size","Taille") : tr("Window size","Dimensions"),
                             r.right-r.left,r.bottom-r.top);
             if (!monitor) {
-                ui::SameLine(ui::GetWindowWidth()-u(300));
+                ui::SameLine(ui::GetWindowWidth()-u(compact ? 254.f : 300.f));
                 level(tr("Opacity","Opacité"),opacity,0,100,tr("%d%%","%d %%"),75);
                 if (ui::IsItemHovered())
                     ui::SetTooltip(tr("0%% shows the desktop. 100%% shows the processed image.",
@@ -1030,8 +1053,16 @@ struct Panel {
         const ImVec2 start{origin.x+dx,origin.y+dy},end{start.x+size.x,start.y+size.y};
         auto* d=ui::GetWindowDrawList();
         if (!landscape) landscape=std::make_shared<Image>(placementLandscape());
-        d->AddRectFilled(origin,{origin.x+room.x,end.y+dy},IM_COL32(7,12,16,255),u(10));
-        d->AddImageRounded(planTexture.get(renderer,landscape),start,end,{0,0},{1,1},IM_COL32_WHITE,u(9));
+        // Frame the placement example like a figure. The actual live canvas
+        // and the HUD editing rectangle keep their full pixel area.
+        d->AddRectFilled(origin,{origin.x+room.x,end.y+dy},ui::GetColorU32(dark));
+        d->AddImage(planTexture.get(renderer,landscape),start,end);
+        const auto frame=ui::GetColorU32(muted);
+        dashes(d,origin.x,origin.x+room.x,origin.y,muted);
+        dashes(d,origin.x,origin.x+room.x,end.y+dy-u(1),muted);
+        for (const float x : {origin.x,origin.x+room.x-u(1)})
+            for (float y=origin.y;y<end.y+dy;y+=u(5))
+                d->AddRectFilled({x,y},{x+u(1),std::min(end.y+dy,y+u(3))},frame);
         ui::SetCursorScreenPos(start);
         if (editing) {
             ui::BeginDisabled(finishing);
@@ -1041,24 +1072,30 @@ struct Panel {
         } else if (free || mode==ViewMode::Track) {
             const ImVec2 a{start.x+size.x*.19f,start.y+size.y*.18f};
             const ImVec2 b{end.x-size.x*.19f,end.y-size.y*.18f};
-            d->AddRectFilled(a,{b.x,a.y+u(21)},IM_COL32(13,25,32,220),u(6),ImDrawFlags_RoundCornersTop);
-            for (int i=0;i<3;i++) d->AddCircleFilled({a.x+u(12.f+9*i),a.y+u(10)},u(2),ui::GetColorU32(accent));
-            d->AddRect(a,b,ui::GetColorU32(accent),u(6),0,u(1.7f));
+            const float bar=std::min(u(21),size.y*.085f);
+            d->AddRectFilled(a,{b.x,a.y+bar},IM_COL32(11,14,16,240));
+            const float pixel=std::round(bar*.25f),y=a.y+std::round((bar-pixel)*.5f);
+            float x=a.x+pixel*2;
+            for (const auto color : {accent,violet,cyan}) {
+                d->AddRectFilled({x,y},{x+pixel,y+pixel},ui::GetColorU32(color));
+                x+=pixel*2;
+            }
+            d->AddRect(a,b,ui::GetColorU32(accent),0,0,u(1.7f));
         }
         ui::SetCursorScreenPos({origin.x,end.y+dy+u(11)});
         ui::PushFont(bold);
-        ui::TextUnformatted(editing ? tr("Protected areas","Zones protégées") :
-                            free ? tr("Transparent window","Fenêtre transparente") :
-                            mode==ViewMode::Track ? tr("Tracking the window content","Suivi de la zone cliente") :
-                            tr("Entire monitor","Moniteur entier"));
+        ui::TextColored(cyan,"%s",editing ? tr("PROTECTED AREAS","ZONES PROTÉGÉES") :
+                            free ? tr("TRANSPARENT WINDOW","FENÊTRE TRANSPARENTE") :
+                            mode==ViewMode::Track ? tr("WINDOW TRACKING","SUIVI DE FENÊTRE") :
+                            tr("ENTIRE MONITOR","MONITEUR ENTIER"));
         ui::PopFont();
         ui::PushFont(captionFont);
         ui::PushStyleColor(ImGuiCol_Text,muted);
         ui::TextWrapped("%s",
             editing ? tr("Drag to draw an area. Fine-tune it in the live preview.",
                          "Glisser pour tracer une zone. Ajuster sur l’image réelle après ouverture.") :
-            free ? tr("Open the window, drag its title bar to move it and drag its edges to resize it.",
-                      "Ouvre la fenêtre, déplace-la par sa barre de titre et tire sur ses bords pour la redimensionner.") :
+            free ? tr("Drag the title bar to move the window over a game, photo or video. Drag its edges to resize it.",
+                      "Fais glisser la barre de titre sur un jeu, une photo ou une vidéo. Tire sur les bords pour ajuster la taille.") :
             mode==ViewMode::Track ?
             tr("The overlay follows the selected window and pauses when it moves to the background.",
                "Le cadre suit la fenêtre choisie et se met en pause si elle passe au second plan.") :
@@ -1069,16 +1106,17 @@ struct Panel {
     }
 
     void statistics() {
-        ui::Text(tr("%.1f fps   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   After capture %.2f ms",
-                    "%.1f i/s   ·   GPU %.2f ms   ·   p95 %.2f ms   ·   Après capture %.2f ms"),
+        ui::PushFont(captionFont);
+        ui::Text(tr("%.1f fps  ·  GPU %.2f ms  ·  p95 %.2f ms  ·  After capture %.2f ms",
+                    "%.1f i/s  ·  GPU %.2f ms  ·  p95 %.2f ms  ·  Après capture %.2f ms"),
                  state.fps,state.gpuMs,state.p95,state.postAcquireMs);
         if (ui::IsItemHovered())
             ui::SetTooltip(tr("Time from frame acquisition to the presentation call.\n"
                               "Excludes source, compositor and display latency. WGC timestamp %+.1f ms.",
                               "Après capture : de l’acquisition à l’appel de présentation.\n"
                               "Hors délai de la source, du compositeur et de l’écran. Horodatage WGC %+.1f ms."),state.age);
-        ui::TextColored(muted,tr("%llu unique frames   ·   %llu dropped   ·   %u MiB VRAM   ·   %u MiB RAM",
-                                 "%llu distinctes   ·   %llu écartées   ·   %u Mio VRAM   ·   %u Mio RAM"),
+        ui::TextColored(muted,tr("%llu unique  ·  %llu dropped  ·  %u MiB VRAM  ·  %u MiB RAM",
+                                 "%llu distinctes  ·  %llu écartées  ·  %u Mio VRAM  ·  %u Mio RAM"),
                         state.distinct,state.dropped,state.vram,state.ram);
         if (ui::IsItemHovered())
             ui::SetTooltip(tr("%llu frames presented   ·   %llu iterations   ·   %llu scene cuts\n"
@@ -1091,25 +1129,31 @@ struct Panel {
                            state.optical ? tr("Optical Flow (total)","Optical Flow (durée totale)") :
                                            tr("Motion","Mouvement"),
                            state.motionMs,state.stabilityMs,state.frameMs);
+        ui::PopFont();
     }
 
     void shortcuts() {
+        const bool compact=avail()<640;
+        const char* prefix=compact ? "Ctrl+Alt+" : "Ctrl + Alt + ";
+        const char* pages=compact ? "Pg↑/Pg↓" : "Pg↑ / Pg↓";
+        const float half=ui::GetWindowWidth()*.5f;
         auto key=[&](const char* chord,const char* action,bool available=true) {
-            ui::TextColored(available ? ink : muted,"%s",chord);
-            ui::SameLine();
+            const float x=ui::GetCursorPosX();
+            const float width=ui::CalcTextSize(prefix).x+ui::CalcTextSize(x>half-1 ? pages : "L").x;
+            ui::TextColored(available ? ink : muted,"%s%s",prefix,chord);
+            ui::SameLine(x+width+u(16));
             ui::TextColored(muted,"%s",available ? action : tr("Unavailable","Indisponible"));
         };
-        const float half=ui::GetWindowWidth()*.5f;
         const bool tracking=mode==ViewMode::Track;
-        key("Ctrl + Alt + L",tracking || mode==ViewMode::Monitor ? tr("Panel","Panneau") : tr("Lock","Verrouiller"));
+        key("L",tracking || mode==ViewMode::Monitor ? tr("Panel","Panneau") : tr("Lock","Verrouiller"));
         ui::SameLine(half);
-        key("Ctrl + Alt + Pg↑ / Pg↓","Passes",!lens.active() || lens.passKeys());
-        key("Ctrl + Alt + C",tr("Freeze","Figer"));
+        key(pages,"Passes",!lens.active() || lens.passKeys());
+        key("C",tr("Freeze","Figer"));
         ui::SameLine(half);
-        key("Ctrl + Alt + E",tr("Effect","Effet"),!lens.active() || lens.effectKey());
-        key("Ctrl + Alt + F",lens.full() ? tr("Back","Retour") : tr("Full screen","Plein écran"));
+        key("E",tr("Effect","Effet"),!lens.active() || lens.effectKey());
+        key("F",lens.full() ? tr("Back","Retour") : tr("Full screen","Plein écran"));
         ui::SameLine(half);
-        key("Ctrl + Alt + X",tr("Stop","Arrêter"));
+        key("X",tr("Stop","Arrêter"));
     }
 
     void live() {
@@ -1139,9 +1183,9 @@ struct Panel {
         ui::BeginDisabled(finishing);
         if (!active) {
             ui::BeginDisabled(tracking && !selectedWindow.exists());
-            if (button(tracking ? tr("Start tracking","Suivre la fenêtre") :
-                       full ? tr("Go full screen","Activer le plein écran") :
-                       tr("Open window","Ouvrir la fenêtre"),-1,1,39)) {
+            if (button(tracking ? tr("Start tracking →","Suivre la fenêtre →") :
+                       full ? tr("Go full screen →","Activer le plein écran →") :
+                       tr("Open window →","Ouvrir la fenêtre →"),-1,1,42)) {
                 startLens();
                 // A second click must not land on Lock or Full screen when
                 // the row of buttons replaces the Open button.
@@ -1210,13 +1254,13 @@ struct Panel {
         if (ui::IsItemHovered())
             ui::SetTooltip(tr("Choose a profile to load or save.","Choisir un profil à charger ou à enregistrer."));
         ui::SameLine();
-        if (button(tr("Load","Charger"),76,0,30)) loadProfile();
+        if (button(tr("Load","Charger"),76,0,28)) loadProfile();
         if (ui::IsItemHovered())
             ui::SetTooltip(tr("Apply settings from the %s profile.",
                               "Appliquer les réglages du profil %s."),names[prefs.slot]);
         ui::SameLine();
         ui::BeginDisabled(!persistence);
-        if (button(tr("Save","Sauver"),-1,0,30)) savePreferences(true);
+        if (button(tr("Save","Sauver"),-1,0,28)) savePreferences(true);
         if (ui::IsItemHovered())
             ui::SetTooltip(tr("Overwrite the %s profile with the current settings.",
                               "Remplacer le profil %s par les réglages actuels."),names[prefs.slot]);
@@ -1251,9 +1295,13 @@ struct Panel {
         if (button(tr("Model","Modèle"),-1,modelPage ? 2 : 0,35)) modelPage=true;
         ui::PopFont();
         auto group=[&](const char* label) {
-            space(1); ui::Separator(); space(1);
-            ui::PushFont(captionFont);
-            ui::TextColored(muted,"%s",label);
+            space(4);
+            ui::PushFont(bold);
+            ui::TextColored(cyan,"%s",label);
+            const auto corner=ui::GetItemRectMax();
+            dashes(ui::GetWindowDrawList(),corner.x+u(10),
+                   ui::GetCursorScreenPos().x+ui::GetContentRegionAvail().x,
+                   corner.y-ui::GetFontSize()*.5f,rail);
             ui::PopFont();
         };
         auto presets=[&](int& count) {
@@ -1329,7 +1377,7 @@ struct Panel {
                 if (button(tr("+ 1 step","+ 1 étape"),third,0,30)) request(Task::StepLive);
                 ui::EndDisabled();
                 ui::SameLine();
-                if (button(tr("Reset loop","Réinitialiser"),-1,0,30)) request(Task::ResetLive);
+                if (button(tr("Reset loop","Réinit."),-1,0,30)) request(Task::ResetLive);
                 if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Restart the loop from the source frame.",
                                                                 "Relancer la boucle depuis l’image source."));
                 ui::EndDisabled();
@@ -1367,9 +1415,12 @@ struct Panel {
                 m.tone=std::min(m.tone,1.f);
                 m.structure=std::min(m.structure,1.f);
             }
-            if (extreme)
+            if (extreme) {
+                ui::PushFont(captionFont);
                 ui::TextColored(warn,tr("Experimental   ·   May cause saturation",
                                         "Expérimental   ·   Saturation possible"));
+                ui::PopFont();
+            }
             group(tr("HISTORY","HISTORIQUE"));
             const bool multi=direct && settings.livePasses>1 && !settings.liveLoop;
             toggle(multi ? tr("History between passes","Historique entre les passes") :
@@ -1430,7 +1481,12 @@ struct Panel {
         ui::BeginChild("##settings",{0,h},ImGuiChildFlags_AlwaysUseWindowPadding|ImGuiChildFlags_Borders);
         ui::BeginDisabled(finishing);
         // Keep reset reachable even when all live options are expanded.
-        ui::BeginChild("##options",{0,-u(46)},0,ImGuiWindowFlags_NoBackground);
+        // Place the scroll track in the gutter, away from the toggles.
+        const float inset=u(8),optionsWidth=ui::GetContentRegionAvail().x+2*inset;
+        ui::SetCursorPosX(ui::GetCursorPosX()-inset);
+        ui::PushStyleVar(ImGuiStyleVar_WindowPadding,{inset,0});
+        ui::BeginChild("##options",{optionsWidth,-u(46)},ImGuiChildFlags_AlwaysUseWindowPadding,ImGuiWindowFlags_NoBackground);
+        ui::PopStyleVar();
         controls();
         ui::EndChild();
         ui::Separator();
@@ -1453,13 +1509,13 @@ struct Panel {
             ui::TextColored(warn,"%s",message.c_str());
             if (ui::IsItemHovered()) ui::SetTooltip("%s",message.c_str());
         } else {
-            if (GetTickCount64()<noticeUntil) ui::TextColored(green,"%s",uiMessage(preferenceNotice,prefs.english).c_str());
+            if (GetTickCount64()<noticeUntil) ui::TextColored(cyan,"%s",uiMessage(preferenceNotice,prefs.english).c_str());
             else if (state.live && state.passesDone)
                 ui::TextColored(accent,"%s  %d / %d",tr("Processing","Calcul"),state.passesDone,state.passesTarget);
             else if (state.live && state.firstFrame && state.livePasses)
-                ui::TextColored(green,"%s  ·  %d %s",tr("Live","Direct"),state.livePasses,
+                ui::TextColored(cyan,"%s  ·  %d %s",tr("Live","Direct"),state.livePasses,
                                 state.livePasses==1 ? tr("pass","passe") : "passes");
-            else ui::TextColored(green,"%s",direct&&!state.live ? tr("Ready","En attente")
+            else ui::TextColored(cyan,"%s",direct&&!state.live ? tr("Ready","En attente")
                                                                : uiMessage(state.message,prefs.english).c_str());
             ui::SameLine(0,u(22));
             if (direct && !state.live) {
@@ -1557,7 +1613,9 @@ HWND createPanel(HINSTANCE instance) {
     setAppIcons(hwnd,GetDpiForWindow(hwnd));
     SetLayeredWindowAttributes(hwnd,0,255,LWA_ALPHA);
     const BOOL useDark=TRUE;
+    const COLORREF captionColor=RGB(11,14,16);
     DwmSetWindowAttribute(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE,&useDark,sizeof(useDark));
+    DwmSetWindowAttribute(hwnd,DWMWA_CAPTION_COLOR,&captionColor,sizeof(captionColor));
     return hwnd;
 }
 

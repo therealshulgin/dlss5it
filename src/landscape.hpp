@@ -32,7 +32,7 @@ inline Image placementLandscape() {
     constexpr unsigned w=1536,h=864;
     constexpr float horizon=.716f;
     Image image{w,h,std::vector<uint8_t>(4*w*h,255)};
-    constexpr Color layers[]={{76,133,145},{51,111,125},{33,87,100},{16,62,75},{10,44,55},{6,28,40}};
+    constexpr Color layers[]={{161,131,208},{119,109,187},{88,82,152},{53,50,106},{31,31,72},{17,19,45}};
     std::array<std::array<float,w>,6> ridges{};
     for (unsigned i=0;i<6;++i) {
         for (unsigned col=0;col<w;++col) {
@@ -48,7 +48,7 @@ inline Image placementLandscape() {
             ridges[i][col]=y;
         }
     }
-    const Color sky{11,30,51}, sun{255,240,201}, haze{120,197,196};
+    const Color sky{19,23,58}, evening{110,98,195}, sun{255,245,222}, haze{246,164,218};
     for (unsigned row=0;row<h;++row) {
         const float y=float(row)/h;
         const bool water=y>horizon;
@@ -59,18 +59,19 @@ inline Image placementLandscape() {
             const auto idx=row*w+col;
             const float grain=noise(idx)-.5f;
             const float yy=water ? horizon-dist*.81f+rough+grain*.009f : y;
-            const float dx=(x-.61f)*16.f/9.f,dy=yy-.365f;
+            const float dx=(x-.61f)*16.f/9.f,dy=yy-.339f;
             const float radius=std::sqrt(dx*dx+dy*dy);
-            Color c=mix(sky,haze,yy*1.95f);
-            c=mix(c,{250,197,140},std::exp(-radius*5.f)*.95f);
+            Color c=mix(sky,evening,yy*4.3f);
+            c=mix(c,haze,(yy-.145f)*3.2f);
+            c=mix(c,{255,191,156},std::exp(-radius*5.f));
             if (radius<.059f) c=sun;
-            if (yy<.33f && noise(idx+173)>.99969f) c=mix(c,sun,.65f);
+            if (yy<.31f && noise(idx+173)>.9992f) c=mix(c,sun,.8f);
             for (unsigned i=0;i<6;++i) {
                 const float above=yy-ridges[i][col];
                 if (above>=0) c=mix(layers[i],haze,std::min(.28f,above*.9f)*(1.f-i*.16f));
             }
             if (water) {
-                c=mix(c,{7,39,55},.22f+dist*1.25f+rough*3);
+                c=mix(c,{15,27,64},.22f+dist*1.25f+rough*3);
                 const float ripple=noise(row*1063+col/23);
                 if (ripple>.96f) c=mix(c,haze,.12f);
                 if (std::abs(dx+rough)<.012f+dist*.23f && ripple>.69f) c=mix(c,sun,.55f-dist);

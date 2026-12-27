@@ -339,8 +339,10 @@ public:
         }
         setAppIcons(shell,GetDpiForWindow(shell));
         const BOOL useDark=TRUE;
-        const COLORREF outline=RGB(102,227,201);
+        const COLORREF outline=RGB(249,153,246);
+        const COLORREF caption=RGB(11,14,16);
         DwmSetWindowAttribute(shell,DWMWA_USE_IMMERSIVE_DARK_MODE,&useDark,sizeof(useDark));
+        DwmSetWindowAttribute(shell,DWMWA_CAPTION_COLOR,&caption,sizeof(caption));
         DwmSetWindowAttribute(shell,DWMWA_BORDER_COLOR,&outline,sizeof(outline));
         DwmSetWindowAttribute(shell,DWMWA_WINDOW_CORNER_PREFERENCE,&corner,sizeof(corner));
     }

@@ -20,6 +20,8 @@
 
 [![Live with Floating window selected, the Open window button and live rendering controls](docs/images/live.png)](docs/images/live.png)
 
+*The screenshots show the current development build. The [1.1 download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) uses the previous theme.*
+
 DLSS5IT opens directly in **Live**. Choose **Floating window → Open window**. A second window opens alongside the controls. Drag it over part of a game or video and compare the result with the original right next to it. DLSS5IT runs outside the game and works with the pixels Windows can capture.
 
 On **Windows 11 x64**, DLSS5IT should work with **GeForce RTX 40 Series and newer** GPUs. **RTX 30 Series** cards are also likely to work with the same model. So far, we've [verified rendering on an RTX 4090](docs/COMPATIBILITE.md#gpu).

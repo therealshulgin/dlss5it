@@ -1,30 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
   <title>DLSS5IT</title>
-  <defs>
-    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="25" y1="0" x2="95" y2="128">
-      <stop offset="0" stop-color="#638682"/>
-      <stop offset="0.5" stop-color="#253643"/>
-      <stop offset="1" stop-color="#10191f"/>
-    </linearGradient>
-    <linearGradient id="slate" gradientUnits="userSpaceOnUse" x1="29" y1="0" x2="93" y2="128">
-      <stop offset="0" stop-color="#1b3037"/>
-      <stop offset="0.65" stop-color="#0e151d"/>
-      <stop offset="1" stop-color="#0a1019"/>
-    </linearGradient>
-    <linearGradient id="mint" gradientUnits="userSpaceOnUse" x1="43" y1="22" x2="63" y2="103">
-      <stop offset="0" stop-color="#d5fff3"/>
-      <stop offset="0.35" stop-color="#7ef6d4"/>
-      <stop offset="1" stop-color="#2ed1b7"/>
-    </linearGradient>
-    <linearGradient id="aqua" gradientUnits="userSpaceOnUse" x1="98" y1="38" x2="62" y2="103">
-      <stop offset="0" stop-color="#69ffe0"/>
-      <stop offset="0.55" stop-color="#24d8ce"/>
-      <stop offset="1" stop-color="#2c90da"/>
-    </linearGradient>
-  </defs>
-  <path fill="url(#rim)" d="M37 1H91C115 1 127 13 127 37V91C127 115 115 127 91 127H37C13 127 1 115 1 91V37C1 13 13 1 37 1Z"/>
-  <path fill="url(#slate)" d="M37 3H91C114 3 125 14 125 37V91C125 114 114 125 91 125H37C14 125 3 114 3 91V37C3 14 14 3 37 3Z"/>
-  <path fill="url(#mint)" d="M26 30Q26 24 32 24H65C73 24 80 26 86 29L76 46C73 44 69 43 65 43H46V76L30 103Q26 105 26 100Z"/>
-  <path fill="url(#aqua)" d="M94 34C102 41 107 52 107 64C107 88 89 104 65 104H41L52 85H65C78 85 87 76 87 64C87 59 86 55 84 51Z"/>
-  <path fill="url(#mint)" d="M66 49C68.5 59 71 61.5 81 64C71 66.5 68.5 69 66 79C63.5 69 61 66.5 51 64C61 61.5 63.5 59 66 49Z"/>
+  <path fill="#484967" d="M19 1H109Q127 1 127 19V109Q127 127 109 127H19Q1 127 1 109V19Q1 1 19 1Z"/>
+  <path fill="#0b0e10" d="M19 3H109Q125 3 125 19V109Q125 125 109 125H19Q3 125 3 109V19Q3 3 19 3Z"/>
+  <path fill="#f999f6" d="M26 24H65C73 24 80 26 86 29L76 46C73 44 69 43 65 43H46V76L30 103H26Z"/>
+  <path fill="#9c99ff" d="M94 34C102 41 107 52 107 64C107 88 89 104 65 104H41L52 85H65C78 85 87 76 87 64C87 59 86 55 84 51Z"/>
+  <path fill="#a6ebff" d="M66 49C68.5 59 71 61.5 81 64C71 66.5 68.5 69 66 79C63.5 69 61 66.5 51 64C61 61.5 63.5 59 66 49Z"/>
 </svg>
