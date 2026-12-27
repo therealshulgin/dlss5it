@@ -20,7 +20,10 @@
 
 [![Live with Floating window selected, the Open window button and live rendering controls](docs/images/live.png)](docs/images/live.png)
 
-*The screenshots show the current development build. The [1.1 download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) uses the previous theme.*
+*These screenshots show the development build. The [1.1 download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) uses the previous theme. The two features below require a [local build](#build).*
+
+- **Direct GPU input** reads a shared texture from an app that opts in. Run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. The status bar shows **Direct GPU** or **Windows capture**. Games without a [compatible producer](docs/FLUX-GPU.md) keep using Windows capture.
+- **Explore** freezes the current frame or opens a sample if capture is off. Choose **Run series** to compare the original with passes 1, 3, 10, 20 and 100. Pick any pair, zoom in or switch to **Difference**. [Export a sheet and replay the recipe](docs/STUDIO.md#explorateur).
 
 DLSS5IT opens directly in **Live**. Choose **Floating window → Open window**. A second window opens alongside the controls. Drag it over part of a game or video and compare the result with the original right next to it. DLSS5IT runs outside the game and works with the pixels Windows can capture.
 

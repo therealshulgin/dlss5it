@@ -8,6 +8,14 @@ Les [mesures de latence de la version 1.0](LATENCE.md) distinguent le délai cô
 
 [Modes](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Mesures](#mesures) · [Limites et reprise](#risques)
 
+## Développement local après la 1.1
+
+**Entrée par texture partagée.** Sur une cible Win32, [Capture](../src/capture.cpp) cherche un [producteur volontaire](FLUX-GPU.md). Le lecteur reçoit une texture BGRA8 du même adaptateur, puis soumet la copie de la zone à la passerelle D3D11 → D3D12 existante. Les clôtures GPU protègent la réutilisation de la destination. Si la zone est mobile et partielle, un instantané GPU de la zone cliente permet de la redécouper pendant la pause. La capture Windows du même HWND prend le relais si le partage disparaît ou si le rectangle inclut le titre. Une nouvelle tentative est possible toutes les 250 ms. Le changement de voie réinitialise le suivi temporel. La capture d’un moniteur entier reste sur WGC. [Mesures](LATENCE.md#gpu-direct).
+
+**Séries comparées.** Le [worker](../src/studio.cpp) fige les réglages au départ, enchaîne les évaluations FP16 et ne relit que les cinq jalons choisis. Le contrôle d’arrêt intervient entre les passes. La galerie contient six images RGBA8 immuables, original compris, soit environ 47,5 Mio en 1080p ou 384 Mio à la limite de 16 777 216 pixels, hors mémoire de travail, textures d’affichage et carte des écarts. La série classique conserve son historique FP16 séparé. La vue A/B partage un centre et un facteur de zoom. Elle recalcule la carte uniquement si la paire ou son amplification change.
+
+Le [format DLSS5IT-EXPLORER-1](../src/explorer.cpp) décrit la taille, les cinq passes, le feedback, l’historique, l’intensité, la tonalité, la structure, le style et le masque. Le rendu utilise le gain unitaire. Le JSON ne désigne aucun fichier à ouvrir. Le lecteur déduit le nom du PNG source à partir du nom de la recette et contrôle ses dimensions. La planche 3 × 2 est destinée à la consultation. Pour rejouer une série, garder le PNG source inchangé et le même modèle. La recette ne vérifie pas l’identité des pixels ni du pilote.
+
 <a id="usages"></a>
 
 ## 1. Sources, commandes et transitions
@@ -72,6 +80,7 @@ Le choix de C++20 simplifie l’interopérabilité entre Win32, C++/WinRT, Direc
 
 ```text
 Moniteur ou fenêtre → WGC / D3D11 → rectangle BGRA8 partagé ─┐
+Producteur D3D11 → texture BGRA8 → zone cliente partagée ───┤
                                                           ├→ préparation de l’entrée
 PNG ou scène interne → WIC / CPU → original RGBA16F ────────┘         │
                                                                     ▼
@@ -304,7 +313,7 @@ Le panneau permet de masquer les statistiques. Le fil de travail distingue les p
 | `motion_ms` | Analyse des captures, y compris le contrôle de coupe lorsqu’il est actif. |
 | `gpu_ms` | Somme des lots D3D12 chronométrés depuis l’acquisition jusqu’à la copie de présentation. Les copies D3D11, l’attente de WGC et le balayage de l’écran sont hors de ce compteur. |
 | `frame_ms` | Temps écoulé sur le fil de travail depuis l’interrogation de capture jusqu’au retour de `Present`. L’attente préalable de l’événement et la lecture ultérieure de l’aperçu en sont exclues. |
-| `acquire_ms` et `age_ms` | Âge depuis [`SystemRelativeTime`](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframe.systemrelativetime?view=winrt-26100), en unités de 100 ns ramenées à la base de temps de `QueryPerformanceCounter`. Mesure à l’acquisition puis juste avant `Present`. Le signe est conservé si l’horodatage WGC devance la lecture locale. |
+| `acquire_ms` et `age_ms` | Âge depuis [`SystemRelativeTime`](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframe.systemrelativetime?view=winrt-26100) pour WGC ou depuis le repère fourni par le producteur GPU, en unités de 100 ns sur la base de `QueryPerformanceCounter`. Mesure à l’acquisition puis juste avant `Present`. Le signe est conservé si l’horodatage WGC devance la lecture locale. |
 | `source_ms` | Pour le clip instrumenté, délai entre les lectures de l’horloge haute résolution avant la présentation du lecteur et avant celle de DLSS5IT. Les temps d’affichage physique restent inconnus. |
 | RAM et VRAM | Mémoire résidente du processus et [utilisation du segment local DXGI](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/nf-dxgi1_4-idxgiadapter3-queryvideomemoryinfo), en Mio. Échantillonnage environ toutes les 500 ms pendant les mesures. |
 | CPU et GPU | Temps noyau et utilisateur du processus rapporté au nombre de processeurs logiques. La charge GPU vient de NVML si disponible et englobe tous les usages de l’adaptateur d’indice 0. |

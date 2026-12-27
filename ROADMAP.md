@@ -6,9 +6,14 @@
 
 <a id="v2"></a>
 
-## V2 · Priorités proposées
+## V2 · Avancement local
 
-L’objectif est de rendre le direct plus réactif sur les jeux tout en gardant la liberté d’explorer les dérives à 10, 20 ou 100 passes. Ces propositions restent à valider. La 1.1 est la dernière version publiée.
+La 1.1 reste la dernière version publiée. Les deux premiers prototypes ci-dessous sont disponibles dans la compilation locale. [Résultats et protocole](docs/VALIDATION.md#direct-explorateur).
+
+- **[Entrée GPU directe (2)](docs/FLUX-GPU.md)**. Partage D3D11 testé avec le lecteur vidéo marqué et la démo autonome. Déconnexion, recadrage et retour automatique à la capture Windows validés. Prochaine étape proposée, intégrer le producteur dans un lecteur ou un émulateur tiers volontaire et reproduire les [mesures](docs/LATENCE.md#gpu-direct) en jeu.
+- **[Explorateur d’hallucinations (6)](docs/STUDIO.md#explorateur)**. Sélection de cinq passes, zoom synchronisé, rideau, carte des écarts et export rejouable validés sur Canal. Le [cas de référence](docs/DERIVES.md) reproduit les six images à l’identique. Prochaine étape proposée, marquer une zone d’intérêt et retrouver la première passe où elle dépasse un seuil d’écart choisi.
+
+**Latence (1).** Sur le lecteur marqué en 1080p à une passe, les six paires d’essais donnent 38,82 ms de médiane avec Windows et 14,38 ms en GPU direct. Le p95 en GPU direct atteint 20,80 ms. Les résultats mesurent les appels de présentation sur l’hôte. Le graphique intégré, les essais en jeu et la mesure physique restent ouverts.
 
 | Ordre | Amélioration | Comment la vérifier |
 |---|---|---|

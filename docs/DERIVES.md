@@ -1,6 +1,16 @@
 # Dérives du modèle entre 10 et 200 passes
 
-[Corpus et premières altérations](CORPUS.md) · [Guide du laboratoire](STUDIO.md) · [Protocole T2 et T4](TECHNIQUE.md#protocole)
+[Corpus et premières altérations](CORPUS.md) · [Explorateur](STUDIO.md#explorateur) · [Protocole T2 et T4](TECHNIQUE.md#protocole)
+
+## Canal · série rejouable dans la compilation locale
+
+Dans **Explorer**, déposer [canal.png.json](images/canal.png.json) depuis le dépôt ou choisir **Rejouer la recette**. Garder [le PNG source](images/canal.png.input.png) dans le même dossier. Le modèle reçoit le résultat précédent à 100 % et réinitialise son historique temporel à chaque passe.
+
+[![Planche Canal avec l’original, puis les passes 1, 3, 10, 20 et 100](images/canal.png)](images/canal.png)
+
+Observer les toits et les reflets. À 3 passes, les couleurs des façades s’atténuent. À 10 et 20 passes, les fenêtres restent distinctes et les reflets s’étalent. À 100 passes, de longues lignes horizontales traversent plusieurs maisons et les pointes des toits se déforment. La carte des écarts localise les changements de pixels. Pour chercher quand ces lignes apparaissent, comparer 20 et 100, puis relancer avec 30, 40, 50, 60 et 80.
+
+## Séries longues hors ligne
 
 **Les deux images perdent des informations avant de devenir abstraites.** Sur Wesnoth, le compteur de vie reste lisible à 20 passes malgré la perte du vert. Entre 30 et 40, les caractères se rejoignent. Sur Curiosity, les points brillants du sol se colorent en bleu puis forment de grandes plages cyan. À 200 passes avec historique, un arc sombre et strié occupe la place du terrain martien. Ce motif est absent de la photo initiale. Aucun nouvel objet précis ou personnage ne peut être identifié avec certitude.
 

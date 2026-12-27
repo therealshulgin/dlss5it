@@ -2,6 +2,68 @@
 
 [Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole initial](PERFORMANCES.md)
 
+<a id="gpu-direct"></a>
+
+## Comparaison locale du GPU direct et de la capture Windows
+
+Le 27 décembre 2026, sur la RTX 4090, la [source de test](../tests/sources/source.cpp) diffuse une vidéo marquée en 1 920 × 1 080 à 60 images/s. Le lecteur conserve le partage activé pour les deux voies. Pour chaque paire, le même exécutable DLSS5IT lit d’abord une voie, puis l’autre, sans fermer le lecteur. L’ordre est inversé entre les essais. La fenêtre flottante verrouillée couvre la zone cliente exacte, à échelle native, sans historique, Optical Flow, stabilisation ni masque HUD. Chaque profil dure 3,5 s après 1,2 s de chauffe.
+
+Le code visuel lu sur l’entrée permet de relier chaque image à l’horodatage du lecteur. Le délai va de l’appel à `Present` du lecteur à celui de DLSS5IT. La [publication de la texture](FLUX-GPU.md) précède ce premier appel. Cette mesure exclut donc le début du rendu du lecteur, la soumission de sa copie, l’affichage physique et la diffusion réseau. Elle inclut l’attente de la disponibilité de la texture si la copie GPU est encore en cours.
+
+### Une passe, six comparaisons
+
+Sur **1 260 images distinctes par voie**, la médiane entre appels passe de **38,82 à 14,38 ms**, soit 24,44 ms de moins. Le débit atteint 60 images/s dans les deux cas. Chaque voie passe trois fois en premier. Les six mesures GPU ont des médianes de 6,51 à 20,19 ms. Le seuil de 20 ms reste donc une cible et peut être dépassé même à une passe.
+
+| Entrée | Avant acquisition, médiane | Après acquisition, médiane | Entre appels, médiane / p95 | Sous 20 ms | Jusqu’au retour, médiane / p95 | Charge GPU moyenne |
+|---|---:|---:|---:|---:|---:|---:|
+| Windows | 33,79 ms | 4,94 ms | 38,82 / 47,77 ms | 0 sur 1 260 | 43,99 / 51,47 ms | 34,58 % |
+| GPU direct | 2,95 ms | 10,58 ms | 14,38 / 20,80 ms | 1 130 sur 1 260 (89,68 %) | 19,34 / 24,12 ms | 35,75 % |
+
+Les médianes sont calculées séparément. Le gain vient de l’acquisition plus précoce. L’attente d’un tampon pour la présentation peut se reporter sur le temps mesuré après acquisition. Si on inclut le retour de `Present` de la lentille, 54,84 % des images du chemin GPU restent sous 20 ms. Le premier essai exploratoire à 9,35 ms de médiane a été réalisé avant les corrections de reconnexion. Les chiffres du tableau portent uniquement sur les six paires de la même compilation de test.
+
+### Comparaison de 1 à 20 passes
+
+Chaque ligne regroupe deux essais par voie. Les délais sont exprimés en ms et les débits en images distinctes par seconde. La charge moyenne NVML englobe tous les processus sur la carte.
+
+| Passes | Windows médiane / p95 | GPU direct médiane / p95 | Débit Windows → GPU direct | Charge Windows → GPU direct |
+|---|---:|---:|---:|---:|
+| 1 | 39,61 / 46,36 | 17,62 / 22,03 | 60,00 → 60,00 | 35,44 → 35,69 % |
+| 3 | 51,08 / 59,70 | 27,07 / 32,45 | 60,14 → 57,57 | 78,88 → 75,44 % |
+| 10 | 92,93 / 105,23 | 61,71 / 69,73 | 19,43 → 18,71 | 82,94 → 78,75 % |
+| 20 | 143,51 / 156,61 | 108,54 / 114,70 | 9,86 → 9,86 | 83,50 → 82,00 % |
+
+À une passe, le délai médian avant acquisition descend de 34,67 à 1,62 ms. Celui après acquisition passe de 4,94 à 15,51 ms. 71,90 % des images du chemin direct passent sous 20 ms entre appels et 67,14 % jusqu’au retour de `Present`. À vingt passes, le rendu neuronal seul prend 79,89 ms de médiane en GPU direct. Le partage réduit le délai d’entrée, sans supprimer le coût des passes successives. Les deux voies utilisent le même lecteur en mode flip à deux tampons. Il conserve sa cadence et ne saute aucun indice sur les intervalles mesurés.
+
+### Reproduire la comparaison
+
+Après la [compilation de test](VALIDATION.md#direct-explorateur), lancer les deux essais sur un bureau libre. Pour tester une passe seule, remplacer `--benchmark-float-latency-quick` par `--benchmark-float-latency-single-quick`. Chaque dossier de mesures contient `input.txt` et le test rejette tout changement de voie pendant la mesure.
+
+```powershell
+$app = 'build/Direct-Explorer/Release/DLSS5IT.exe'
+$options = @{
+    App = $app
+    CompareApp = $app
+    Source = 'video'
+    VideoWidth = 1920
+    Argument = '--benchmark-float-latency-quick'
+    DirectGpu = $true
+}
+.\tools\sources.ps1 @options -WindowsFirst
+.\tools\sources.ps1 @options
+```
+
+Le [rapport](../tools/report-floating.py) vérifie que chaque paire partage le lecteur et que l’entrée reste cohérente au sein d’un groupe. Remplacer les quatre identifiants par ceux de la nouvelle exécution, en conservant l’ordre des paires.
+
+```powershell
+python tools/report-floating.py --before runs/bench-48716-515290390 runs/bench-55536-515362312 --after runs/bench-55352-515313968 runs/bench-51992-515338781
+```
+
+Le tableau à une passe réunit le premier profil de ces deux paires et quatre paires supplémentaires enregistrées avec le sélecteur à une passe. Voici la commande utilisée pour les traces locales.
+
+```powershell
+python -B tools/report-floating.py --one-pass --before runs/bench-48716-515290390 runs/bench-55536-515362312 runs/bench-67376-515404562 runs/bench-49712-515433531 runs/bench-66956-515453156 runs/bench-10384-515463687 --after runs/bench-55352-515313968 runs/bench-51992-515338781 runs/bench-61012-515414078 runs/bench-25740-515424140 runs/bench-64068-515443765 runs/bench-49564-515472890
+```
+
 <a id="capture-windows"></a>
 
 ## Capture Windows · une passe en 1080p

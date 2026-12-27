@@ -2,6 +2,29 @@
 
 [Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#j4)
 
+<a id="explorateur"></a>
+
+## Nouveautés de la compilation locale
+
+Ces commandes nécessitent une compilation des sources de développement. La version 1.1 publiée conserve son interface d’origine.
+
+### Choisir l’entrée GPU directe
+
+Ouvrir **DLSS5IT-Source.exe** à côté de **DLSS5IT.exe**, puis choisir **Fenêtre suivie → DLSS5IT Source → Suivre la fenêtre**. La case **Priorité au GPU direct** est cochée à chaque démarrage. La décocher pour forcer la capture Windows pendant cette session. La barre d’état indique la voie utilisée lorsque le panneau est visible. **Ctrl + Alt + L** rappelle le panneau s’il est réduit.
+
+Dans la fenêtre source, **G** coupe et rétablit le partage. **Espace** suspend l’animation. Déposer un PNG dans cette fenêtre pour afficher une image fixe et **R** pour revenir à la planète. Avec **Bureau à distance**, la fenêtre flottante peut lire la texture lorsqu’elle tient dans l’image de la source. Une zone qui inclut la barre de titre utilise la capture Windows. Les jeux sans intégration continuent à fonctionner comme avant. [Guide du flux D3D11](FLUX-GPU.md).
+
+### Explorer les hallucinations
+
+1. Dans **Direct**, cliquer sur **Explorer →**. Pendant une capture, la lentille s’arrête sur l’image source. Sinon, choisir **Scènes** ou **Ouvrir PNG**. Après **Ctrl + Alt + C**, le bouton **Explorer →** est aussi disponible depuis la série classique.
+2. Garder les cinq jalons proposés ou saisir cinq nombres croissants entre 1 et 100 par double-clic. La passe **0** reste l’original. Pour observer une dérive rapide, commencer avec **1 → 5**. Dans **Modèle**, régler le feedback et l’historique temporel. Un feedback de 1 réinjecte entièrement la sortie précédente.
+3. Cliquer sur **Lancer la série**. La sélection B suit la dernière passe disponible. **Arrêter** conserve les jalons atteints. Chaque relance repart de l’original. Un changement de réglage prépare la prochaine série.
+4. Choisir deux passes avec les lignes **A** et **B**. Comparer **Côte à côte**, glisser le **Rideau** ou examiner les **Écarts**. La molette zoome les deux images ensemble jusqu’à 16×. Le clic droit glissé déplace la vue. Cliquer sur le pourcentage pour recadrer.
+5. **Exporter la planche** devient disponible une fois les cinq jalons atteints. Pour `canal.png`, l’application écrit aussi `canal.png.input.png` (original en pleine résolution) et `canal.png.json` (recette). Conserver ensemble ces trois fichiers. **Rejouer la recette** ouvre le JSON et recalcule les cinq images. On peut aussi déposer le JSON directement dans l’explorateur. Choisir un nouveau nom à chaque export. La planche et l’original peuvent contenir tout ce qui était visible dans la source.
+6. **← Série** rend les commandes d’inspection classique et libère la série comparée. **Retour au direct** reprend la capture si elle était active.
+
+Sur la carte, le noir indique des pixels identiques. Chaque canal de couleur représente la différence absolue entre A et B, multipliée par un facteur réglable de 1 à 16. L’amplification agit uniquement sur la carte. Pour distinguer un changement de teinte d’un détail inventé, revenir au rideau et comparer la même zone avant et après. [Exemples de dérive](DERIVES.md).
+
 ## Premier essai en une minute
 
 Télécharger [DLSS5IT 1.1 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.1/DLSS5IT-1.1-windows-x64.zip), extraire l’archive dans un dossier accessible en écriture et [ajouter le modèle local](../README.md#add-your-own-dll). Ouvrir `DLSS5IT.exe` depuis ce dossier. Après une [compilation depuis les sources](../README.md#build), ouvrir `build/Release-ON/Release/DLSS5IT.exe`.

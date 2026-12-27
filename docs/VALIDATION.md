@@ -2,6 +2,32 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="direct-explorateur"></a>
+
+## GPU direct et explorateur · développement local
+
+Essais du 27 décembre 2026, Windows 11 x64, RTX 4090, écran SDR à 60 Hz. Les dossiers de traces restent locaux. [Comparaison des délais et de la charge GPU](LATENCE.md#gpu-direct).
+
+| Vérification | Résultat et preuve |
+|---|---|
+| Lecteur vidéo D3D11 dans un processus distinct | À l’image 240, coupure du partage, reprise par Windows puis reconnexion GPU. Les 61 440 pixels de la zone de 320 × 192 sont identiques avant et après chaque transition. Le témoin WGC du moniteur retrouve les 61 440 pixels traités sur trois lectures, y compris après redimensionnement et déplacement du panneau. Suivi par texture et plein écran avec titre par WGC. `runs/sources-20261227-101419-332-70144/1-video/ui-test.log`. |
+| Exemple autonome | Démarrage avec PNG fixe, choix manuel de Windows puis du GPU, retour à la planète, redimensionnement de 960 × 540 à 800 × 450, pause, désactivation et reprise du partage. Image figée envoyée à l’explorateur, cinq passes et retour au suivi direct de la même fenêtre. `runs/sources-20261227-101341-830-70144/1-gpu/ui-test.log`. |
+| Explorateur FR et EN | Les sélections 1 et 20, le zoom, le déplacement, le rideau, la carte, le recadrage et les retours Série et Direct passent au format normal et avec un contrôle du format compact FR. `local/cache/explorer-test-61140.log`. |
+| Calcul et relecture | 12 tests CTest réussis, dont le contrôle des recettes invalides et des conflits de fichiers. Le test du moteur compare la galerie et sa relecture aux passes 0, 1, 3, 10, 20, 100 de l’historique classique. Aucun écart RVB sur Canal. Jalons personnalisés, arrêt anticipé, retour au pas à pas et recréation du moteur vérifiés. [Exemple rejouable](DERIVES.md). |
+| Régressions | Les 42 étapes sur les trois modes et les effets réussissent sur le lecteur ordinaire. Les tests de langues, profils et fenêtre flottante réussissent. Un essai de fermeture de la cible est resté bloqué. Après correction de la reconnexion sur fenêtre détruite, deux parcours successifs ont réussi, y compris la fermeture. `local/cache/window-test-60392.log` et `local/cache/window-test-32804.log`. |
+
+Ces commandes utilisent une compilation avec `BUILD_TESTING=ON`, `LENS_STUDIO=ON`, `LENS_NGX=ON` et `LENS_OPTICAL=ON`. Les essais graphiques ouvrent leurs propres fenêtres. Les exécuter successivement sur un bureau disponible.
+
+```powershell
+$bin = 'build/Direct-Explorer/Release'
+$app = "$bin/DLSS5IT.exe"
+ctest --test-dir build/Direct-Explorer -C Release --output-on-failure
+& "$bin/studio-tests.exe" . 'local/model/nvngx_dlssnr.dll'
+Start-Process -FilePath $app -ArgumentList '--explorer-test' -Wait
+.\tools\sources.ps1 -App $app -Source gpu -Argument '--gpu-source-test'
+.\tools\sources.ps1 -Prepare -App $app -Source video -DirectGpu -Argument '--stream-test'
+```
+
 ## Capture Windows et nouvelle interface · version locale
 
 Le 27 décembre 2026, sous Windows 11 avec la RTX 4090, la compilation avec Optical Flow réussit les 11 tests CTest. Le [rapport de capture](LATENCE.md#capture-windows) compare séparément trois réglages de présentation en 1080p et les deux cadences du lecteur. Les mesures de diffusion concernent l’hôte Windows.
