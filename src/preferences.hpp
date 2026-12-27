@@ -33,6 +33,8 @@ struct Profile {
             && in(c.centerX,0,1) && in(c.centerY,0,1)
             && s.referencePass>=0 && s.referencePass<maxLivePasses
             && in(s.scale,.125f,1) && in(s.liveBeta,0,1)
+            && (s.targetFps==30 || s.targetFps==60 || s.targetFps==120)
+            && s.mfg>=0 && s.mfg<=6
             && s.count>=1 && s.count<=100 && s.livePasses>=1 && s.livePasses<=maxLivePasses
             && s.hz>=1 && s.hz<=60;
     }
@@ -41,6 +43,7 @@ struct Profile {
 // Only numerical settings are persisted. In particular there is no HWND,
 // application title, file path, capture, or flag that starts live processing.
 struct Preferences {
+    static constexpr int formatVersion = 6;
     Profile current;
     std::array<Profile,3> profiles{};
     int slot = 0;
@@ -77,7 +80,7 @@ struct Preferences {
         std::ostringstream out;
         out.imbue(std::locale::classic());
         out << std::setprecision(std::numeric_limits<float>::max_digits10);
-        out << "DLSS5IT 5\n" << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
+        out << "DLSS5IT " << formatVersion << '\n' << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
             << ' ' << comparison << ' ' << english << '\n'
             << manual.left << ' ' << manual.top << ' ' << manual.right << ' ' << manual.bottom << '\n'
             << shortcut.key << ' ' << shortcut.mods << ' ' << int(indicator) << ' '
@@ -98,7 +101,8 @@ struct Preferences {
             }
             const auto& c=s.comparison;
             out << ' ' << int(c.view) << ' ' << c.amplify << ' ' << c.zoom
-                << ' ' << c.centerX << ' ' << c.centerY << ' ' << s.referencePass << '\n';
+                << ' ' << c.centerX << ' ' << c.centerY << ' ' << s.referencePass
+                << ' ' << s.autoScale << ' ' << s.targetFps << ' ' << s.halfRate << ' ' << s.mfg << '\n';
         };
         write(current);
         for (const auto& p : profiles) write(p);
@@ -113,7 +117,7 @@ struct Preferences {
         std::string signature, end;
         int version = 0, modeNumber = 0;
         auto& r = result.manual;
-        if (!(input >> signature >> version) || signature!="DLSS5IT" || version<1 || version>5)
+        if (!(input >> signature >> version) || signature!="DLSS5IT" || version<1 || version>formatVersion)
             throw std::runtime_error("Préférences invalides.");
         input >> result.slot >> modeNumber >> result.direct >> result.stats >> result.comparison;
         if (version>=3) input >> result.english;
@@ -146,6 +150,7 @@ struct Preferences {
                 input >> view >> c.amplify >> c.zoom >> c.centerX >> c.centerY >> s.referencePass;
                 c.view=CompareView(view);
             }
+            if (version>=6) input >> s.autoScale >> s.targetFps >> s.halfRate >> s.mfg;
         };
         read(result.current);
         for (auto& p : result.profiles) read(p);

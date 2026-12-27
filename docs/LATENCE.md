@@ -4,6 +4,8 @@
 
 Les essais sur Gate Run et sur le lecteur vidéo en fenêtre flottante datent du développement de DLSS5IT 1.2. Ils mesurent les délais entre les appels de présentation des applications sur la configuration indiquée. Les mesures de la 1.0 en suivi de fenêtre figurent en fin de rapport. La latence physique à l’écran et les délais sur d’autres jeux restent à mesurer. [Pistes pour la V2](../ROADMAP.md#v2).
 
+**Après la 1.2.** Le [banc de cadence](CADENCE.md#banc-anime) isole la demi-cadence, la résolution automatique et l’interpolation sur la source GPU Orbit. Son horloge de départ est la publication de la texture, différente du marqueur de présentation de Gate Run.
+
 <a id="jeux-reels"></a>
 
 ## Jeux réels · protocole à exécuter

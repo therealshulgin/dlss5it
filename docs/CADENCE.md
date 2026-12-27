@@ -1,0 +1,92 @@
+# Cadence de rendu · Développement local après la 1.2
+
+[Guide de Direct](STUDIO.md) · [Roadmap](../ROADMAP.md) · [Mesures de latence](LATENCE.md)
+
+Les trois réglages sont indépendants. Les profils existants démarrent en mode manuel, à pleine cadence et sans interpolation. L’archive publique 1.2 reste inchangée.
+
+## Chaîne de traitement
+
+1. Recevoir une texture SDR par capture Windows ou partage GPU. Conserver l’horodatage de la source.
+2. Choisir la taille interne à partir des mesures précédentes et analyser le mouvement sur les captures brutes consécutives.
+3. Calculer toutes les passes demandées ou reporter la correction neuronale sur la nouvelle capture. Appliquer la stabilisation si elle est active.
+4. Composer le gain et les zones protégées à la taille de sortie. Interpoler entre les deux dernières compositions admissibles, puis présenter la plus récente.
+5. Garder la composition de la capture comme référence pour l’aperçu et le PNG. Les images intermédiaires ne retournent jamais dans le réseau.
+
+Le [moteur de Direct](../src/studio.cpp) reste commun aux trois modes. L’arrêt de l’effet restitue la source brute. Le gel conserve la dernière composition et suspend l’adaptation. La boucle garde sa propre horloge et l’échelle manuelle. Comparer deux passes impose un calcul complet, sans génération, pour préserver les références.
+
+## Échelle auto
+
+Le [contrôleur](../src/adaptive_scale.hpp) affecte 80 % de l’intervalle cible au travail D3D12 de DLSS5IT, soit 26,67, 13,33 ou 6,67 ms à 30, 60 ou 120 i/s. Il mesure les commandes GPU depuis l’acquisition, y compris les passes, la composition et l’interpolation. Le coût GPU externe à cette file, les attentes CPU, le jeu et la fréquence du moniteur peuvent empêcher d’atteindre la cible.
+
+Une fenêtre de mesure dure au moins 750 ms et contient normalement au moins douze captures, en nombre pair pour équilibrer les deux phases de demi-cadence. Quand le GPU consomme au moins 500 ms par image en moyenne, une paire suffit pour réagir. Une photo immobile ne suffit pas à provoquer une baisse. Une surcharge supérieure à 5 % réduit l’échelle de 12,5 points. Le plancher est de 50 % ou la valeur manuelle si elle est plus basse. La remontée exige au moins 2,5 s et un coût prédit sous 85 % du budget au palier supérieur. Si une remontée échoue dans les douze secondes, le délai avant le prochain essai passe de 10 à 80 s par doublements.
+
+Le [moteur neuronal](../src/nr.cpp) conserve la capacité du modèle au plafond manuel, selon le principe des [sous-rectangles de MFG-Unlocker](https://github.com/dashdogy/MFG-Unlocker/blob/v1.8.2/source/native/dlss5_auto.h). Un palier change les textures de travail et réinitialise l’historique. Une modification du plafond ou des dimensions de sortie peut recréer le modèle. Le régulateur ignore le coût de la transition.
+
+## Demi-cadence
+
+Sur une paire stable, la première capture reçoit toutes les passes et la seconde ne lance aucune inférence. Le [shader de réutilisation](../src/synthesis.cpp) estime la correction apportée par le modèle, la déplace vers les pixels courants et la réduit si la correspondance est mauvaise. Les mouvements proviennent de l’estimateur par blocs ou de NVIDIA Optical Flow. La stabilisation reçoit chaque nouvelle image. Après une réutilisation, l’historique neuronal redémarre pour éviter de combiner des vecteurs sur une capture avec un état datant de deux captures.
+
+Une coupe détectée, un changement de résolution ou de source, une reprise et l’absence de vecteurs imposent un calcul complet. Une zone révélée pendant un mouvement peut brièvement perdre une partie de l’effet. Le gain de temps dépend du poids du réseau dans le coût total.
+
+## Génération d’images
+
+Le [contrôleur de nombre d’images](../third_party/MFG-Unlocker/xefg_dynamic_count.h) et les [statistiques de cadence](../third_party/MFG-Unlocker/cadence_stats.h) proviennent de [MFG-Unlocker v1.8.2](https://github.com/dashdogy/MFG-Unlocker/tree/v1.8.2/source/native/xess) sous [licence MIT](../third_party/MFG-Unlocker/LICENSE). Le choix de travailler sur des images sans profondeur s’appuie sur leur [mode 2D](https://github.com/dashdogy/MFG-Unlocker/blob/v1.8.2/docs/scene-feed.md). L’intégration au jeu décrite dans ce projet ne fournit pas d’API autonome acceptant deux textures de bureau. DLSS5IT emploie son propre interpolateur D3D12. Aucun générateur NVIDIA DLSS-G ou Intel XeFG n’est chargé.
+
+**Auto** ajuste le nombre d’intermédiaires de zéro à cinq selon la cadence estimée et la fréquence du moniteur. Les valeurs 2× à 6× fixent un maximum. Le [planificateur](../src/cadence.hpp) conserve les créneaux disponibles à l’écran et corrige son estimation des intervalles avec les captures perdues. Sur une sortie 60 Hz, une source à 60 i/s laisse normalement zéro créneau libre, une source à 30 i/s en laisse un et une source à 10 i/s en laisse cinq. Si Windows ne fournit pas la fréquence du moniteur, la valeur de repli est 60 Hz.
+
+Les fractions intermédiaires suivent le mouvement entre deux compositions. Le shader vérifie les limites, les désaccords de couleur et les masques du HUD. Les pixels protégés restent sur la composition précédente jusqu’à la prochaine image source. Les coupes, les paires incomplètes et les longues interruptions suspendent la génération. Une minuterie haute résolution espace les présentations. Les créneaux périmés sont abandonnés. La présentation de l’image courante peut donc être retardée de plusieurs intervalles d’affichage. La limite appliquée aux attentes planifiées ne borne pas les attentes du pilote.
+
+## Reproduire les essais
+
+Depuis la racine du dépôt, avec les dépendances locales et le modèle déjà configurés, utiliser PowerShell 7.4 ou ultérieur.
+
+```powershell
+./tools/build.ps1 -Studio -Optical -GpuTests -ReShade -Vulkan
+$app = (Resolve-Path ./build/Release-ON/Release/DLSS5IT.exe).Path
+& ./build/Release-ON/Release/scale-model-tests.exe ./local/model/nvngx_dlssnr.dll
+./tools/sources.ps1 -Source gpu -Argument '--rate-test' -App $app -Timeout 65
+# Vérification séparée avec fenêtre de démonstration visible au premier plan
+./tools/sources.ps1 -Source gpu -Argument '--gpu-source-test' -App $app -Timeout 65
+```
+
+Le [test de cadence](../tests/rate_smoke.hpp) utilise uniquement la fenêtre de démonstration identifiée par son PID et son HWND. Il exécute le moteur avec une sortie DXGI cachée. Il ne valide ni le premier plan ni le balayage physique. Le journal de chaque essai est copié dans `runs/sources-*/1-gpu/ui-test.log`. Les [tests du shader](../tests/synthesis_tests.cpp) lisent les pixels d’une mire GPU en mouvement et vérifient les quinze fractions des cinq multiplicateurs, la protection des zones et la correction des pixels nouvellement visibles.
+
+### Coût du changement de taille
+
+Sur RTX 4090, pilote 621.01, Windows 11, le [test du modèle](../tests/scale_model_tests.cpp) compare les sorties FP16 de la même scène synthétique à une passe. Chaque ligne représente un changement de taille mesuré côté CPU, hors inférence. La colonne de droite compare les octets du résultat. Les temps d’initialisation peuvent varier entre les exécutions.
+
+| Taille de calcul | Recréation du modèle | Capacité 1 920 × 1 080 conservée | Résultat FP16 |
+|---|---:|---:|---|
+| 1 680 × 945 | 265,23 ms | 9,93 ms | Identique |
+| 1 440 × 810 | 180,43 ms | 8,84 ms | Identique |
+| 1 200 × 675 | 163,11 ms | 6,96 ms | Identique |
+| 960 × 540 | 163,03 ms | 4,73 ms | Identique |
+
+<a id="banc-anime"></a>
+
+### Banc animé à 1 920 × 1 080
+
+Essai du 27 décembre 2026 sur la source Orbit en partage GPU, RTX 4090, écran 60 Hz. Journal local `runs/sources-20261227-230014-156-67156/1-gpu/ui-test.log`. Chaque ligne utilise une seule passe. La source publie volontairement une image toutes les deux à six périodes de l’écran pour les tests à multiplicateur fixe. Les intervalles sont courts et les lignes correspondent à des moments différents de l’animation.
+
+| Mode | Captures | Calculs NR | Intermédiaires | Source / envoi (i/s) | GPU moyen par capture | Âge médian / p95 (ms) |
+|---|---:|---:|---:|---:|---:|---:|
+| Manuel | 100 | 100 | 0 | 58,19 / 58,19 | 4,54 ms | 21,31 / 23,13 |
+| Demi-cadence | 100 | 50 | 0 | 59,83 / 59,83 | 2,23 ms | 19,05 / 23,31 |
+| 2× | 36 | 36 | 36 | 30,06 / 60,11 | 4,62 ms | 39,15 / 40,97 |
+| 3× | 16 | 16 | 32 | 19,99 / 59,96 | 4,50 ms | 56,12 / 58,40 |
+| 4× | 16 | 16 | 48 | 14,99 / 59,95 | 4,49 ms | 72,56 / 73,61 |
+| 5× | 16 | 16 | 64 | 12,01 / 60,05 | 4,56 ms | 89,15 / 91,10 |
+| 6× | 16 | 16 | 80 | 10,00 / 60,00 | 4,49 ms | 105,48 / 107,24 |
+| Auto | 70 | 70 | 66 | 29,78 / 58,26 | 4,52 ms | 39,28 / 40,96 |
+
+L’âge va de l’horodatage de publication GPU à l’instant précédant le `Present` de la composition source. Il inclut l’attente liée à l’interpolation. Cette mesure exclut le temps de rendu du jeu avant publication, le délai de l’écran et les entrées utilisateur. Les compteurs d’envoi ne mesurent pas la fréquence de balayage. En demi-cadence, la moyenne GPU diminue de 51 % sur cet essai, tandis que le p95 de l’âge reste au-dessus de 20 ms. Avec la capture Windows, les horodatages du compositeur peuvent être en avance sur l’horloge du lecteur. Cette voie exige un marqueur indépendant pour mesurer le délai.
+
+**Contrôles supplémentaires**
+
+- Avec quatre passes et la cible 120, l’échelle descend de 1 920 à 960 pixels de largeur. La sortie reste à 1 920 × 1 080. Le débit moyen de capture est de 53,89 i/s sur cette source limitée à 60 Hz, avec 22 images écartées.
+- Avec la génération réglée sur 6× et une source déjà à 59,74 i/s, aucun intermédiaire n’est envoyé dans la fenêtre de mesure de 16 captures. La première implémentation laissait les présentations en attente diminuer le débit de capture. Le planificateur tient maintenant compte de la fréquence et des pertes d’entrées.
+- Avec demi-cadence, échelle auto plafonnée à 87,5 %, stabilisation, HUD et 3×, 36 captures demandent 18 calculs neuronaux et produisent 72 intermédiaires. Le gel, la comparaison, la désactivation de l’effet puis la reprise sont contrôlés séparément.
+- Avec la capture Windows de la fenêtre de test et Optical Flow, 16 captures demandent huit calculs. Le recadrage flottant et le flux complet sont simulés par les paramètres de sortie du moteur. Sur chacun de ces deux chemins à deux passes, 16 captures donnent 16 calculs et 16 intermédiaires.
+- L’[essai de suivi visible](../tests/gpu_source_test.hpp) vérifie séparément le passage entre capture Windows et partage GPU, le redimensionnement de la source à 800 × 450, le gel, la comparaison et la reprise. En fin d’essai, la fenêtre reste suivie avec les trois réglages activés et 13 images intermédiaires envoyées en mode 2×. Journal local `runs/sources-20261227-230203-962-59156/1-gpu/ui-test.log`.
+
+Avant publication, mesurer le défilement, les contours en mouvement et la stabilité du HUD dans un jeu hors ligne, sur écran rapide puis sur le bureau distant. Refaire le test plein écran visible en 4K. Conserver un essai à cadence de source identique pour quantifier le seul surcoût de chaque multiplicateur.

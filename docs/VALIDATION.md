@@ -2,6 +2,10 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+## Développement local après 1.2
+
+Le [rapport de cadence](CADENCE.md) décrit le banc de résolution dynamique, de demi-cadence et de génération locale jusqu’à 6×. Les 14 tests CTest passent, dont sept tests GPU. Les essais supplémentaires avec le modèle privé sont lancés séparément. Le test `--design-test` vérifie les commandes sur le panneau compact en français, les clics pour activer les deux options, choisir 120 i/s et 6×, et la réinitialisation. Le test `--profile-test` vérifie la restauration des trois profils au format 6.
+
 <a id="comparaison-live"></a>
 
 ## Version 1.2 · Comparaison et gel dans Direct

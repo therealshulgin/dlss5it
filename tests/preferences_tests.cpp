@@ -40,6 +40,10 @@ int main() try {
     require(!fs::exists(path) && config.english && config.current.settings.livePasses==1 &&
             config.shortcut==Shortcut{} && config.indicator==Indicator::Right && !config.showEffect && !config.metrics &&
             config.profiles[1].settings.livePasses==10 && config.profiles[2].extended,"Factory settings");
+    const auto defaultPerformance=[](const Settings& s) {
+        return !s.autoScale && s.targetFps==60 && !s.halfRate && s.mfg==1;
+    };
+    require(defaultPerformance(config.current.settings),"Performance controls default off");
     config.save(path);
     require(Preferences::load(path).english,"English saved");
     config.english = false;
@@ -61,6 +65,9 @@ int main() try {
     s.model.style = 2; s.model.mask = 0;
     s.model.intensity = 10; s.model.tone = 5; s.model.structure = 7;
     s.scale = 1.f/3; s.split = .7f;
+    s.autoScale=s.halfRate=true;
+    s.targetFps=120;
+    s.mfg=6;
     s.comparison.view=CompareView::Difference;
     s.comparison.amplify=16.f;
     s.comparison.zoom=16.f;
@@ -73,6 +80,9 @@ int main() try {
     s.hud={{{0,0,.2f,.2f},{.8f,0,1,.2f},{.1f,.88f,.4f,1},{.55f,.81f,.99f,.97f}}};
     config.profiles[2] = config.current;
     config.profiles[1].settings.scale = .125f;
+    config.profiles[1].settings.targetFps = 30;
+    config.profiles[1].settings.halfRate = true;
+    config.profiles[1].settings.mfg = 0;
     config.profiles[1].settings.comparison.view=CompareView::Pair;
     config.profiles[1].settings.comparison.amplify=1.f;
     config.profiles[1].settings.comparison.zoom=2.125f;
@@ -82,6 +92,11 @@ int main() try {
     const auto expected = config.encode();
     auto loaded = Preferences::load(path);
     require(!loaded.english && loaded.encode()==expected && loaded.current.settings.scale==s.scale &&
+            loaded.current.settings.autoScale && loaded.current.settings.halfRate &&
+            loaded.current.settings.targetFps==120 && loaded.current.settings.mfg==6 &&
+            defaultPerformance(loaded.profiles[0].settings) &&
+            loaded.profiles[1].settings.targetFps==30 && loaded.profiles[1].settings.halfRate &&
+            !loaded.profiles[1].settings.autoScale && loaded.profiles[1].settings.mfg==0 &&
             loaded.current.settings.comparison==s.comparison && loaded.current.settings.referencePass==99 &&
             loaded.current.settings.feedback==s.feedback &&
             loaded.profiles[1].settings.comparison==config.profiles[1].settings.comparison &&
@@ -123,8 +138,8 @@ int main() try {
     reject([&]{ loaded.save(path); });
     reject([&]{ Preferences::decode(expected + " x"); });
     reject([&]{ Preferences::decode(expected.substr(0,expected.size()-3)); });
-    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"6")); });
-    const std::string header="DLSS5IT 5\n2 1 0 0 2 ";
+    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"7")); });
+    const std::string header="DLSS5IT 6\n2 1 0 0 2 ";
     require(expected.starts_with(header+"0\n"),"French language marker");
     for (const char* value : {"2","-1","fr",""})
         reject([&]{ Preferences::decode(std::string(expected).replace(header.size(),1,value)); });
@@ -135,8 +150,24 @@ int main() try {
                                 "69 0 -1 1 0", "69 0 0 1 0", "69 0 3 1 0", "123 0 2 1 0", "69 0 2 1",
                                 "69 0 2 2 0", "69 0 2 1 -1", "text", "4294967365 0 2 1 0"})
         reject([&]{ Preferences::decode(std::string(expected).replace(lineAt,shortcutLine.size()-1,invalid)); });
-    const auto v4=Preferences::decode(std::string(expected).erase(lineAt,shortcutLine.size()).replace(8,1,"4"));
+    // Rebuild an older file without any of the four new fields per profile.
+    const std::string controls=" 1 120 1 6\n";
+    const auto offset=expected.find(controls);
+    require(offset!=std::string::npos,"Performance settings");
+    for (const char* invalid : {"-1 120 1 6","1 0 1 6","1 90 1 6","1 60 2 6","1 60 1 -1","1 60 1 7","1 60 1"})
+        reject([&]{ Preferences::decode(std::string(expected).replace(offset+1,controls.size()-2,invalid)); });
+    auto oldFile=expected;
+    for (const std::string tail : {" 1 120 1 6\n"," 0 60 0 1\n"," 0 30 1 0\n"," 1 120 1 6\n"})
+        oldFile.erase(oldFile.find(tail),tail.size()-1);
+    const auto v5=Preferences::decode(std::string(oldFile).replace(8,1,"5"));
     auto defaults=config;
+    for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
+        p->settings.autoScale=p->settings.halfRate=false;
+        p->settings.targetFps=60;
+        p->settings.mfg=1;
+    }
+    require(v5.encode()==defaults.encode(),"Legacy v5 profiles retain shortcut, indicators and manual rendering");
+    const auto v4=Preferences::decode(oldFile.erase(lineAt,shortcutLine.size()).replace(8,1,"4"));
     defaults.shortcut=Shortcut{};
     defaults.indicator=Indicator::Right;
     defaults.showEffect=defaults.metrics=false;
@@ -150,7 +181,7 @@ int main() try {
     loaded=config;
     loaded.current.settings.stability=-.01f;
     reject([&]{ loaded.encode(); });
-    const std::string fields=" 2 16 16 0 1 99\n";
+    const std::string fields=" 2 16 16 0 1 99 ";
     const auto at=expected.find(fields);
     require(at!=std::string::npos,"Version 4 comparison fields");
     for (const char* invalid : {"-1 16 16 0 1 99", "3 16 16 0 1 99", "2 0 16 0 1 99", "2 17 16 0 1 99",
@@ -172,7 +203,7 @@ int main() try {
     auto v2=Preferences::decode("DLSS5IT 2\n2 1 0 0 2\n"+body);
     auto v3=Preferences::decode("DLSS5IT 3\n2 1 0 0 2 0\n"+body);
     for (const auto* item : {&legacy,&v2,&v3})
-        require(item->shortcut==Shortcut{} && item->indicator==Indicator::Right && !item->showEffect &&
+        require(defaultPerformance(item->current.settings) && item->shortcut==Shortcut{} && item->indicator==Indicator::Right && !item->showEffect &&
                 !item->metrics,"Legacy shortcut defaults");
     require(v2.english && !v3.english,"Legacy language preference");
     v2.english=false;
@@ -198,7 +229,7 @@ int main() try {
     std::ofstream(path,std::ios::binary) << expected << std::string(8192,' ');
     reject([&]{ Preferences::load(path); });
     require(fs::remove(path) && fs::remove(root),"Temporary file cleanup");
-    std::cout << "Preferences OK: v1-v4 migration, shortcut, indicator, Live comparisons, geometry, malformed data, atomic writes\n";
+    std::cout << "Preferences OK: v1-v5 migration, performance controls, shortcut, indicator, Live comparisons, geometry, malformed data, atomic writes\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr << "FAIL " << e.what() << '\n';

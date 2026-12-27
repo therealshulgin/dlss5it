@@ -27,6 +27,9 @@ public:
     LENS_API Engine(Gpu&, Blend&, const ModelFile&, const std::filesystem::path& cache, std::ostream&);
     LENS_API ~Engine();
     LENS_API void resize(unsigned w, unsigned h);
+    // Keep an existing feature at the manual ceiling for automatic scale
+    // changes. Every actual texture still has the exact working dimensions.
+    LENS_API void resizeWithin(unsigned w, unsigned h, unsigned capacityW, unsigned capacityH);
     // Optional current-to-previous offsets in working pixels, RG16F in COMMON.
     // With deferred, return zero and leave the list open for display. The
     // caller must finish it before reusing this engine. finish() returns NR ms.

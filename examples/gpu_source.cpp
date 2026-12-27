@@ -75,6 +75,9 @@ struct Source {
     UINT width = 0, height = 0;
     float photoWidth = 0, photoHeight = 0;
     bool sharing = true, paused = false, redraw = true, reset = false;
+#ifdef LENS_SOURCE_TEST
+    UINT sampleEvery=1, phase=0;
+#endif
     std::array<wchar_t,32768> path{};
 
     void start(HWND window) {
@@ -188,7 +191,12 @@ struct Source {
         // All the producer needs is the window, the device and the final
         // BGRA8 render target before Present. No data comes back to the CPU.
         redraw = false;
-        if (sharing) {
+        bool publish=sharing;
+#ifdef LENS_SOURCE_TEST
+        // A slower cooperative feed leaves real refresh slots for interpolation.
+        if (publish && !photo) publish=(phase++ % sampleEvery)==0;
+#endif
+        if (publish) {
             try {
                 if (!producer) producer = std::make_unique<lens::feed::Producer>(window,device.Get());
                 redraw = !producer->publish(back.Get());
@@ -214,6 +222,13 @@ LRESULT CALLBACK procedure(HWND window, UINT msg, WPARAM w, LPARAM l) {
     auto* source = reinterpret_cast<Source*>(GetWindowLongPtrW(window,GWLP_USERDATA));
     if (!source) return DefWindowProcW(window,msg,w,l);
     switch (msg) {
+#ifdef LENS_SOURCE_TEST
+    case WM_APP+135:
+        if (w<1 || w>6) return 0;
+        source->sampleEvery=UINT(w);
+        source->phase=0;
+        return 1;
+#endif
     case WM_KEYDOWN:
         if (l & (1L<<30)) return 0;
         if (w=='G') source->sharing = !source->sharing;

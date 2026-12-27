@@ -16,7 +16,7 @@ struct ProfileSmoke {
         expect(!p.persistence && !p.autoSave,"Unexpected startup preferences in profile test");
         const auto dir=p.root/"runs"/std::format("profiles-{}-{}",GetCurrentProcessId(),start);
         expect(fs::create_directories(dir),"Profile test directory already exists");
-        file=dir/"preferences-v5.txt";
+        file=settingsFile(dir);
         p.testPreferencePath=file;
         expect(p.preferencePath()==file && !fs::exists(file),"Test preferences not isolated");
         log<<std::unitbuf<<dir.filename().string()<<" dpi="<<GetDpiForWindow(p.window)<<'\n';
@@ -33,6 +33,10 @@ struct ProfileSmoke {
             s.count=20+i;
             s.hz=10+i;
             s.scale=i==0 ? 1.f/3 : .5f;
+            s.autoScale=i==1;
+            s.halfRate=i==2;
+            s.targetFps=std::array{30,60,120}[i];
+            s.mfg=std::array{0,1,6}[i];
             s.feedback=i*.5f;
             s.gain=i==2 ? 4.f : .9f;
             s.split=.37f;
@@ -64,6 +68,7 @@ struct ProfileSmoke {
             && a.model.tone==b.model.tone && a.model.structure==b.model.structure
             && a.model.mask==b.model.mask && a.model.style==b.model.style,"Model parameters lost");
         expect(a.feedback==b.feedback && a.gain==b.gain && a.split==b.split && a.scale==b.scale
+            && a.autoScale==b.autoScale && a.halfRate==b.halfRate && a.targetFps==b.targetFps && a.mfg==b.mfg
             && a.comparison==b.comparison && a.referencePass==b.referencePass
             && a.count==b.count && a.livePasses==b.livePasses && a.hz==b.hz
             && a.temporal==b.temporal && a.compareLive==b.compareLive && a.effect==b.effect

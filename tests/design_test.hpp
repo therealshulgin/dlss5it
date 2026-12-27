@@ -30,7 +30,7 @@ struct DesignTest {
             setAppIcons(window,dpi);
             checkIcons(window,dpi);
         }
-        p.testPreferencePath=p.root/"runs"/std::format("language-{}-{}",GetCurrentProcessId(),GetTickCount64())/"preferences-v5.txt";
+        p.testPreferencePath=settingsFile(p.root/"runs"/std::format("language-{}-{}",GetCurrentProcessId(),GetTickCount64()));
         p.restorePreferences();
         if (!p.prefs.english || !p.autoSave || fs::exists(p.testPreferencePath))
             throw std::runtime_error("Expected a fresh English session");
@@ -63,6 +63,11 @@ struct DesignTest {
         } else if (frame>=72 && frame<=74) {
             move(p.bindingPoint);
             io.AddMouseButtonEvent(0,frame==73);
+        } else if (frame>=77 && frame<97) {
+            const ImVec2 controls[]{p.rateToggles[0],p.rateToggles[1],p.targetPoint,p.mfgPoint,p.sixPoint};
+            const auto offset=frame-77;
+            move(controls[offset/4]);
+            io.AddMouseButtonEvent(0,offset%4==1);
         }
         else move({1,1});
     }
@@ -126,6 +131,9 @@ struct DesignTest {
             p.settings.model.intensity=8.f;
             p.settings.hudCount=2;
             p.settings.hud[1]={.1f,.2f,.3f,.4f};
+            p.settings.autoScale=p.settings.halfRate=true;
+            p.settings.targetFps=120;
+            p.settings.mfg=6;
             p.hudIndex=1;
             p.editHud=true;
             p.streaming=false;
@@ -140,7 +148,8 @@ struct DesignTest {
             expected.manual=p.lens.manualRect();
             if (saved.encode()!=expected.encode() || p.prefs.english || !p.modelPage || p.streaming ||
                 p.extreme || p.editHud || p.hudIndex || !s.effect || s.livePasses!=1 || !p.showStats ||
-                s.compareLive || s.referencePass || s.comparison!=Comparison{})
+                s.compareLive || s.referencePass || s.comparison!=Comparison{} ||
+                s.autoScale || s.halfRate || s.targetFps!=60 || s.mfg!=1)
                 throw std::runtime_error("Reset failed to restore defaults or modified profiles or language");
             log<<"French Model reset with effect disabled, profile and capture mode preserved\n";
             p.persistence=false;
@@ -171,6 +180,14 @@ struct DesignTest {
             p.resetSettings();
             if (p.prefs.shortcut!=Shortcut{}) throw std::runtime_error("Shortcut reset failed");
             log<<"Effect binding via button, Escape, idle release and reset OK\n";
+        }
+        if (frame==97) {
+            log<<"Compact panel auto="<<s.autoScale<<" half="<<s.halfRate
+               <<" target="<<s.targetFps<<" mfg="<<s.mfg<<'\n';
+            if (!s.autoScale || !s.halfRate || s.targetFps!=120 || s.mfg!=6 || s.livePasses!=1 || s.scale!=1.f)
+                throw std::runtime_error("Compact performance controls did not preserve the pass count and scale");
+            p.renderer.screenshot(p.root/"local"/std::format("rate-fr-{}.png",GetCurrentProcessId()));
+            log<<"Compact Auto scale, Half Rate, 120 FPS and 6x selected independently\n";
             log<<"PASS\n";
             p.close=true;
         }

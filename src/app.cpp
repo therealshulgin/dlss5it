@@ -173,12 +173,16 @@ void caption(const char* text) { ui::TextColored(muted,"%s",text); }
 void space(float h=4) { ui::Dummy({0,u(h)}); }
 float avail() { return ui::GetContentRegionAvail().x/scale; }
 
+fs::path settingsFile(const fs::path& root,int version=Preferences::formatVersion) {
+    return root/"local"/std::format("preferences-v{}.txt",version);
+}
+
 fs::path savedSettings(const fs::path& root) {
-    for (int version=5;version>=1;--version) {
-        const auto path=root/"local"/std::format("preferences-v{}.txt",version);
+    for (int version=Preferences::formatVersion;version>=1;--version) {
+        const auto path=settingsFile(root,version);
         if (fs::exists(path)) return path;
     }
-    return root/"local/preferences-v5.txt";
+    return settingsFile(root);
 }
 
 struct Panel {
@@ -220,7 +224,12 @@ struct Panel {
 #ifdef LENS_UI_TEST
     fs::path testPreferencePath;
     ImVec2 featureToggles[3]{}, editorTop{}, editorBottom{};
+    ImVec2 rateToggles[2]{},targetPoint{},mfgPoint{},sixPoint{};
     ImVec2 openPoint{},freezePoint{},languagePoints[2]{},resetPoint{},bindingPoint{};
+    static ImVec2 itemCenter() {
+        const auto min=ui::GetItemRectMin(),max=ui::GetItemRectMax();
+        return {(min.x+max.x)*.5f,(min.y+max.y)*.5f};
+    }
 #endif
     const char* tr(const char* english,const char* french) const {
         return prefs.english ? english : french;
@@ -230,7 +239,7 @@ struct Panel {
 #ifdef LENS_UI_TEST
         if (!testPreferencePath.empty()) return testPreferencePath;
 #endif
-        return root/"local/preferences-v5.txt";
+        return settingsFile(root);
     }
 
     void restorePreferences() {
@@ -238,7 +247,7 @@ struct Panel {
         autoSave=false;
         try {
             auto path=preferencePath();
-            if (path==root/"local/preferences-v5.txt") path=savedSettings(root);
+            if (path==settingsFile(root)) path=savedSettings(root);
             prefs=Preferences::load(path);
             lastSaved=prefs.encode();
             autoSave=true;
@@ -568,6 +577,8 @@ struct Panel {
         if (&on==&settings.optical) featureToggles[0]=center;
         if (&on==&settings.stabilize) featureToggles[1]=center;
         if (&on==&settings.protectHud) featureToggles[2]=center;
+        if (&on==&settings.autoScale) rateToggles[0]=center;
+        if (&on==&settings.halfRate) rateToggles[1]=center;
 #endif
         if (pressed) on=!on;
         const bool hover=ui::IsItemHovered();
@@ -1061,9 +1072,14 @@ struct Panel {
 
     void statistics() {
         ui::PushFont(captionFont);
+        const bool compact=avail()<600;
         if (state.frozen)
             ui::Text(tr("Frozen input  ·  GPU %.2f ms  ·  p95 %.2f ms",
                         "Source figée  ·  GPU %.2f ms  ·  p95 %.2f ms"),state.gpuMs,state.p95);
+        else if (compact)
+            ui::Text(tr("%.1f fps · GPU %.1f ms · p95 %.1f ms · After capture %.1f ms",
+                        "%.1f i/s · GPU %.1f ms · p95 %.1f ms · Après capture %.1f ms"),
+                     state.fps,state.gpuMs,state.p95,state.postAcquireMs);
         else ui::Text(tr("%.1f fps  ·  GPU %.2f ms  ·  p95 %.2f ms  ·  After capture %.2f ms",
                     "%.1f i/s  ·  GPU %.2f ms  ·  p95 %.2f ms  ·  Après capture %.2f ms"),
                  state.fps,state.gpuMs,state.p95,state.postAcquireMs);
@@ -1072,10 +1088,31 @@ struct Panel {
                               "Excludes source, compositor and display latency. Frame age %+.1f ms.",
                               "Après capture : de l’acquisition à l’appel de présentation.\n"
                               "Hors délai de la source, du compositeur et de l’écran. Âge de l’image %+.1f ms."),state.age);
-        ui::TextColored(muted,tr("%llu unique  ·  %llu dropped  ·  %u MiB VRAM  ·  %u MiB RAM",
-                                 "%llu distinctes  ·  %llu écartées  ·  %u Mio VRAM  ·  %u Mio RAM"),
-                        state.distinct,state.dropped,state.vram,state.ram);
-        if (ui::IsItemHovered())
+        const bool rates=settings.effect && !state.frozen && !settings.liveLoop &&
+                         (!settings.compareLive || editingHud()) && (settings.halfRate || settings.mfg!=1);
+        if (rates) {
+            if (compact)
+                ui::TextColored(cyan,tr("Neural %.1f/s · Sent %.1f/s · %llu generated",
+                                        "Modèle %.1f/s · Envoi %.1f/s · %llu générées"),
+                                state.neuralFps,state.presentedFps,state.generated);
+            else
+                ui::TextColored(cyan,tr("Neural %.1f/s  ·  Sent %.1f/s  ·  %llu generated  ·  %llu dropped",
+                                        "Modèle %.1f/s  ·  Envoi %.1f/s  ·  %llu générées  ·  %llu écartées"),
+                                state.neuralFps,state.presentedFps,state.generated,state.dropped);
+            if (ui::IsItemHovered())
+                ui::SetTooltip(tr("FPS counts distinct source images. Neural counts images processed by the model.\n"
+                                  "Sent includes generated frames submitted to DXGI. Your screen may display fewer.\n"
+                                  "%llu sources · %llu dropped · %llu model calls · %u MiB VRAM · %u MiB RAM",
+                                  "Les i/s comptent les sources distinctes. Modèle compte les images traitées par le réseau.\n"
+                                  "Les envois à DXGI incluent les images générées. L’écran peut en afficher moins.\n"
+                                  "%llu sources · %llu écartées · %llu appels du modèle · %u Mio VRAM · %u Mio RAM"),
+                               state.distinct,state.dropped,state.inferences,state.vram,state.ram);
+        } else {
+            ui::TextColored(muted,tr("%llu unique  ·  %llu dropped  ·  %u MiB VRAM  ·  %u MiB RAM",
+                                     "%llu distinctes  ·  %llu écartées  ·  %u Mio VRAM  ·  %u Mio RAM"),
+                            state.distinct,state.dropped,state.vram,state.ram);
+        }
+        if (!rates && ui::IsItemHovered())
             ui::SetTooltip(tr("%llu frames presented   ·   %llu iterations   ·   %llu scene cuts\n"
                               "%s %.2f ms   ·   Stabilization %.2f ms   ·   Frame %.2f ms\n"
                               "Dropped frames are discarded when reading the capture queue.",
@@ -1293,7 +1330,7 @@ struct Panel {
     }
 
     void resolution() {
-        slider(tr("Scale","Échelle"),settings.scale,.125f,1.f,"%.3f ×");
+        slider(settings.autoScale ? tr("Max scale","Éch. max.") : tr("Scale","Échelle"),settings.scale,.125f,1.f,"%.3f ×");
         const float width=(avail()-24)/4;
         auto preset=[&](float value,const char* label) {
             if (value>1.f/3) ui::SameLine();
@@ -1302,13 +1339,93 @@ struct Panel {
             if (ui::IsItemHovered()) {
                 const auto axis=[&](unsigned n) { return std::clamp(std::lround(n*value),64L,8192L); };
                 if (state.live && state.presentedWidth && state.presentedHeight)
-                    ui::SetTooltip(tr("Processing at %ld × %ld px","Calcul en %ld × %ld px"),
+                    ui::SetTooltip(settings.autoScale ? tr("Up to %ld × %ld px","Jusqu’à %ld × %ld px")
+                                                       : tr("Processing at %ld × %ld px","Calcul en %ld × %ld px"),
                                    axis(state.presentedWidth),axis(state.presentedHeight));
                 else ui::SetTooltip(tr("Processing scale %.2f%%","Échelle de calcul %.2f %%"),100*value);
             }
         };
         preset(1.f/3,tr("33%","33 %")); preset(.5f,tr("50%","50 %"));
         preset(2.f/3,tr("67%","67 %")); preset(1,tr("100%","100 %"));
+    }
+
+    void frameRateControls() {
+        const bool compare=settings.compareLive && !editingHud();
+        const bool hold=settings.liveLoop || (state.live && state.frozen);
+        const bool running=lens.current(state) && settings.effect && !hold;
+        toggle(tr("Auto scale","Échelle auto"),settings.autoScale,
+               tr("Lower the processing scale to fit the GPU budget, then raise it when there is room.\n"
+                  "The slider sets the ceiling. At 50% or less, the scale stays fixed.",
+                  "Adapter l’échelle de calcul au temps GPU disponible.\n"
+                  "Le curseur fixe le plafond. À 50 % ou moins, l’échelle reste fixe."),(avail()-16)*.5f);
+        ui::SameLine(0,u(16));
+        toggle(tr("Half Rate","Demi-cadence"),settings.halfRate,
+               tr("Run the model on alternate captures. Motion guides reuse of the previous effect.\n"
+                  "Scene changes trigger a fresh pass.",
+                  "Traiter une capture sur deux. Le mouvement guide la réutilisation de l’effet précédent.\n"
+                  "Un changement de scène relance le calcul."));
+        if (settings.autoScale) {
+            ui::AlignTextToFramePadding();
+            ui::TextColored(muted,"%s",tr("Target FPS","Cible i/s"));
+            if (ui::IsItemHovered())
+                ui::SetTooltip("%s",tr("GPU time budget per source frame. Generated frames do not count toward this target.",
+                                       "Budget GPU par image source. Les images générées sont exclues de la cible."));
+            ui::SameLine(u(115));
+            const auto width=(avail()-16)/3;
+            for (const int target : {30,60,120}) {
+                if (target!=30) ui::SameLine();
+                if (button(std::to_string(target).c_str(),target==120 ? -1.f : width,settings.targetFps==target ? 2 : 0,28))
+                    settings.targetFps=target;
+#ifdef LENS_UI_TEST
+                if (target==120) targetPoint=itemCenter();
+#endif
+            }
+            ui::PushFont(captionFont);
+            if (settings.scale<=.5f)
+                ui::TextColored(warn,"%s",tr("Set max scale above 50% for Auto.","Auto demande plus de 50 % d’échelle."));
+            else if (running) {
+                ui::TextColored(state.scaleLimited ? warn : cyan,tr("Now %.1f%%  ·  %s","Calcul %.1f %%  ·  %s"),
+                                100*state.effectiveScale,state.scaleLimited ? tr("GPU over budget","Cible hors budget GPU") :
+                                std::format("{} × {} px",state.width,state.height).c_str());
+            }
+            ui::PopFont();
+        }
+        ui::AlignTextToFramePadding();
+        ui::TextUnformatted(tr("Frame generation","Génération d’images"));
+        ui::SameLine();
+        ui::SetNextItemWidth(-1);
+        const char* modes[]{ "Auto",tr("Off","Non"),"2×","3×","4×","5×","6×" };
+        if (ui::BeginCombo("##mfg",modes[settings.mfg])) {
+            for (int index=0;index<int(std::size(modes));++index) {
+                if (ui::Selectable(modes[index],index==settings.mfg)) settings.mfg=index;
+                if (index==settings.mfg) ui::SetItemDefaultFocus();
+#ifdef LENS_UI_TEST
+                if (index==6) sixPoint=itemCenter();
+#endif
+            }
+            ui::EndCombo();
+        }
+#ifdef LENS_UI_TEST
+        mfgPoint=itemCenter();
+#endif
+        if (ui::IsItemHovered())
+            ui::SetTooltip("%s",tr("Local GPU interpolation between processed frames, up to display refresh.\n"
+                                   "6× inserts up to five frames. Protected HUD regions stay intact.",
+                                   "Interpolation GPU locale limitée par la fréquence de l’écran.\n"
+                                   "6× insère jusqu’à cinq images. Les zones protégées du HUD restent intactes."));
+        ui::PushFont(captionFont);
+        if (hold && (settings.autoScale || settings.halfRate || settings.mfg!=1))
+            caption(tr("Rate controls pause on loop or freeze.","Réglages en pause en boucle et en gel."));
+        else if (compare && (settings.halfRate || settings.mfg!=1))
+            caption(tr("Compare uses full rate without MFG.","Comparaison à plein débit sans MFG."));
+        else if (settings.mfg!=1) {
+            if (running) {
+                ui::TextColored(cyan,"%d×",state.activeMultiplier);
+                ui::SameLine();
+            }
+            ui::TextColored(warn,"%s",tr("Local interpolation adds latency.","Interpolation locale avec latence."));
+        }
+        ui::PopFont();
     }
 
     void constrainZoom() {
@@ -1409,6 +1526,7 @@ struct Panel {
                 ui::PopFont();
             }
             resolution();
+            frameRateControls();
             group(tr("MOTION AND HUD","MOUVEMENT ET INTERFACE"));
 #ifndef LENS_OPTICAL
             ui::BeginDisabled(!settings.optical);
@@ -1676,6 +1794,7 @@ HWND createPanel(HINSTANCE instance) {
 #include "game_capture_test.hpp"
 #include "game_benchmark.hpp"
 #include "gpu_source_test.hpp"
+#include "rate_smoke.hpp"
 #include "stream_test.hpp"
 #include "benchmark.hpp"
 #include "features_test.hpp"
@@ -1715,11 +1834,13 @@ int run(HINSTANCE instance, std::wstring_view mode) {
             p.streaming=false;
         std::unique_ptr<StreamTest> streamTest;
         std::unique_ptr<GpuSourceTest> gpuTest;
+        std::unique_ptr<RateSmoke> rateTest;
         std::unique_ptr<GameCaptureTest> gameTest;
         std::unique_ptr<GameBenchmark> gameBenchmark;
         if (mode==L"--game-benchmark") gameBenchmark=std::make_unique<GameBenchmark>(p);
         if (mode==L"--game-capture-test") gameTest=std::make_unique<GameCaptureTest>(p);
         if (mode==L"--gpu-source-test") gpuTest=std::make_unique<GpuSourceTest>(p);
+        if (mode==L"--rate-test") rateTest=std::make_unique<RateSmoke>(p);
         if (mode==L"--stream-test" || compareTest) streamTest=std::make_unique<StreamTest>(p,compareTest);
         std::unique_ptr<Smoke> test;
         std::unique_ptr<WindowSmoke> windowTest;
@@ -1758,6 +1879,14 @@ int run(HINSTANCE instance, std::wstring_view mode) {
             }
             if (p.close) break;
             try {
+#ifdef LENS_UI_TEST
+                if (rateTest) {
+                    p.state=p.studio.state();
+                    rateTest->poll(p);
+                    MsgWaitForMultipleObjectsEx(0,nullptr,4,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+                    continue;
+                }
+#endif
                 p.tick();
                 const bool visible=!IsIconic(hwnd);
                 if (visible) {

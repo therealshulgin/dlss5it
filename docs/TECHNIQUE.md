@@ -114,11 +114,15 @@ Le fil Win32 utilise un appartement COM STA. Il gère les fenêtres du panneau, 
 
 Le fil de travail vérifie les interruptions entre évaluations. La fermeture de l’application continue de traiter les messages Win32 jusqu’à la libération des ressources du fil de travail, car DXGI peut encore solliciter sa fenêtre.
 
+### Cadence et présentation en local
+
+Le [dossier de conception et de validation](CADENCE.md) précise les budgets GPU, la réutilisation de la correction neuronale et l’ordonnancement des images intermédiaires. Le traitement se fait dans le processus de DLSS5IT, après acquisition de la texture, quelle que soit la voie d’entrée.
+
 ### Profils et état persistant
 
 Les [préférences](../src/preferences.hpp) enregistrent séparément les valeurs courantes et trois profils nommés. **Direct** commence à une passe en direct, **Image fixe** à dix et **Expérimental** à vingt avec une échelle de 50 % et la plage de forces étendue. Charger un profil ne démarre aucune capture. **Sauver** remplace le profil sélectionné. Le deuxième profil conserve son emplacement et ses valeurs. Le gel de la source ne fait pas partie des profils.
 
-Dans le développement local après la 1.2, le format `DLSS5IT 5` ajoute après la géométrie le code de touche virtuel, le masque Ctrl/Alt/Maj, le coin et les deux interrupteurs d’affichage. La migration lit les versions 1 à 4 sans les écraser. Les profils ne changent pas ces préférences globales. La [bascule de l’effet](../src/shortcut.hpp) utilise `RegisterHotKey` avec `MOD_NOREPEAT` uniquement pendant la capture. Une nouvelle affectation est réservée avant de libérer l’ancienne. Les raccourcis fixes, dont l’arrêt d’urgence, restent distincts.
+Le format local `DLSS5IT 6` ajoute à chaque profil les champs `autoScale targetFps halfRate mfg`. La valeur 0 de `mfg` sélectionne Auto, 1 coupe la génération et 2 à 6 fixent le multiplicateur. La migration lit les formats 1 à 5 sans les écraser, avec les nouvelles options désactivées. Le format 5 avait ajouté après la géométrie le code de touche virtuel, le masque Ctrl/Alt/Maj, le coin et les deux interrupteurs d’affichage. Les profils ne changent pas ces préférences globales. La [bascule de l’effet](../src/shortcut.hpp) utilise `RegisterHotKey` avec `MOD_NOREPEAT` uniquement pendant la capture. Une nouvelle affectation est réservée avant de libérer l’ancienne. Les raccourcis fixes, dont l’arrêt d’urgence, restent distincts.
 
 Le plein écran change la géométrie et le passage des clics sans modifier la visibilité du panneau. L’[indicateur](../src/effect_badge.hpp) est une fenêtre Win32 traversante sans activation. Elle suit le client du rendu et ne lit aucun pixel du jeu. Elle exige `WDA_EXCLUDEFROMCAPTURE` en capture locale et utilise `WDA_NONE` en capture d’une application pour la diffusion. Sa valeur provient de `Status::fps` et de `Status::gpuMs`, rafraîchie au plus quatre fois par seconde en régime stable. Le témoin exige une image traitée dans la génération courante.
 

@@ -1,0 +1,30 @@
+#pragma once
+
+#include "blend.hpp"
+
+namespace lens {
+
+// All resources enter and leave in COMMON. Both calls wait for completion.
+// The field is current -> previous, measured in pixels of the field itself.
+// Never synthesize across a cut or use an interpolated result as history.
+class Synthesis {
+public:
+    explicit Synthesis(Gpu&);
+    ~Synthesis();
+
+    // Transport the last full neural correction onto a fresh capture.
+    // The full-resolution captures are RGBA8 or BGRA8, the model images FP16.
+    void reuse(ID3D12Resource* prevRaw, ID3D12Resource* prevProcessed,
+               ID3D12Resource* currentRaw, ID3D12Resource* vectors, ID3D12Resource* dst);
+
+    // Intermediates between two completed RGBA8 presentations. Protected
+    // regions retain the first endpoint until the next real presentation.
+    void interpolate(ID3D12Resource* prev, ID3D12Resource* current, ID3D12Resource* vectors,
+                     ID3D12Resource* dst, float fraction, std::span<const HudRegion> hud = {});
+private:
+    struct Impl;
+    Gpu& gpu_;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace lens

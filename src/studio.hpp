@@ -22,6 +22,9 @@ struct Settings {
     float gain = 1.f;
     float split = 0.5f;
     float scale = 1.f;
+    bool autoScale = false, halfRate = false;
+    int targetFps = 60;
+    int mfg = 1; // 0 follows monitor refresh, 1 bypasses, 2..6 fixed.
     int count = 10;
     int livePasses = 1;
     int hz = 5;
@@ -82,6 +85,9 @@ struct FrameSample {
     bool cut;
     double beforeCopyMs=0, flipMs=0;
     bool directGpu=false;
+    int generated=0, evaluations=0;
+    bool reused=false;
+    double synthesisMs=0;
 };
 #ifdef LENS_STUDIO_PROBES
 struct TestProbe {
@@ -106,6 +112,11 @@ struct Status {
     int passesDone = 0, passesTarget = 0; // Progress within a slow frame.
     unsigned width = 0, height = 0;
     double ms = 0, fps = 0, age = 0, postAcquireMs = 0;
+    float effectiveScale = 1.f;
+    bool scaleLimited = false, reused = false;
+    int activeMultiplier = 1;
+    double presentedFps = 0, neuralFps = 0;
+    uint64_t generated = 0, inferences = 0;
     unsigned vram = 0;
     uint64_t frames = 0;
     uint64_t dropped = 0, distinct = 0, iterations = 0, cuts = 0;

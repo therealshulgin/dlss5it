@@ -22,6 +22,16 @@
 
 **Source build after 1.2.** Going full screen now keeps the settings panel open. Choose **Hide panel** or press **Ctrl + Alt + L** to hide it. In **Live → Rendering**, click **Effect key** and press a key such as **F8** to replace **Ctrl + Alt + E**. The key is reserved only during capture. Under **On-screen indicators**, choose a top corner and independently enable **DLSS5 ON indicator** for tracking and full screen or **FPS and GPU time** in any mode. Both are off by default. These changes are local to the source build until the next release.
 
+**Experimental performance controls in the local build.** Open **Live → Rendering**. All three options start off and can be used independently.
+
+| Control | What it changes |
+|---|---|
+| **Auto scale** | Adjusts internal resolution within the GPU budget for 30, 60 or 120 source FPS. The scale slider sets the ceiling. Window size and pass count stay fixed. |
+| **Half Rate** | Runs the model on alternating captures and carries the previous correction onto new pixels using motion. Scene cuts force a fresh evaluation. |
+| **Frame generation** | Select **Auto** to follow display refresh or **2×–6×** for up to five intermediate frames per pair. Local D3D12 interpolation uses the [MFG-Unlocker](third_party/MFG-Unlocker) count controller. NVIDIA DLSS-G and Intel XeFG are not loaded. |
+
+Interpolation adds latency. For fast games, try Half Rate alone first. **Statistics** distinguishes source FPS, neural processing rate and submissions to DXGI. A display can show fewer frames than the app submits. [Details and test protocol](docs/CADENCE.md).
+
 ## New in 1.2
 
 - **Direct GPU input** reads a shared texture from a compatible app or the optional [ReShade add-on for DirectX 11, DirectX 12 and Vulkan games](#game-capture). To try it without modifying a game, run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. Watch the status bar switch between **Direct GPU** and **Windows capture**.
@@ -197,4 +207,4 @@ The engineering notes and measurement reports are in French.
 
 ## License
 
-DLSS5IT's original code is available under the [MIT License](LICENSE). Third-party SDKs, libraries and the user-supplied model remain subject to their own terms. This is an independent project with no NVIDIA affiliation.
+DLSS5IT's original code is available under the [MIT License](LICENSE). The local build includes [two MIT-licensed headers from MFG-Unlocker](third_party/MFG-Unlocker/README.md) by Michael Robles. Keep `LICENSE-MFG-Unlocker.txt` with the executable. Third-party SDKs, libraries and the user-supplied model remain subject to their own terms. This is an independent project with no NVIDIA affiliation.

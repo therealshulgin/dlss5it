@@ -52,20 +52,25 @@ public:
         return surface.Get();
     }
 
-    double copy(ID3D12GraphicsCommandList* list) {
+    // Intermediates are ephemeral. Keep the actual endpoint in surface for
+    // screenshots, preview and the next interpolation pair.
+    double copy(ID3D12GraphicsCommandList* list,ID3D12Resource* frame=nullptr) {
+        if (!frame) frame=surface.Get();
         Texture back;
         verify(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)), "Back buffer");
         constexpr auto ready = D3D12_RESOURCE_STATE_COMMON;
-        transition(list, surface.Get(), ready, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        transition(list, frame, ready, D3D12_RESOURCE_STATE_COPY_SOURCE);
         transition(list, back.Get(), ready, D3D12_RESOURCE_STATE_COPY_DEST);
-        list->CopyResource(back.Get(), surface.Get());
-        transition(list, surface.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, ready);
+        list->CopyResource(back.Get(), frame);
+        transition(list, frame, D3D12_RESOURCE_STATE_COPY_SOURCE, ready);
         transition(list, back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, ready);
         return gpu.finish();
     }
 
-    void flip() {
-        verify(swap->Present(0,0), "Présentation");
+    bool flip() {
+        const auto hr=swap->Present(0,0);
+        verify(hr, "Présentation");
+        return hr==S_OK;
     }
     void present() { copy(gpu.begin()); flip(); }
 };

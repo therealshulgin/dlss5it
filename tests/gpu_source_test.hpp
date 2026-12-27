@@ -3,7 +3,7 @@ struct GpuSourceTest {
     TestSource source;
     std::ofstream log;
     enum Phase { open, photo, manual, automatic, animation, resized, held, windows,
-                 reconnected, freeze, compare, save, verify, resumed, finished } phase=open;
+                 reconnected, freeze, compare, save, verify, resumed, cadence, finished } phase=open;
     ULONGLONG since=GetTickCount64();
     uint64_t frames=0;
     unsigned width=0, height=0;
@@ -119,6 +119,17 @@ struct GpuSourceTest {
             if (s.frozen || !ready(true) || s.distinct<distinct+5) return;
             if (s.generation!=generation) throw std::runtime_error("Resume recreated GPU source");
             log<<"Resumed tracked GPU source in place OK\n";
+            if (!PostMessageW(source.win,WM_APP+135,2,0)) throw std::runtime_error("Sample cadence failed");
+            p.settings.autoScale=p.settings.halfRate=true;
+            p.settings.mfg=2;
+            p.updateWorker();
+            break;
+        case cadence:
+            if (!ready(true) || s.generated<12 || !s.reused) return;
+            if (s.generation!=generation || s.presentedWidth!=width || s.presentedHeight!=height)
+                throw std::runtime_error("Frame generation changed the tracked viewport");
+            log<<"Visible tracked sample with Auto scale, Half Rate and 2x, "<<s.generated
+               <<" intermediates submitted OK\n";
             p.stopLens();
             break;
         case finished:

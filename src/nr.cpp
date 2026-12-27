@@ -93,6 +93,7 @@ class Session {
     Params* params = nullptr;
     Handle* handle = nullptr;
     Handle* guided = nullptr;
+    unsigned capacityW=0,capacityH=0;
     bool core = false, nr = false;
     decltype(&NVSDK_NGX_D3D12_Shutdown1) stop = nullptr;
     decltype(&NVSDK_NGX_D3D12_EvaluateFeature) evaluate = nullptr;
@@ -137,6 +138,8 @@ public:
     }
 
     void configure(unsigned width, unsigned height) {
+        capacityW=width;
+        capacityH=height;
         if (guided) check(log,"nr.release.guided",release(std::exchange(guided,nullptr)));
         if (handle) {
             check(log, "nr.release", release(std::exchange(handle, nullptr)));
@@ -161,8 +164,7 @@ public:
         // *first* pass of the previous capture, never the final feedback pass.
         if (separateFirst && !guided) {
             params->Reset();
-            const auto d=dst->GetDesc();
-            dimensions(*params,UINT(d.Width),d.Height);
+            dimensions(*params,capacityW,capacityH);
             auto create=symbol<Create>(module,"NVSDK_NGX_D3D12_CreateFeature");
             auto* createList=gpu.begin();
             Handle* other=nullptr;
@@ -214,6 +216,7 @@ struct Engine::Impl {
     Gpu& gpu;
     Blend& mixer;
     unsigned w = 0, h = 0;
+    unsigned capacityW=0,capacityH=0;
     Texture motion, depth, input, result;
     bool fresh = true;
     Session session;
@@ -227,10 +230,22 @@ Engine::Engine(Gpu& g, Blend& b, const ModelFile& file, const fs::path& cache, s
 Engine::~Engine() = default;
 
 void Engine::resize(unsigned w, unsigned h) {
+    resizeWithin(w,h,w,h);
+}
+
+void Engine::resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capacityH) {
     auto& p = *impl_;
-    if (w == p.w && h == p.h) return;
-    if (!w || !h || w > 8192 || h > 8192) throw std::invalid_argument("Invalid working dimensions");
-    p.session.configure(w,h);
+    if (w==p.w && h==p.h && capacityW==p.capacityW && capacityH==p.capacityH) return;
+    if (!w || !h || w>capacityW || h>capacityH || capacityW>8192 || capacityH>8192)
+        throw std::invalid_argument("Invalid working dimensions");
+    // bindTexture supplies Color/Output/MVec/Depth subrect extents for every
+    // evaluation. Recreating the feature on each step can stall for hundreds
+    // of milliseconds. Preserve the allocation but always restart history.
+    if (capacityW!=p.capacityW || capacityH!=p.capacityH) {
+        p.session.configure(capacityW,capacityH);
+        p.capacityW=capacityW;
+        p.capacityH=capacityH;
+    }
     p.motion = p.gpu.make(w,h,DXGI_FORMAT_R16G16_FLOAT);
     p.depth = p.gpu.make(w,h,DXGI_FORMAT_R32_FLOAT);
     p.input = p.gpu.make(w,h,colorFormat,true);
