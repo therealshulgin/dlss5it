@@ -1,16 +1,16 @@
 // Included from the app translation unit in test builds. Screenshots are
-// limited to the laboratory's own swap chain before opening any capture.
+// limited to the Live panel's own swap chain before opening any capture.
 struct Smoke {
     static constexpr int side=400;
     HWND board=nullptr;
     Image source=makeScene(side,side,2);
     Picture live, liveTen;
-    fs::path png;
     std::ofstream log;
     ULONGLONG start=GetTickCount64(), next=0;
     int phase=0, lastPhase=-1, cycles=0;
     bool full=false;
-    int labFrames=0;
+    uint64_t freezeGeneration=0;
+    int progressUpdates=0;
     unsigned hits=0;
     static constexpr std::array motionPasses{1,3,10,20};
     size_t motionIndex=0;
@@ -29,7 +29,6 @@ struct Smoke {
         log<<"Main title DLSS5IT OK\n";
         expect(p.settings.livePasses==1,"Default live pass count");
         p.settings.hz=60;
-        p.request(Task::Run);
     }
     ~Smoke() { if (board) DestroyWindow(board); }
 
@@ -173,15 +172,28 @@ struct Smoke {
         if (now<next) return;
         auto shortcut=[&](int id){ SendMessageW(p.window,WM_HOTKEY,id,0); };
         const auto& s=p.state;
+        auto probe=[&] {
+            p.studio.update(p.settings,p.lens.view());
+            p.studio.probe({80,80,80+side,80+side});
+        };
+        auto repaint=[&](int position) {
+            sweep=position;
+            InvalidateRect(board,nullptr,FALSE);
+            UpdateWindow(board);
+            DwmFlush();
+        };
         switch (phase) {
         case 0:
-            if (s.latest!=10 || s.running) return;
-            p.renderer.screenshot(p.root/"local"/std::format("laboratoire-{}.png",GetCurrentProcessId()));
-            log<<"10 passes presented\n";
+            if (s.busy) return;
+            p.renderer.screenshot(p.root/"local"/std::format("live-{}.png",GetCurrentProcessId()));
             if (!full) {
-                png=p.root/"local"/std::format("smoke-{}-{}.png",GetCurrentProcessId(),start);
-                savePng(source,png);
-                p.request({Task::Load,0,png});
+                p.settings.livePasses=10;
+                p.settings.compareLive=true;
+                p.settings.referencePass=3;
+                p.settings.comparison.view=CompareView::Pair;
+                p.settings.comparison.zoom=2.f;
+                p.settings.comparison.centerX=.4f;
+                p.settings.comparison.centerY=.6f;
                 phase=20;
                 return;
             }
@@ -265,43 +277,74 @@ struct Smoke {
             phase=19;
             break;
         case 19:
+            if (s.passesDone) ++progressUpdates;
             if (s.livePasses!=maxLivePasses || s.passesDone || !s.image) return;
             expect(error(*s.image,*liveTen)>0,"Pass 100 identical to pass 10");
-            log<<"Full 100-pass frame at 400x400, NR "<<s.ms<<" ms\n";
-            p.settings.livePasses=10;
+            log<<"Full 100-pass frame at 400x400, NR "<<s.ms<<" ms, "
+               <<progressUpdates<<" panel updates during inference\n";
+            freezeGeneration=s.generation;
             shortcut(713);
             phase=6;
             break;
         case 6:
-            if (s.live || !s.original || !s.image || s.step!=1 || s.running) return;
-            log<<"Frozen RGB max error "<<error(*s.original,source)
-               <<" | NR live vs lab "<<error(*s.image,*live)<<'\n';
-            expect(error(*s.original,source)==0,"Freeze mismatch");
-            expect(error(*s.image,*live)==0,"Live NR mismatch");
-            // T2 continues from the single pass just computed by Freeze.
-            p.settings.count=10;
-            p.settings.temporal=false;
-            p.settings.feedback=1.f;
-            p.request(Task::Run);
+            if (!s.frozen) return;
+            expect(p.lens.current(s) && !p.lens.locked() && p.lens.view().generation==freezeGeneration &&
+                   !IsIconic(p.window) && IsWindowVisible(p.lens.handle()),"Freeze closed or locked lens");
+            repaint(150);
+            p.settings.livePasses=1;
+            probe();
             phase=14;
             break;
         case 14: {
-            if (s.running || s.step!=10 || !s.image) return;
-            const auto diff=error(*s.image,*liveTen);
-            log<<"Pass 10 live vs lab T2 RGB max error "<<diff<<'\n';
-            expect(diff==0,"Live NR mismatch at T2 pass 10");
-            p.startLens();
+            const auto patch=p.studio.probe();
+            if (!patch || s.livePasses!=1 || s.passesDone) return;
+            if (patch->passes!=1) { probe(); return; }
+            expect(s.frozen && s.generation==freezeGeneration,"Source thawed on pass change");
+            expect(error({side,side,patch->original},source)==0,"Freeze mismatch after fixture repaint");
+            expect(error({side,side,patch->displayed},*live)==0,"Frozen NR mismatch at pass 1");
+            p.settings.livePasses=10;
+            p.settings.compareLive=true;
+            p.settings.referencePass=1;
+            p.settings.split=.5f;
+            probe();
             phase=15;
             break;
         }
-        case 15:
-            if (!s.firstFrame || s.livePasses!=10 || s.passesDone) return;
+        case 15: {
+            const auto patch=p.studio.probe();
+            if (!patch || s.livePasses!=10 || s.passesDone) return;
+            if (patch->passes!=10 || patch->split!=.5f) { probe(); return; }
+            expect(s.frozen && s.generation==freezeGeneration,"Source thawed on comparison");
+            expect(error({side,side,patch->original},source)==0,"Reference changed frozen input");
+            for (int y=0;y<side;++y) for (int x=0;x<side;++x) {
+                if (std::abs(x-side/2)<=1) continue;
+                const auto i=4*(y*side+x);
+                const auto& expected=x<side/2 ? live : liveTen;
+                for (int c=0;c<3;++c)
+                    expect(patch->displayed[i+c]==expected->rgba[i+c],"Pass 1/10 comparison mismatch");
+            }
+            log<<"Frozen 1 vs 10 matches live RGB while underlying fixture changed\n";
+            p.settings.compareLive=false;
+            p.settings.referencePass=0;
             p.settings.livePasses=1;
+            shortcut(713);
+            probe();
+            phase=22;
+            break;
+        }
+        case 22: {
+            const auto patch=p.studio.probe();
+            if (s.frozen || !patch || s.livePasses!=1 || s.passesDone) return;
+            if (patch->passes!=1 || error({side,side,patch->original},source)==0) { probe(); return; }
+            expect(p.lens.current(s) && s.generation==freezeGeneration && !p.lens.locked(),
+                   "Thaw restarted capture or changed lock");
+            log<<"Thaw picked up the changed fixture in place\n";
+            repaint(0);
             phase=7;
             break;
+        }
         case 7:
-            if (!s.firstFrame || s.livePasses!=1 || s.passesDone || !s.image) return;
-            expect(error(*s.image,*live)==0,"Returning to pass 1 changed RGB");
+            if (!s.firstFrame || s.livePasses!=1 || s.passesDone || !s.image || error(*s.image,*live)) return;
             log<<"Live 10 -> 1 OK\n";
             p.settings.scale=.5f;
             ++phase;
@@ -392,56 +435,23 @@ struct Smoke {
             stopStart=now;
             shortcut(710);
             expect(!p.lens.active() && !IsWindowVisible(p.lens.handle()),"Stop did not hide lens immediately");
-            p.studio.send(Task::Reset);
             phase=9;
             break;
         case 20:
-            if (!s.image || s.width!=side || s.step) return;
-            expect(*s.original==source,"Loaded PNG differs");
-            p.settings.count=100;
-            p.settings.feedback=.9f;
-            p.request(Task::Run);
-            ++phase;
-            break;
-        case 21:
-            if (s.running) ++labFrames;
-            if (s.latest!=100 || s.running) return;
-            expect(labFrames>5,"UI did not update during 100 passes");
-            log<<labFrames<<" panel updates during 100 passes\n";
-            p.zoomFactor=2.f; p.offset={u(16),u(22)}; p.settings.split=.33f;
-            p.request({Task::Review,5});
-            ++phase;
-            break;
-        case 22:
-            if (s.step!=5) return;
-            p.renderer.screenshot(p.root/"local"/std::format("zoom-{}.png",GetCurrentProcessId()));
-            p.direct=true;
-            p.settings.livePasses=10;
-            ++phase;
-            break;
-        case 23:
-            p.renderer.screenshot(p.root/"local"/std::format("direct-{}.png",GetCurrentProcessId()));
-            log<<"PNG load, review and zoom OK\n";
-            p.direct=false;
-            p.settings.hz=1;
-            p.request(Task::Loop);
-            ++phase;
-            break;
-        case 24:
-            if (!s.running || s.latest<101) return;
+            expect(!s.live && !p.lens.active() && !s.frozen,"Changing options started capture");
+            expect(p.settings.livePasses==10 && p.settings.compareLive && p.settings.referencePass==3 &&
+                   p.settings.comparison.view==CompareView::Pair && p.settings.comparison.zoom==2.f &&
+                   p.settings.comparison.centerX==.4f && p.settings.comparison.centerY==.6f,
+                   "Live panel lost comparison settings");
+            p.renderer.screenshot(p.root/"local"/std::format("compare-{}.png",GetCurrentProcessId()));
             p.resetSettings();
             ++phase;
             break;
-        case 25:
-            if (s.running) return;
-            expect(s.latest>=101 && *s.original==source && p.settings.count==10 &&
-                   p.settings.feedback==1.f && p.zoomFactor==1.f,"Lab reset cleared the source or history");
-            p.request({Task::Review,5});
-            ++phase;
-            break;
-        case 26:
-            if (s.step!=5) return;
-            log<<"Lab reset paused the loop and preserved the original and pass history\nPASS\n";
+        case 21:
+            expect(!s.live && !p.lens.active() && !s.frozen && !p.settings.compareLive &&
+                   !p.settings.referencePass && p.settings.livePasses==1 && p.settings.comparison==Comparison{},
+                   "Reset failed to restore Live defaults");
+            log<<"Live comparison settings and reset without capture OK\nPASS\n";
             p.close=true;
             break;
         }

@@ -23,7 +23,7 @@
 *These screenshots show the development build. The [1.1 download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) uses the previous theme. The two features below require a [local build](#build).*
 
 - **Direct GPU input** reads a shared texture from an app that opts in. Run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. The status bar shows **Direct GPU** or **Windows capture**. Games without a [compatible producer](docs/FLUX-GPU.md) keep using Windows capture.
-- **Explore** freezes the current frame or opens a sample if capture is off. Choose **Run series** to compare the original with passes 1, 3, 10, 20 and 100. Pick any pair, zoom in or switch to **Difference**. [Export a sheet and replay the recipe](docs/STUDIO.md#explorateur).
+- **Compare passes in Live.** Turn on **Compare** to see how the picture changes between passes. Try the split view on a moving scene or freeze a frame to inspect a small detail. The [same controls](docs/STUDIO.md#comparer) work in the floating window, tracked window and full screen.
 
 DLSS5IT opens directly in **Live**. Choose **Floating window → Open window**. A second window opens alongside the controls. Drag it over part of a game or video and compare the result with the original right next to it. DLSS5IT runs outside the game and works with the pixels Windows can capture.
 
@@ -49,7 +49,7 @@ To follow a moving or resizable game, select **Track window**, choose the **Sour
 
 ### Rendering and HUD protection
 
-In all three modes, you can adjust **Passes** from **1 to 100** while capture is running. Each extra pass feeds the result back through the model, which can invent details and reduce the frame rate. Open **Model** to adjust intensity, tone and structure.
+In all three modes, you can adjust **Passes** from **1 to 100** while capture is running. By default, each extra pass feeds the result back through the model, which can invent details and reduce the frame rate. Open **Model** to adjust intensity, tone and structure.
 
 Toggle **NVIDIA Optical Flow** (optional build), **Temporal stabilization** and **HUD protection** independently. In the HUD editor, draw up to four regions to keep text, health bars or subtitles unchanged.
 
@@ -113,6 +113,7 @@ dlss5it/
 ├── local/model/
 │   └── nvngx_dlssnr.dll      Your private copy
 └── build/Release-ON/Release/
+    ├── DLSS5IT-Source.exe   Optional test source for PNGs and direct GPU input
     ├── DLSS5IT.exe           Desktop app
     └── lens-nvngx.dll        Built from this repository
 ```
@@ -129,7 +130,7 @@ Open **DLSS5IT.exe** in the extracted folder. Opening the panel does not start d
 2. **Compare the effect.** Center the floating window on the photo or game and press **Ctrl + Alt + E** to toggle processing. Try **3×** or **10×**. Each new frame starts a fresh sequence. **Live loop** carries feedback across frames.
 3. **Return to your game.** Press **Ctrl + Alt + L** to lock the window. Press **Ctrl + Alt + X** when you want to stop capture.
 
-**EN / FR** switches languages immediately. **Reset settings** restores the rendering, model and display defaults. It keeps saved profiles, language and pass history. An active series pauses and live capture continues.
+**EN / FR** switches languages immediately. **Reset settings** restores the rendering, model and display defaults. It keeps saved profiles, language and the active capture.
 
 ## Shortcuts
 
@@ -140,26 +141,27 @@ Open **DLSS5IT.exe** in the extracted folder. Opening the panel does not start d
 | **Ctrl + Alt + Page Up / Page Down** | Add or remove one pass, from 1 to 100 |
 | **Ctrl + Alt + L** | Lock or unlock the floating window, or toggle the panel in the other modes |
 | **Ctrl + Alt + F** | Switch to full screen or return to the previous mode |
-| **Ctrl + Alt + C** | Freeze the original frame for review |
+| **Ctrl + Alt + C** | Freeze the source in place or resume live capture (local build). In 1.1, this opens still image review. |
 
-## Experiments and limits
+## Compare passes in Live
+
+In a [local build](#build), open the floating window over a game, photo or video. You can also drop a PNG onto **DLSS5IT-Source.exe** and track its [window](docs/FLUX-GPU.md).
+
+1. In **Rendering**, set **Passes** to **10**. Scroll to **Display and loop** and turn on **Compare**. Set **Reference** to **0** for the original or **9** to see what the last pass changes. Protected HUD regions stay intact in both views. Editing those regions temporarily hides the comparison.
+2. Choose **Wipe** and adjust **Split**, or use **Side by side**. Switch to **Difference** and use **Amplify** to reveal subtle changes. Use the wheel over the preview to zoom up to **16×**. Click to center both views on the same detail or drag with the right mouse button to pan. **Fit image** restores the full frame.
+3. Choose **Freeze frame** or press **Ctrl + Alt + C**. The panel and output window stay in place. Vary **Passes** from 1 to 100. From two passes onward, adjust **Pass feedback** from 0 to 1. At 1, each pass after the first uses the full output of the previous pass. Leave **Live loop** off to isolate each run. Its feedback acts between frames, even when the source is frozen.
+4. **Save PNG** in the header writes the rendered image, including the comparison if enabled. Choose **Resume** or press **Ctrl + Alt + C** again. Changing the source, capture area or capture mode also releases the frozen frame.
+
+## Limits and further reading
 
 Windowed and borderless apps on a single SDR display are the tested setup. Exclusive full screen, HDR and mixed-DPI displays remain unverified. Protected content may appear black. Capturing a finished frame also means motion must be estimated and the model receives a constant depth value.
-
-To inspect an individual frame, press **Ctrl + Alt + C** during capture or choose **Freeze frame**. Step through individual passes, drag the comparison divider or export a PNG with its settings. Choose **Back to live** to resume capture. The next launch always starts in Live with capture off.
-
-With a source build, you can compare four ten-pass series on the same scene. Run the command below and open `comparaison.html` in the new `runs/lab-*` directory. Generated images, logs and local settings stay outside Git.
-
-```powershell
-.\tools\lab.ps1 -Scene canal -Passes 10
-```
 
 The engineering notes and measurement reports are in French.
 
 | Topic | Documentation |
 |---|---|
 | Getting started | [User guide](docs/STUDIO.md) · [Compatibility](docs/COMPATIBILITE.md) · [Validation](docs/VALIDATION.md) |
-| Image experiments | [Visual drift up to 200 passes](docs/DERIVES.md) · [Test images](docs/CORPUS.md) · [Command-line lab](docs/BANC.md) |
+| Image experiments | [Visual drift up to 200 passes](docs/DERIVES.md) · [Test images](docs/CORPUS.md) · [Offline benchmark](docs/BANC.md) |
 | Motion and timing | [Optical Flow](docs/OPTICAL-FLOW.md) · [Motion estimation](docs/MOUVEMENT.md) · [Latency](docs/LATENCE.md) · [Performance](docs/PERFORMANCES.md) |
 | Internals | [Architecture](docs/TECHNIQUE.md) · [Test sources](docs/SOURCES.md) · [Roadmap](ROADMAP.md) · [Test plan](docs/PLAN-1.0.md) |
 

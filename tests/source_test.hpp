@@ -5,25 +5,25 @@ struct SourceTest {
     TestDisplay keepAwake;
     std::ofstream log;
     enum Phase { open, awaitFirst, exercise, waitPatch, compare, bypass, restore,
-        pause, seek, resume, lost, reconnect, maximize, normal, minimize, activate, freeze, back, close, next };
+        pause, seek, resume, lost, reconnect, maximize, normal, minimize, activate,
+        freeze, frozen, frozenPatch, reprocess, close, next };
     Phase phase=open;
     static constexpr int passes[]{1,3,5,10,20,50,100};
     ViewMode mode=ViewMode::Free;
     size_t index=0;
-    uint64_t since=GetTickCount64(),prev=0;
+    uint64_t since=GetTickCount64(),prev=0,freezeGeneration=0;
     int frozenIndex=0,lastClip=-1;
     int cycles=0;
     RECT manual{}, lensBox{};
     bool video=source.kind==L"video";
     bool desktop;
     bool animated=source.kind==L"d3d" || source.kind==L"animated" || source.kind==L"browser";
-    std::vector<uint8_t> first;
+    std::vector<uint8_t> first,frozenPixels;
     size_t maxChanges=0;
     Picture reference;
     explicit SourceTest(Panel& p,bool extra=false): source(extra), log(p.root/"local/ui-test.log"),desktop(extra) {
         log<<std::unitbuf<<"Matrix "<<GetCurrentProcessId()<<" dpi="<<GetDpiForWindow(p.window)
            <<" source="<<fs::path(source.kind).string()<<" pid="<<source.pid<<'\n';
-        p.direct=true;
         if (video) p.studio.measureClip(source.win);
         if (source.kind==L"photo" || source.kind==L"text")
             reference=std::make_shared<Image>(loadPng(p.root/"local/corpus"/
@@ -123,7 +123,7 @@ struct SourceTest {
         const auto patch=p.studio.probe();
         switch (phase) {
         case open:
-            if (!s.original || s.busy || p.finishing) return;
+            if (s.busy || p.finishing) return;
             p.settings=Settings{};
             p.settings.scale=mode==ViewMode::Monitor ? 1.f/3 : 1.f;
             source.launch(p,mode);
@@ -252,19 +252,43 @@ struct SourceTest {
             return;
         case freeze:
             if (!source.ready(p,mode)) return;
+            freezeGeneration=s.generation;
             p.shortcut(713);
-            go(back);
+            go(frozen);
             return;
-        case back:
-            if (s.live || p.finishing || !s.original || s.step!=1 || s.running) return;
-            if (p.direct || !p.canResume || s.width!=unsigned(lensBox.right-lensBox.left) ||
-                s.height!=unsigned(lensBox.bottom-lensBox.top)) throw std::runtime_error("Wrong frozen input");
-            log<<"Frozen "<<s.width<<'x'<<s.height<<" NR="<<s.ms<<" ms\n";
-            p.resumeLens();
+        case frozen:
+            if (!s.frozen) return;
+            if (!source.ready(p,mode) || p.finishing || s.generation!=freezeGeneration ||
+                s.presentedWidth!=unsigned(lensBox.right-lensBox.left) ||
+                s.presentedHeight!=unsigned(lensBox.bottom-lensBox.top))
+                throw std::runtime_error("Freeze changed source, generation, lock or geometry");
+            request(p);
+            go(frozenPatch);
+            return;
+        case frozenPatch:
+            if (!patch || patch->passes!=p.settings.livePasses) return;
+            log<<"Frozen "<<s.presentedWidth<<'x'<<s.presentedHeight<<" NR="<<s.ms<<" ms";
+            checkPixels(*patch);
+            frozenPixels=patch->original;
+            p.settings.livePasses=2;
+            request(p);
+            go(reprocess);
+            return;
+        case reprocess:
+            if (!patch || s.livePasses!=2 || s.passesDone) return;
+            if (patch->passes!=2) { request(p); return; }
+            if (!s.frozen || !source.ready(p,mode) || s.generation!=freezeGeneration ||
+                patch->original!=frozenPixels)
+                throw std::runtime_error("Frozen input changed during reprocessing");
+            log<<"Reprocessed same frame x2";
+            checkPixels(*patch);
+            p.settings.livePasses=video ? 3 : 1;
+            p.shortcut(713);
             go(close);
             return;
         case close:
-            if (!source.ready(p,mode) || s.livePasses!=p.settings.livePasses || elapsed<200) return;
+            if (s.frozen || !source.ready(p,mode) || s.livePasses!=p.settings.livePasses || elapsed<200) return;
+            if (s.generation!=freezeGeneration) throw std::runtime_error("Thaw restarted capture");
             log<<"Resume OK\n";
             p.shortcut(710);
             if (IsWindowVisible(p.lens.handle())) throw std::runtime_error("Overlay visible after emergency stop");
@@ -272,6 +296,7 @@ struct SourceTest {
             return;
         case next: {
             if (s.live || p.finishing) return;
+            if (s.frozen) throw std::runtime_error("Frozen source survived stop");
             const auto box=p.lens.manualRect();
             if (!EqualRect(&box,&manual)) throw std::runtime_error("Free rectangle not restored");
             if (desktop || mode==ViewMode::Monitor) { log<<"OK\n"; p.close=true; return; }

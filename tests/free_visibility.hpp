@@ -11,7 +11,6 @@ struct FreeVisibility {
     explicit FreeVisibility(Panel& p) : log(p.root/"local/ui-test.log") {
         expect(log.is_open() && !p.persistence,"Free visibility test setup");
         log<<std::unitbuf<<"Free visibility "<<GetCurrentProcessId()<<" dpi="<<GetDpiForWindow(p.window)<<'\n';
-        p.direct=true;
         p.mode=ViewMode::Free;
         p.settings=Settings{};
     }

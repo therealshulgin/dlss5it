@@ -36,10 +36,10 @@ Chaque ligne regroupe deux essais par voie. Les délais sont exprimés en ms et 
 
 ### Reproduire la comparaison
 
-Après la [compilation de test](VALIDATION.md#direct-explorateur), lancer les deux essais sur un bureau libre. Pour tester une passe seule, remplacer `--benchmark-float-latency-quick` par `--benchmark-float-latency-single-quick`. Chaque dossier de mesures contient `input.txt` et le test rejette tout changement de voie pendant la mesure.
+Après la [compilation de test](VALIDATION.md#direct-gpu), lancer les deux essais sur un bureau libre. Pour tester une passe seule, remplacer `--benchmark-float-latency-quick` par `--benchmark-float-latency-single-quick`. Chaque dossier de mesures contient `input.txt` et le test rejette tout changement de voie pendant la mesure.
 
 ```powershell
-$app = 'build/Direct-Explorer/Release/DLSS5IT.exe'
+$app = 'build/Release-ON/Release/DLSS5IT.exe'
 $options = @{
     App = $app
     CompareApp = $app

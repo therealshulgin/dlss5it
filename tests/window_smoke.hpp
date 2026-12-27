@@ -10,7 +10,7 @@ struct WindowSmoke {
     RECT manual{};
     std::ofstream log;
     ULONGLONG since=GetTickCount64();
-    uint64_t pausedFrames=0;
+    uint64_t pausedFrames=0,monitorGeneration=0;
     unsigned width=0, height=0, revision=0, hits=0;
     std::vector<uint32_t> bgra;
     std::string mismatch;
@@ -18,7 +18,6 @@ struct WindowSmoke {
     explicit WindowSmoke(Panel& p) : log(p.root/"local/ui-test.log") {
         expect(log.is_open(),"Cannot create window test log");
         log<<std::unitbuf<<"Window test "<<GetCurrentProcessId()<<" dpi="<<GetDpiForWindow(p.window)<<'\n';
-        p.direct=true;
     }
     ~WindowSmoke() {
         if (other) DestroyWindow(other);
@@ -218,7 +217,7 @@ struct WindowSmoke {
                 GetForegroundWindow()==p.window,mismatch));
         switch (phase) {
         case init:
-            if (!s.original || s.busy) return;
+            if (s.busy) return;
             open(p);
             advance(select);
             break;
@@ -360,20 +359,24 @@ struct WindowSmoke {
             advance(panelDown);
             break;
         case panelDown:
-            if (!IsIconic(p.window) || elapsed<250) return;
+            if (!p.lens.current(s) || !IsIconic(p.window) || elapsed<250) return;
+            monitorGeneration=s.generation;
             p.shortcut(713);
             advance(frozenFull);
             break;
         case frozenFull:
-            if (s.live || p.finishing || !s.original || s.step!=1) return;
-            expect(!p.direct && p.canResume,"Monitor freeze failed");
-            p.resumeLens();
+            expect(!p.finishing && p.lens.current(s) && s.generation==monitorGeneration &&
+                   p.lens.full() && p.lens.locked() && p.lens.fromWindow() && IsIconic(p.window) &&
+                   IsWindowVisible(p.lens.handle()),"Monitor freeze lost tracked source or lock");
+            if (!s.frozen || s.passesDone || s.livePasses!=3) return;
+            p.shortcut(713);
             advance(resumedFull);
             break;
         case resumedFull:
-            if (!p.lens.current(s) || s.livePasses!=3 || elapsed<250) return;
-            expect(p.lens.full() && p.lens.locked() && p.lens.fromWindow(),"Monitor resume lost tracked source");
-            log<<"Monitor -> laboratory -> monitor, return target preserved\n";
+            if (s.frozen || !p.lens.current(s) || s.livePasses!=3 || elapsed<250) return;
+            expect(p.lens.full() && p.lens.locked() && p.lens.fromWindow() &&
+                   s.generation==monitorGeneration && IsIconic(p.window),"Monitor resume lost tracked source");
+            log<<"Monitor freeze and resume in place, return target preserved\n";
             p.settings.scale=1.f;
             p.shortcut(712);
             advance(backToWindow);

@@ -8,7 +8,6 @@ struct PeerSmoke {
     uint64_t processed=0;
     explicit PeerSmoke(Panel& p): log(p.root/"local/ui-test.log") {
         log<<std::unitbuf<<"Peer test "<<GetCurrentProcessId()<<'\n';
-        p.direct=true;
     }
     void poll(Panel& p) {
         const auto& s=p.state;

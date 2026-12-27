@@ -360,12 +360,6 @@ public:
     bool locked() const { return locked_; }
     bool full() const { return full_; }
     bool fromWindow() const { return full_ && previousTarget; }
-    bool wasLocked() const { return previousLock; }
-    void setReturnMode(HWND source,bool locked) {
-        if (!full_) return;
-        previousTarget=source;
-        previousLock=locked;
-    }
     bool passKeys() const { return passKeys_; }
     bool effectKey() const { return effectKey_; }
     bool captureSafe() const {

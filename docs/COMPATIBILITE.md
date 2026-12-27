@@ -8,7 +8,7 @@
 
 Sous Windows 11 x64, DLSS5IT 1.0 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont la compatibilité avec le [modèle requis](../README.md#add-your-own-dll) est probable. Les tests matériels ont porté sur la **GeForce RTX 4090**. Il reste à confirmer le rendu et les performances sur les autres cartes.
 
-## Essais des trois modes
+## Archives 1.0 · Essais des trois modes
 
 La matrice du [jalon J6](../ROADMAP.md#j6) porte sur la capture locale. Le mode A s’appelait alors « cadre libre ». Les [essais de la fenêtre flottante et de la diffusion du bureau](VALIDATION.md) complètent ces résultats.
 
@@ -16,7 +16,7 @@ La matrice du [jalon J6](../ROADMAP.md#j6) porte sur la capture locale. Le mode 
 
 ## Résultat par source
 
-Quatorze essais supplémentaires vérifient également la fenêtre flottante dans Google Chrome et Blender 5.2. Les dimensions du premier tableau correspondent à la présentation physique. Les numéros entre parenthèses identifient le processus source puis le processus DLSS5IT. Un succès exige le nombre de passes demandé, un temps d’inférence positif, des pixels bruts non uniformes et un changement RGB mesurable dans la sortie. À la fin de chaque série, le banc vérifie aussi le séparateur, la restitution exacte de l’original après désactivation, le passage au laboratoire à la taille de la capture, la reprise et l’arrêt. Les images du bureau ne sont pas enregistrées.
+Quatorze essais supplémentaires ont également vérifié la fenêtre flottante dans Google Chrome et Blender 5.2. Les dimensions du premier tableau correspondent à la présentation physique. Les numéros entre parenthèses identifient le processus source puis le processus DLSS5IT. Un succès exige le nombre de passes demandé, un temps d’inférence positif, des pixels bruts non uniformes et un changement RGB mesurable dans la sortie. À la fin de chaque série, le banc de la version 1.0 vérifiait aussi le séparateur, la restitution exacte de l’original après désactivation, le passage à l’ancien laboratoire à la taille de la capture, la reprise et l’arrêt. Les images du bureau ne sont pas enregistrées.
 
 | Source et processus de test | A · Fenêtre flottante | B · Suivi | C · Moniteur |
 |---|---|---|---|

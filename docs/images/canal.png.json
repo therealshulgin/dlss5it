@@ -1,8 +1,0 @@
-{
-  "format": "DLSS5IT-EXPLORER-1",
-  "width": 512, "height": 512,
-  "passes": [1, 3, 10, 20, 100],
-  "feedback": 1, "temporal": false,
-  "intensity": 1, "tone": 1, "structure": 1,
-  "style": 0, "mask": 1
-}

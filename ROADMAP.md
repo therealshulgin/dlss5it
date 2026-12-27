@@ -8,10 +8,10 @@
 
 ## V2 · Avancement local
 
-La 1.1 reste la dernière version publiée. Les deux premiers prototypes ci-dessous sont disponibles dans la compilation locale. [Résultats et protocole](docs/VALIDATION.md#direct-explorateur).
+La 1.1 reste la dernière version publiée. La branche locale réunit les commandes dans **Direct** (*Live*). Les [essais du prototype](docs/VALIDATION.md#direct-gpu) documentent le partage GPU et conservent les résultats de l’ancienne interface.
 
 - **[Entrée GPU directe (2)](docs/FLUX-GPU.md)**. Partage D3D11 testé avec le lecteur vidéo marqué et la démo autonome. Déconnexion, recadrage et retour automatique à la capture Windows validés. Prochaine étape proposée, intégrer le producteur dans un lecteur ou un émulateur tiers volontaire et reproduire les [mesures](docs/LATENCE.md#gpu-direct) en jeu.
-- **[Explorateur d’hallucinations (6)](docs/STUDIO.md#explorateur)**. Sélection de cinq passes, zoom synchronisé, rideau, carte des écarts et export rejouable validés sur Canal. Le [cas de référence](docs/DERIVES.md) reproduit les six images à l’identique. Prochaine étape proposée, marquer une zone d’intérêt et retrouver la première passe où elle dépasse un seuil d’écart choisi.
+- **[Comparaison des passes dans Direct (6)](docs/STUDIO.md#comparer)**. Le zoom, le rideau, les vues côte à côte, les écarts amplifiés et l’enregistrement PNG restent dans la même fenêtre. Les [essais en fenêtre flottante](docs/VALIDATION.md#comparaison-live) vérifient le gel et la reprise sur vidéo en capture Windows et GPU directe. Les [observations sur Canal](docs/DERIVES.md) servent de référence visuelle.
 
 **Latence (1).** Sur le lecteur marqué en 1080p à une passe, les six paires d’essais donnent 38,82 ms de médiane avec Windows et 14,38 ms en GPU direct. Le p95 en GPU direct atteint 20,80 ms. Les résultats mesurent les appels de présentation sur l’hôte. Le graphique intégré, les essais en jeu et la mesure physique restent ouverts.
 
@@ -22,7 +22,7 @@ La 1.1 reste la dernière version publiée. Les deux premiers prototypes ci-dess
 | 3 | **Débit cible facultatif.** Ajuster progressivement la résolution interne pour viser 30, 60 ou 120 images/s. Conserver un plancher d’échelle et le nombre de passes choisi. | Alterner scènes simples et chargées. Éviter les oscillations, signaler une cible inaccessible et conserver le mode manuel pour les séries expérimentales. |
 | 4 | **Profils par application.** Mémoriser l’échelle, les effets, les zones du HUD et les raccourcis par jeu. Permettre l’import et l’export locaux. | Alterner deux jeux, redimensionner leurs fenêtres et relancer DLSS5IT. Retrouver les bons réglages sans démarrer de capture à l’insu de l’utilisateur. |
 | 5 | **HUD et sous-titres adaptatifs.** Suggérer des masques à partir des éléments fixes et du texte, avec validation et retouche manuelles. | Tester un HUD animé, des barres noires et des sous-titres intermittents. Contrôler que les pixels protégés restent intacts et que les masques disparaissent lors d’un changement de scène. |
-| 6 | **Comparateur de dérive.** Depuis une image figée, épingler plusieurs passes et parcourir une carte des différences avec zoom synchronisé. | Rejouer une série 1×, 3×, 10×, 20× et 100×, exporter la planche et ses réglages, puis retrouver la même série. |
+| 6 | **Examiner la dérive dans Direct.** Régler les passes et la réinjection sans quitter la source. | Sur les trois modes, comparer 1, 3, 10, 20 puis 100 passes, figer une image et reprendre la capture. Vérifier le cadrage commun, les zones protégées sur les deux vues et le contenu du PNG. |
 | 7 | **Plusieurs écrans et HDR.** Gérer le passage entre moniteurs de DPI et de fréquence différents, puis qualifier une chaîne HDR séparée. | Déplacer la fenêtre en cours de traitement entre deux écrans. Contrôler le cadrage, les noirs et les hautes lumières sur des mires SDR et HDR. |
 | 8 | **Compatibilité et diagnostic local.** Étendre la matrice aux RTX 30, 40 et 50, portables compris. Expliquer les erreurs du pilote ou du modèle dès le démarrage. | Vérifier les trois modes et la reprise après perte de périphérique sur chaque configuration annoncée. Exporter un bilan sans image, chemin personnel ni DLL. |
 
@@ -30,13 +30,15 @@ Les deux premières priorités vont de pair. Le [banc de capture Windows](docs/L
 
 <a id="version-1-1"></a>
 
-## DLSS5IT 1.1 · Fenêtre flottante et inspection d’images
+## Archives 1.1 · Fenêtre flottante et inspection d’images
 
 - **Fenêtre flottante.** En mode **Bureau à distance**, la lentille reste au-dessus du panneau et conserve sa source quand le panneau glisse dessous. Une vidéo peut se déplacer sous une zone de taille constante sans interruption du rendu. Placer la lentille sur le panneau sans source active suspend le rendu pour éviter l’autocapture. Le verrouillage et les clics traversants restent inchangés. [Fonctionnement](docs/TECHNIQUE.md#capture).
-- **Inspection.** L’application démarre sur **Direct**, y compris avec les anciens profils. **Figer l’image** (**Ctrl + Alt + C**) ouvre l’inspection à la place de l’ancien onglet Lab. **Retour au direct** reprend la capture. Le profil 2 devient **Image fixe** et `--demo` reste disponible. [Guide d’utilisation](docs/STUDIO.md).
+- **Inspection.** La version 1.1 s’ouvrait sur **Direct** et nommait le profil 2 **Image fixe**. **Figer l’image** (**Ctrl + Alt + C**) ouvrait une vue distincte. **Retour au direct** reprenait la capture. La [version locale](docs/STUDIO.md#comparer) conserve le panneau et la fenêtre de sortie pendant le gel.
 - **Vérification.** [Tests de superposition et de restauration des profils](docs/VALIDATION.md#version-1-1) sur Windows 11 et RTX 4090.
 
-## Vue d’ensemble de la version 1.0
+## Archives 1.0 · Vue d’ensemble
+
+Les jalons J0 à J6 et le journal ci-dessous décrivent la version 1.0 au moment de ses essais. Les commandes d’analyse d’image ont depuis été regroupées dans [Direct](docs/STUDIO.md#comparer).
 
 | Jalon | Livrable observable | Dépend de | État |
 |---|---|---|---|

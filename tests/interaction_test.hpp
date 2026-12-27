@@ -20,7 +20,6 @@ struct InteractionTest {
     explicit InteractionTest(Panel& p): log(p.root/"local/ui-test.log"),
         photo(loadPng(p.root/"local/corpus/curiosity.png")) {
         if (source.kind!=L"photo") throw std::runtime_error("Run interaction test with photo");
-        p.direct=true;
         log<<std::unitbuf<<"Interaction "<<GetCurrentProcessId()<<" dpi="<<GetDpiForWindow(p.window)<<'\n';
     }
     ~InteractionTest() {

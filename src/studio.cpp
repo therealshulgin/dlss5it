@@ -1,6 +1,5 @@
 #include "studio.hpp"
 #include "capture.hpp"
-#include "explorer.hpp"
 #include "motion.hpp"
 #include "stabilizer.hpp"
 #ifdef LENS_OPTICAL
@@ -29,11 +28,6 @@ constexpr auto rgba = DXGI_FORMAT_R8G8B8A8_UNORM;
 
 void verify(HRESULT hr, const char* text) {
     if (FAILED(hr)) throw std::runtime_error(std::format("{} (0x{:08X})", text, unsigned(hr)));
-}
-
-std::string utf8(const fs::path& path) {
-    const auto text = path.u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
 }
 
 bool different(const Settings& a, const Settings& b) {
@@ -103,26 +97,29 @@ struct Studio::Worker {
     bool preferDirect = true;
     uint64_t generation = 0;
     RECT last{};
-    Texture input, review, preview, monitor, still;
-    Picture src;
-    std::string srcName;
-    struct Record { std::vector<uint8_t> pixels; double ms; };
-    std::deque<Record> history;
-    size_t maxHistory = 1;
+    Texture monitor, reference;
+    int cachedPass = 0;
     bool resetLive = true, redraw = false, previewPending = false;
     int64_t lastTime = 0;
-    Clock::time_point next{}, stats{}, mini{}, badgeUntil{};
+    Clock::time_point stats{}, mini{}, badgeUntil{};
     unsigned sampled = 0;
-    float labGain = 1.f;
 
+#ifdef LENS_STUDIO_PROBES
+#include "offline_worker.hpp"
+#endif
 
     explicit Worker(Studio& owner, Picture previous, std::string name) : host(owner) {
         cache = host.root_ / "local" / "cache";
         fs::create_directories(cache);
         log.open(cache / std::format("studio-{}-{}.log", GetCurrentProcessId(), GetTickCount64()));
         log << std::unitbuf << gpu.info() << '\n';
+#ifdef LENS_STUDIO_PROBES
         if (previous) load(*previous,std::move(name));
         else load(makeScene(512,512,2),"Canal");
+#else
+        (void)previous;
+        (void)name;
+#endif
     }
 
     void publish() {
@@ -151,132 +148,6 @@ struct Studio::Worker {
         return std::make_shared<Image>(Image{unsigned(d.Width),d.Height,gpu.read(t)});
     }
 
-    void load(Image image, std::string name) {
-        if (image.width < 64 || image.height < 64 || std::max(image.width,image.height)>8192 ||
-            uint64_t(image.width)*image.height > 16777216)
-            throw std::runtime_error("Choisir une image de 64 à 8192 px par côté et de 16 mégapixels maximum.");
-        auto texture = prepare(gpu,image,log);
-        src = std::make_shared<Image>(std::move(image));
-        srcName = std::move(name);
-        input = std::move(texture);
-        maxHistory = std::clamp<size_t>((384ull << 20) / (size_t(src->width)*src->height*8), 1, 100);
-        rewind();
-    }
-
-    void rewind() {
-        history.clear();
-        s = Status{};
-        s.original = s.image = src;
-        s.width = src->width;
-        s.height = src->height;
-        s.source = srcName;
-        s.message = "Original";
-        labGain = config.gain;
-        log << "reset " << s.width << "x" << s.height << '\n';
-    }
-
-    void inspect(int index) {
-        if (index && (index < s.oldest || index > s.latest)) return;
-        s.step = index;
-        if (!index) {
-            s.image = src;
-            s.ms = 0;
-            labGain = config.gain;
-            return;
-        }
-        const auto& r = history.at(size_t(index - s.oldest));
-        resizeTexture(gpu,review,s.width,s.height,colorFormat);
-        resizeTexture(gpu,preview,s.width,s.height,rgba);
-        gpu.upload(review.Get(), r.pixels);
-        if (config.gain == 1.f) {
-            // Use the bench's half -> byte rounding for unmodified history.
-            auto png = readFrame(gpu,review.Get()).png;
-            for (size_t i = 3; i < png.rgba.size(); i += 4) png.rgba[i] = 255;
-            s.image = std::make_shared<Image>(std::move(png));
-        } else if (config.gain == 0.f) s.image = src;
-        else {
-            mixer.show(input.Get(),review.Get(),preview.Get(),config.gain,0.f);
-            s.image = pixels(preview.Get());
-        }
-        s.ms = r.ms;
-        labGain = config.gain;
-    }
-
-    void beginExplore(const Recipe& recipe) {
-        if (!validStages(recipe.stages)) throw std::runtime_error("Jalons invalides.");
-        rewind();
-        s.exploring = s.running = true;
-        s.stages = recipe.stages;
-        s.gallery[0] = src;
-        s.goal = s.stages.back();
-        used = config;
-        used.model = recipe.model;
-        used.feedback = recipe.feedback;
-        used.temporal = recipe.temporal;
-        labGain = used.gain = 1.f;
-        next = {};
-        log << "explore goal=" << s.goal << " beta=" << used.feedback << " temporal=" << used.temporal << '\n';
-    }
-
-    void step() {
-        if (!s.exploring && (!s.latest || different(used,config))) {
-            const bool loop = s.loop;
-            const int goal = s.goal;
-            const bool run = s.running;
-            rewind();
-            s.running = run;
-            s.loop = loop;
-            s.goal = goal;
-            used = config;
-            log << std::format("series goal={} loop={} beta={} temporal={} gain={} intensity={} tone={} structure={} style={} mask={}\n",
-                goal,loop,used.feedback,used.temporal,used.gain,used.model.intensity,used.model.tone,
-                used.model.structure,used.model.style,used.model.mask);
-        }
-        ensure(s.width,s.height);
-        // Initial model loading may have taken seconds. Prioritize a waiting
-        // stop/reset request before submitting even the first evaluation.
-        {
-            std::scoped_lock lock(host.mutex_);
-            if (host.quit_ || !host.requests_.empty()) return;
-        }
-        s.ms = nr->step(input.Get(), used.model, used.feedback, used.temporal, !s.latest);
-        if (s.exploring) {
-            // Only selected passes leave the GPU. Keep feeding the unmodified
-            // FP16 result forward, even at a checkpoint or during comparison.
-            const auto stage = std::find(s.stages.begin(),s.stages.end(),++s.latest);
-            if (stage!=s.stages.end()) {
-                auto png = readFrame(gpu,nr->output()).png;
-                for (size_t i=3;i<png.rgba.size();i+=4) png.rgba[i]=255;
-                s.image = std::make_shared<Image>(std::move(png));
-                s.gallery[1+(stage-s.stages.begin())] = s.image;
-                s.step = s.latest;
-                s.vram = unsigned(gpu.memoryUsed()>>20);
-            }
-            s.running = s.latest < s.goal;
-            s.message = s.running ? "Calcul" : "Terminé";
-            if (!s.running) log << "explored steps=" << s.latest << '\n';
-            return;
-        }
-        auto raw = readFrame(gpu,nr->output());
-        if (history.size() >= maxHistory) history.pop_front();
-        history.push_back({std::move(raw.half),s.ms});
-        s.step = ++s.latest;
-        s.oldest = s.latest - int(history.size()) + 1;
-        if (config.gain == 1) {
-            for (size_t i = 3; i < raw.png.rgba.size(); i += 4) raw.png.rgba[i] = 255;
-            s.image = std::make_shared<Image>(std::move(raw.png));
-            labGain = 1.f;
-        } else inspect(s.step);
-        s.vram = unsigned(gpu.memoryUsed() >> 20);
-        s.message = s.loop ? "Boucle" : "Calcul";
-        if (!s.loop && s.latest >= s.goal) {
-            s.running = false;
-            s.message = "Terminé";
-            log << "completed steps=" << s.latest << '\n';
-        }
-        next = Clock::now() + std::chrono::milliseconds(1000 / std::clamp(config.hz,1,60));
-    }
-
     void endLive() {
         if (s.live) log << "live end frames=" << s.frames << '\n';
         grab.reset();
@@ -294,7 +165,8 @@ struct Studio::Worker {
         targetWindow = nullptr;
         generation = 0;
         monitor.Reset();
-        still.Reset();
+        reference.Reset();
+        cachedPass = 0;
         resetLive = true;
         lastTime = 0;
         badgeUntil = {};
@@ -306,22 +178,25 @@ struct Studio::Worker {
             host.probe_.reset();
         }
 #endif
-        if (s.live) rewind();
+        if (s.live) {
+#ifdef LENS_STUDIO_PROBES
+            rewind();
+#else
+            s = Status{};
+#endif
+        }
     }
 
-    void freeze(bool previewPass) {
-        if (!grab || !grab->texture() || !lastTime) throw std::runtime_error("Aucune capture disponible.");
-        auto* raw = grab->texture();
-        const auto d = raw->GetDesc();
-        resizeTexture(gpu,still,unsigned(d.Width),d.Height,rgba);
-        mixer.show(raw,raw,still.Get(),0,0);
-        auto frozen = *pixels(still.Get());
-        endLive();
-        load(std::move(frozen),"Capture");
-        if (!previewPass) return;
-        s.running = true;
-        s.goal = 1;
-        next = {};
+    // Hold the GPU input in place. The frame pool can still drain while
+    // presentation, NR settings and the floating window remain interactive.
+    void freeze() {
+        if (!s.live || !grab || !grab->texture() || !lastTime || !s.firstFrame) return;
+        s.frozen = !s.frozen;
+        stats = Clock::now();
+        sampled = 0;
+        s.fps = 0;
+        redraw = true;
+        if (!s.frozen) resetLive = true;
     }
 
     bool interrupted() {
@@ -363,14 +238,29 @@ struct Studio::Worker {
             // the previous frame. Single-pass temporal mode stays continuous.
             const bool dedicated=config.optical && passes>1 && !config.liveLoop;
             const bool restart = i == 0 && (resetLive || (passes > 1 && !config.liveLoop && !dedicated));
-            const float beta = i ? 1.f : (config.liveLoop ? config.liveBeta : 0.f);
+            const float beta = i ? config.feedback : (config.liveLoop ? config.liveBeta : 0.f);
             const bool useHistory=config.temporal || (config.optical && !i);
             // The very last pass can share its submission with compositing
             // and the back-buffer copy unless stabilization needs the result.
             const bool combine=i+1==passes && !config.stabilize;
+            const bool keep=config.reference()==i+1;
+            ID3D12GraphicsCommandList* list=nullptr;
+            if (keep) resizeTexture(gpu,reference,s.width,s.height,colorFormat);
             total += nr->step(raw,config.model,beta,useHistory,restart,i ? nullptr : vectors,
-                              dedicated && !i,dedicated && i==1,combine ? &finalBatch : nullptr);
+                              dedicated && !i,dedicated && i==1,combine ? &finalBatch : keep ? &list : nullptr);
             if (i+1 == passes) break;
+            // Copy only the selected pass before NR reuses the result. Append
+            // it to that pass so comparison needs no extra queue submission.
+            if (keep) {
+                constexpr auto idle = D3D12_RESOURCE_STATE_COMMON;
+                auto* result = nr->output();
+                transition(list,result,idle,D3D12_RESOURCE_STATE_COPY_SOURCE);
+                transition(list,reference.Get(),idle,D3D12_RESOURCE_STATE_COPY_DEST);
+                list->CopyResource(reference.Get(),result);
+                transition(list,result,D3D12_RESOURCE_STATE_COPY_SOURCE,idle);
+                transition(list,reference.Get(),D3D12_RESOURCE_STATE_COPY_DEST,idle);
+                total+=gpu.finish();
+            }
             const auto now=Clock::now();
             if (now >= refresh) {
                 try { grab->refreshPending(); }
@@ -405,6 +295,7 @@ struct Studio::Worker {
     }
 
     bool recover(const std::exception& e) {
+        s.frozen=false;
         if (FAILED(gpu.device()->GetDeviceRemovedReason())) return false;
         // A destroyed HWND cannot be re-opened. Let the UI stop tracking
         // or reselect the underlay before tearing the session down, rather
@@ -448,6 +339,7 @@ struct Studio::Worker {
                 resetLive=true;
                 lastTime=0;
                 s.paused=true;
+                s.frozen=false;
                 s.directGpu=false;
                 s.firstFrame=false;
                 s.image.reset();
@@ -487,6 +379,7 @@ struct Studio::Worker {
             targetWindow = port.target;
             generation = port.generation;
             s.paused = false;
+            s.frozen = false;
             s.firstFrame = false;
             s.image.reset();
             s.fps = 0;
@@ -504,6 +397,10 @@ struct Studio::Worker {
         const auto w = unsigned(box.right - box.left), h = unsigned(box.bottom - box.top);
         if (!w || !h) return;
         const bool changed = !EqualRect(&box, &last);
+        if (changed) s.frozen = false;
+        // A presentation change must not step a held loop. Retain the last
+        // reference until the next evaluation, even when temporarily hidden.
+        if (config.reference() && config.reference()!=cachedPass) resetLive=true;
         const int passes = config.effect ? std::clamp(config.livePasses,1,maxLivePasses) : 0;
         const bool countChanged = passes != s.livePasses;
         if ((changed && !port.target) || countChanged || liveChanged(config,used)) resetLive = true;
@@ -517,7 +414,7 @@ struct Studio::Worker {
         const bool advance=loop && (single || (!s.loopPaused && start>=nextLoop));
         // Keep both textures intact during pause. Continue draining the
         // WGC pool so a single step sees a new scene even after a long hold.
-        const bool pollNow=!loop || advance || resetLive || changed;
+        const bool pollNow=!s.frozen && (!loop || advance || resetLive || changed);
         bool fresh=false;
         {
             DWORD affinity=0;
@@ -546,6 +443,7 @@ struct Studio::Worker {
             syncDropped();
             const bool switched=s.directGpu!=grab->directGpu();
             if (switched) {
+                s.frozen=false;
                 s.directGpu=grab->directGpu();
                 resetLive=true;
                 lastTime=0;
@@ -614,6 +512,8 @@ struct Studio::Worker {
             s.height = axis(h);
             if (newInput || resetLive || advance) {
                 ensure(s.width,s.height);
+                cachedPass=0;
+                if (!config.reference()) reference.Reset();
                 MotionResult analysis;
                 if ((loop || (passes==1 && config.temporal) || config.stabilize || config.optical) &&
                     (newInput || resetLive)) {
@@ -637,6 +537,7 @@ struct Studio::Worker {
                 }
                 if (!evaluateFrame(raw,passes,config.optical || config.motion ? analysis.vectors : nullptr,
                                    finalBatch)) return;
+                cachedPass=config.reference();
                 if (config.stabilize) {
                     const auto before=gpu.elapsedMs();
                     stabilizer.resolve(raw,nr->output(),analysis.vectors,config.stability);
@@ -651,7 +552,12 @@ struct Studio::Worker {
                 } else s.iterations=0;
             }
             result = config.stabilize ? stabilizer.output() : nr->output();
-        } else { s.ms = 0; s.iterations=0; }
+        } else {
+            reference.Reset();
+            cachedPass=0;
+            s.ms = 0;
+            s.iterations=0;
+        }
         if (countChanged) {
             log << "live passes=" << passes << " scale=" << config.scale << " temporal=" << config.temporal << '\n';
             stats = Clock::now();
@@ -668,8 +574,10 @@ struct Studio::Worker {
         auto* target = output->target(w,h);
         auto* batch = finalBatch ? finalBatch : gpu.begin();
         mixer.recordShow(batch,raw,result,target,config.effect ? config.gain : 0.f,
-                         config.compareLive ? config.split : 0.f,
-                         badgeUntil > Clock::now() ? unsigned(passes) : 0u,config.regions());
+                         config.effect && config.compareLive ? config.split : 0.f,
+                         badgeUntil > Clock::now() ? unsigned(passes) : 0u,config.regions(),
+                         config.effect && config.compareLive ? config.comparison : Comparison{},
+                         config.reference() ? reference.Get() : nullptr);
         const auto video=host.measureClip_.load();
         if (video) {
             POINT offset{};
@@ -687,8 +595,8 @@ struct Studio::Worker {
             s.ms+=timed;
             if (interrupted()) { resetLive=true; return; }
         }
-        s.age = ageMs(stamp);
-        s.postAcquireMs=s.age-acquired;
+        s.age = s.frozen ? 0. : ageMs(stamp);
+        s.postAcquireMs=s.frozen ? 0. : s.age-acquired;
         const auto tick=GetTickCount64();
         LARGE_INTEGER qpc{};
         QueryPerformanceCounter(&qpc);
@@ -740,29 +648,23 @@ struct Studio::Worker {
         if (previewPending && (now >= mini || updatePreview)) readPreview(w,h);
     }
 
-    void exportStep(const fs::path& path) {
-        const auto& cfg=s.step ? used : config;
-        const auto& model=cfg.model;
-        const auto text=std::format(
-            "{{\n  \"format\": \"DLSS5IT-1\", \"width\": {}, \"height\": {}, \"pass\": {},\n"
-            "  \"gain\": {}, \"feedback\": {}, \"temporal\": {}, \"hz\": {},\n"
-            "  \"intensity\": {}, \"tone\": {}, \"structure\": {}, \"style\": {}, \"mask\": {},\n"
-            "  \"depth\": 0.5, \"motion\": \"zero\", \"gpu_ms\": {}\n}}\n",
-            s.width,s.height,s.step,labGain,cfg.feedback,cfg.temporal,cfg.hz,
-            model.intensity,model.tone,model.structure,model.style,model.mask,s.ms);
-        auto json=path;
-        json+=L".json";
-        if (fs::exists(json)) throw std::runtime_error("Fichier de réglages déjà présent.");
-        savePng(*s.image,path);
-        auto f=CreateFileW(json.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
-        if (f==INVALID_HANDLE_VALUE) throw std::runtime_error("PNG enregistré, création du JSON impossible.");
-        DWORD written=0;
-        bool ok=WriteFile(f,text.data(),DWORD(text.size()),&written,nullptr) && written==text.size();
-        if (!CloseHandle(f) || !ok) throw std::runtime_error("PNG enregistré, JSON incomplet.");
-    }
-
     void command(const Request& r) {
         s.error.clear();
+        if (r.task==Task::SaveLive) {
+            if (!s.live || !s.firstFrame || !output || port.paused || port.dragging ||
+                s.generation!=port.generation || !EqualRect(&port.rect,&last)) {
+                s.error="Aucune capture disponible.";
+                return;
+            }
+            auto image=pixels(output->target(s.presentedWidth,s.presentedHeight));
+            try {
+                savePng(*image,r.file);
+                s.savedAt=GetTickCount64();
+            } catch (const std::exception& e) {
+                s.error=e.what(); // Saving must never end the session.
+            }
+            return;
+        }
         if (r.task==Task::PauseLive || r.task==Task::StepLive || r.task==Task::ResetLive) {
             if (s.live && config.liveLoop) {
                 if (r.task==Task::ResetLive) {
@@ -779,64 +681,13 @@ struct Studio::Worker {
         if (s.live && r.task != Task::CloseLive && r.task != Task::Freeze &&
             r.task != Task::Refresh && r.task != Task::Live) return;
         switch (r.task) {
-        case Task::Reinitialize: break;
+        case Task::SaveLive: case Task::Reinitialize: break;
         case Task::PauseLive: case Task::StepLive: case Task::ResetLive: break;
-        case Task::Load:
-            load(loadPng(r.file),utf8(r.file.filename()));
-            break;
-        case Task::Demo:
-            load(makeScene(512,512,r.number),std::array{"Mire","Lac","Canal"}.at(r.number));
-            break;
-        case Task::Reset:
-            rewind();
-            break;
-        case Task::Review:
-            if (s.exploring) break;
-            s.running = false;
-            s.loop = false;
-            inspect(r.number);
-            s.message = "Inspection";
-            break;
-        case Task::Stop:
-            s.running = s.loop = false;
-            s.message = "En pause";
-            log << "stopped steps=" << s.latest << '\n';
-            break;
-        case Task::Step:
-        case Task::Loop:
-        case Task::Restart:
-        case Task::Run:
-            if (s.exploring || r.task == Task::Restart || (r.task == Task::Run && s.latest >= config.count)
-                || different(used,config)) rewind();
-            s.running = true;
-            s.loop = r.task == Task::Loop;
-            s.goal = r.task == Task::Step ? s.latest+1 : config.count;
-            next = {};
-            break;
-        case Task::Explore:
-            beginExplore({r.stages,config.model,config.feedback,config.temporal});
-            break;
-        case Task::Replay: {
-            auto replay = loadGallery(r.file);
-            load(std::move(replay.original),utf8(r.file.filename()));
-            beginExplore(replay.recipe);
-            s.replay = std::make_shared<Recipe>(replay.recipe);
-            break;
-        }
-        case Task::ExportGallery:
-            if (!s.exploring || !s.gallery.back()) throw std::runtime_error("Série incomplète.");
-            exportGallery(r.file,s.gallery,{s.stages,used.model,used.feedback,used.temporal});
-            s.message = "Planche et recette enregistrées";
-            break;
-        case Task::Export:
-            if (!s.image) throw std::runtime_error("Pas d’image à exporter.");
-            exportStep(r.file);
-            s.message = "PNG et réglages enregistrés";
-            log << "export step=" << s.step << " gain=" << labGain << '\n';
-            break;
         case Task::Live:
             endLive();
+#ifdef LENS_STUDIO_PROBES
             rewind();
+#endif
             s = Status{};
             s.live = true;
             s.message = "Connexion à l’écran…";
@@ -847,9 +698,12 @@ struct Studio::Worker {
             mini = {};
             last = {};
             break;
-        case Task::Freeze: freeze(r.previewPass); break;
+        case Task::Freeze: freeze(); break;
         case Task::CloseLive: endLive(); break;
         case Task::Refresh: redraw = true; break;
+#ifdef LENS_STUDIO_PROBES
+        default: offlineCommand(r); break;
+#endif
         }
     }
 
@@ -861,8 +715,9 @@ struct Studio::Worker {
                 std::unique_lock lock(host.mutex_);
                 auto ready = [&] { return host.quit_ || !host.requests_.empty()
                     || (s.live && port.paused && !host.viewport_.paused)
-                    || (!s.live && !s.exploring && s.step && config.gain != host.settings_.gain); };
+                    || (!s.live && s.step && config.gain != host.settings_.gain); };
                 if (s.live && port.paused) host.changed_.wait(lock,ready);
+                else if (s.live && s.frozen && !config.liveLoop) host.changed_.wait_for(lock,16ms,ready);
                 else if (s.live && grab && !port.dragging && !config.liveLoop) {
                     if (!ready()) {
                         lock.unlock();
@@ -871,11 +726,14 @@ struct Studio::Worker {
                     }
                 }
                 else if (s.live) host.changed_.wait_for(lock,1ms,ready);
+#ifdef LENS_STUDIO_PROBES
                 else if (s.running) host.changed_.wait_until(lock,next,ready);
+#endif
                 else host.changed_.wait(lock,ready);
                 if (host.quit_) break;
                 todo.swap(host.requests_);
                 if (s.live && (config.gain != host.settings_.gain || config.split != host.settings_.split ||
+                    config.comparison != host.settings_.comparison || config.reference()!=host.settings_.reference() ||
                     config.compareLive != host.settings_.compareLive || port.preview != host.viewport_.preview ||
                     config.protectHud!=host.settings_.protectHud || config.hudCount!=host.settings_.hudCount ||
                     config.hud!=host.settings_.hud))
@@ -893,7 +751,9 @@ struct Studio::Worker {
                 }
 #endif
                 for (const auto& r : todo) {
-                    saveOnly = r.task == Task::Export || r.task == Task::ExportGallery;
+#ifdef LENS_STUDIO_PROBES
+                    saveOnly = r.task == Task::Export;
+#endif
                     command(r);
                     saveOnly = false;
                 }
@@ -901,8 +761,11 @@ struct Studio::Worker {
                     const auto before = s.frames;
                     capture();
                     if (s.frames == before && todo.empty()) continue;
-                } else if (s.running && Clock::now() >= next) step();
-                else if (!s.exploring && s.step && labGain != config.gain) inspect(s.step);
+                }
+#ifdef LENS_STUDIO_PROBES
+                else if (s.running && Clock::now() >= next) step();
+                else if (s.step && offlineGain != config.gain) inspect(s.step);
+#endif
             } catch (const std::exception& e) {
                 log << "error " << e.what() << '\n';
                 gpu.discard();
@@ -947,17 +810,19 @@ void Studio::send(Request request) {
     {
         std::scoped_lock lock(mutex_);
         if (state_.deviceLost && request.task!=Task::Reinitialize) return;
-        // Never allow a fast lab reset to cancel a pending capture shutdown.
         if (request.task == Task::Live) state_.error.clear();
+#ifdef LENS_STUDIO_PROBES
         if (request.task == Task::Review && !requests_.empty() && requests_.back().task == Task::Review)
             requests_.back() = std::move(request);
-        else if (request.task == Task::CloseLive || request.task == Task::Freeze) {
-            requests_.clear();
-            requests_.push_back(std::move(request));
-        } else if (request.task == Task::Stop || request.task == Task::Reset) {
+        else if (request.task == Task::Stop || request.task == Task::Reset) {
             std::erase_if(requests_,[](const Request& r) {
                 return r.task != Task::CloseLive && r.task != Task::Freeze;
             });
+            requests_.push_back(std::move(request));
+        } else
+#endif
+        if (request.task == Task::CloseLive) {
+            requests_.clear();
             requests_.push_back(std::move(request));
         } else if (requests_.size() < 12) requests_.push_back(std::move(request));
     }

@@ -2,6 +2,7 @@
 #include "nr.hpp"
 #include "blend.hpp"
 #include <array>
+#include <algorithm>
 #include <thread>
 #include <atomic>
 #include <mutex>
@@ -13,9 +14,6 @@
 namespace lens {
 namespace fs = std::filesystem;
 using Picture = std::shared_ptr<const Image>;
-using Stages = std::array<int,5>;
-inline constexpr Stages defaultStages{1,3,10,20,100};
-using Gallery = std::array<Picture,6>;
 inline constexpr int maxLivePasses = 100;
 
 struct Settings {
@@ -29,6 +27,12 @@ struct Settings {
     int hz = 5;
     bool temporal = false;
     bool compareLive = false;
+    Comparison comparison{};
+    int referencePass = 0;
+    int reference() const {
+        return effect && compareLive && livePasses > 1
+            ? std::clamp(referencePass,0,std::min(livePasses,maxLivePasses)-1) : 0;
+    }
     bool effect = true;
     bool motion = false, liveLoop = false;
     float liveBeta = .5f;
@@ -42,15 +46,16 @@ struct Settings {
     }
 };
 
-enum class Task { Load, Demo, Restart, Step, Run, Loop, Stop, Reset, Review, Export,
-                  Explore, ExportGallery, Replay,
-                  Live, Freeze, CloseLive, Refresh, PauseLive, StepLive, ResetLive, Reinitialize };
+enum class Task {
+    Live, Freeze, SaveLive, CloseLive, Refresh, PauseLive, StepLive, ResetLive, Reinitialize,
+#ifdef LENS_STUDIO_PROBES
+    Load, Demo, Restart, Step, Run, Loop, Stop, Reset, Review, Export,
+#endif
+};
 struct Request {
     Task task;
     int number = 0;
     fs::path file;
-    Stages stages = defaultStages;
-    bool previewPass = true;
     Request(Task t, int i = 0, fs::path path = {}) : task(t), number(i), file(std::move(path)) {}
 };
 struct Viewport {
@@ -90,13 +95,10 @@ struct TestProbe {
     std::vector<uint8_t> original, displayed;
 };
 #endif
-struct Recipe;
 struct Status {
     Picture original, image;
-    Gallery gallery{};
-    Stages stages = defaultStages;
-    bool exploring = false, directGpu = false;
-    std::shared_ptr<const Recipe> replay;
+    bool frozen = false, directGpu = false;
+    uint64_t savedAt = 0;
     std::string source, message, error;
     bool live = false, running = false, loop = false, busy = false, firstFrame = false;
     int step = 0, oldest = 0, latest = 0, goal = 0;

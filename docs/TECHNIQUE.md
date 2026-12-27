@@ -1,4 +1,4 @@
-# DLSS5IT 1.1 · Dossier technique
+# DLSS5IT · Dossier technique
 
 [Accueil](../README.md) · [Guide utilisateur](STUDIO.md) · [Feuille de route](../ROADMAP.md) · [Nouveautés de la 1.1](../ROADMAP.md#version-1-1)
 
@@ -12,9 +12,7 @@ Les [mesures de latence de la version 1.0](LATENCE.md) distinguent le délai cô
 
 **Entrée par texture partagée.** Sur une cible Win32, [Capture](../src/capture.cpp) cherche un [producteur volontaire](FLUX-GPU.md). Le lecteur reçoit une texture BGRA8 du même adaptateur, puis soumet la copie de la zone à la passerelle D3D11 → D3D12 existante. Les clôtures GPU protègent la réutilisation de la destination. Si la zone est mobile et partielle, un instantané GPU de la zone cliente permet de la redécouper pendant la pause. La capture Windows du même HWND prend le relais si le partage disparaît ou si le rectangle inclut le titre. Une nouvelle tentative est possible toutes les 250 ms. Le changement de voie réinitialise le suivi temporel. La capture d’un moniteur entier reste sur WGC. [Mesures](LATENCE.md#gpu-direct).
 
-**Séries comparées.** Le [worker](../src/studio.cpp) fige les réglages au départ, enchaîne les évaluations FP16 et ne relit que les cinq jalons choisis. Le contrôle d’arrêt intervient entre les passes. La galerie contient six images RGBA8 immuables, original compris, soit environ 47,5 Mio en 1080p ou 384 Mio à la limite de 16 777 216 pixels, hors mémoire de travail, textures d’affichage et carte des écarts. La série classique conserve son historique FP16 séparé. La vue A/B partage un centre et un facteur de zoom. Elle recalcule la carte uniquement si la paire ou son amplification change.
-
-Le [format DLSS5IT-EXPLORER-1](../src/explorer.cpp) décrit la taille, les cinq passes, le feedback, l’historique, l’intensité, la tonalité, la structure, le style et le masque. Le rendu utilise le gain unitaire. Le JSON ne désigne aucun fichier à ouvrir. Le lecteur déduit le nom du PNG source à partir du nom de la recette et contrôle ses dimensions. La planche 3 × 2 est destinée à la consultation. Pour rejouer une série, garder le PNG source inchangé et le même modèle. La recette ne vérifie pas l’identité des pixels ni du pilote.
+**Comparaison dans Direct.** Le [moteur](../src/studio.cpp) traite l’image courante ou figée avec les mêmes commandes. Pour N passes, la référence peut être l’original ou l’une des N − 1 premières sorties. Le tracé des zones du HUD suspend temporairement l’affichage de la comparaison. Le [shader de composition](../src/blend.cpp) affiche le rideau, les deux images côte à côte ou les écarts amplifiés. Le panneau partage les paramètres de cadrage entre les deux vues. [Procédure d’utilisation](STUDIO.md#comparer).
 
 <a id="usages"></a>
 
@@ -28,13 +26,13 @@ Les trois modes du panneau **Direct** partagent le même moteur de traitement. L
 | B · Fenêtre suivie | Fenêtre choisie par son identifiant Win32, puis zone cliente | Suivre position et taille. Les clics passent même avec le panneau ouvert. La capture se suspend si la cible perd le premier plan au profit d’une autre application. |
 | C · Plein écran | Application au centre en diffusion, moniteur entier en capture locale | La lentille couvre `rcMonitor` et reste traversante. Le panneau se réduit. L’utilisateur peut changer d’application sous la lentille. |
 
-**Au démarrage**, l’application prépare la scène Canal en mémoire. Un lancement ordinaire ou avec `--direct` restaure les réglages et affiche **Direct** sans capturer d’image, même si les anciennes préférences désignaient l’onglet Lab. Cet onglet a été retiré. `--demo` ouvre directement la vue d’inspection et calcule dix passes sur Canal avec les valeurs de référence.
+**Au démarrage**, l’application restaure les réglages et affiche **Direct** sans lancer de capture. Les préférences des anciennes versions ne changent pas cette destination. Pour une démonstration autonome ou un PNG, utiliser [DLSS5IT-Source.exe](FLUX-GPU.md).
 
-**Pendant la capture**, le panneau reçoit les raccourcis globaux `Ctrl + Alt`. X ferme la lentille. L verrouille ou déverrouille la fenêtre flottante et agit sur le panneau dans les deux autres modes. F bascule en plein écran et C fige l’image pour l’inspection. Ces quatre combinaisons sont réservées avant l’ouverture. En cas de conflit, un message indique la combinaison occupée et l’ouverture s’interrompt. E bascule l’effet et Page haut ou Page bas change le nombre de passes. Si ces raccourcis facultatifs sont indisponibles, leurs contrôles restent accessibles dans le panneau. Le [guide](STUDIO.md#suivi) détaille les interactions.
+**Pendant la capture**, le panneau reçoit les raccourcis globaux `Ctrl + Alt`. X ferme la lentille. L verrouille ou déverrouille la fenêtre flottante et agit sur le panneau dans les deux autres modes. F bascule en plein écran et C fige la source ou reprend la capture. Ces quatre combinaisons sont réservées avant l’ouverture. En cas de conflit, un message indique la combinaison occupée et l’ouverture s’interrompt. E bascule l’effet et Page haut ou Page bas change le nombre de passes. Si ces raccourcis facultatifs sont indisponibles, leurs contrôles restent accessibles dans le panneau. Le [guide](STUDIO.md#suivi) détaille les interactions.
 
 **Passage en plein écran.** La [surcouche](../src/overlay.hpp) conserve le rectangle libre, le verrouillage et, le cas échéant, la cible suivie. Un second F rétablit le mode précédent. Depuis un suivi, il vérifie d’abord que la cible existe encore. En cas de fermeture, il arrête la session et demande une nouvelle sélection. Une ouverture directe en C revient à la fenêtre flottante. L’arrêt libère les raccourcis et restaure le rectangle manuel.
 
-**Inspection d’une image.** `Figer l’image` lit la dernière texture brute du rectangle à sa résolution d’affichage, avant l’échelle de calcul, les passes, le gain et le séparateur. Cette capture devient l’original en mémoire. Le moteur calcule la première passe. `Retour au direct` ouvre une session neuve dans le mode quitté, avec la cible suivie si elle existe toujours. Après `--demo`, le bouton ouvre simplement le panneau Direct. La reprise de la capture efface les passes de l’image fixe. Pour conserver un résultat, l’exporter avant de revenir au direct.
+**Gel de la source.** `Figer l’image` garde la texture d’entrée sur le GPU. Le moteur continue de libérer les trames en attente sans changer la source du calcul. Les réglages de calcul et de comparaison restent disponibles. `Reprendre` rétablit les images courantes. Un changement de source, de géométrie de capture ou de mode annule le gel. Un changement de zoom dans l’aperçu modifie uniquement le cadrage de comparaison.
 
 <a id="inventaire"></a>
 
@@ -79,21 +77,22 @@ La documentation initiale s’appuyait sur la [présentation de NVIDIA Research]
 Le choix de C++20 simplifie l’interopérabilité entre Win32, C++/WinRT, Direct3D et NGX. Le [projet CMake](../CMakeLists.txt) construit `lens-bench.exe` pour les expériences reproductibles et, avec `LENS_STUDIO=ON`, `DLSS5IT.exe` pour les usages interactifs. L’interface requiert `LENS_NGX=ON`. Le banc peut aussi être compilé avec NGX désactivé pour isoler les contrôles d’image et de conversion.
 
 ```text
-Moniteur ou fenêtre → WGC / D3D11 → rectangle BGRA8 partagé ─┐
-Producteur D3D11 → texture BGRA8 → zone cliente partagée ───┤
-                                                          ├→ préparation de l’entrée
-PNG ou scène interne → WIC / CPU → original RGBA16F ────────┘         │
-                                                                    ▼
-                                   guidage → DLSS-NR, deux textures RGBA16F
-                                                     │              │
-                                             direct  ▼              ▼  inspection
-                                     composition et DXGI     historique CPU et export
+Moniteur ou fenêtre → WGC / D3D11 ───┐
+Producteur D3D11 → texture partagée ─┤
+                                     ▼
+                      recadrage BGRA8 → source courante ou figée
+                                           │               │
+                                           │       guidage et DLSS-NR
+                                           ▼               ▼
+                                      composition et comparaison
+                                                     │
+                                      présentation DXGI / PNG sur demande
 ```
 
 | Composant | Responsabilité |
 |---|---|
 | [Panneau](../src/app.cpp), [surcouche](../src/overlay.hpp), [sélection](../src/window_source.hpp) | Fenêtres, raccourcis, géométrie, interface Dear ImGui et rendu D3D11 du panneau |
-| [Studio](../src/studio.cpp) | Commandes, état de la session, cadence, historique des passes, statistiques et reprise |
+| [Studio](../src/studio.cpp) | Commandes, état de la session, cadence, gel de la source, référence de comparaison, statistiques et reprise |
 | [Capture](../src/capture.cpp) | Acquisition D3D11, recadrage, partage avec D3D12 et comptage des trames écartées |
 | [GPU](../src/gpu.cpp), [mélange](../src/blend.cpp), [présentation](../src/presenter.hpp) | File D3D12, textures, conversions, gain, comparaison, copie et affichage |
 | [Mouvement](../src/motion.cpp), [hôte NR](../src/nr.cpp) | Détection de coupe, estimation 2D et évaluation du modèle |
@@ -103,13 +102,15 @@ PNG ou scène interne → WIC / CPU → original RGBA16F ───────�
 
 Le fil Win32 utilise un appartement COM STA. Il gère les fenêtres du panneau, du rendu et de la barre de titre, l’interface et les messages du système. Le fil de travail initialise WinRT en MTA et possède la capture, la file GPU, le modèle et la présentation de la lentille. Le [contrat de Studio](../src/studio.hpp) sépare les paramètres `Settings`, la géométrie `Viewport`, les commandes `Request` et l’état publié `Status`. Les aperçus sont immuables.
 
-La file ordinaire accepte 12 commandes. Les sélections de passe successives se regroupent. L’arrêt ou le gel du direct remplace les commandes en attente. Un arrêt de la série sur image fixe préserve une demande de fermeture ou de gel déjà reçue. Le fil vérifie les interruptions entre évaluations. La fermeture de l’application continue de traiter les messages Win32 jusqu’à la libération des ressources du fil de travail, car DXGI peut encore solliciter sa fenêtre.
+Le fil de travail vérifie les interruptions entre évaluations. La fermeture de l’application continue de traiter les messages Win32 jusqu’à la libération des ressources du fil de travail, car DXGI peut encore solliciter sa fenêtre.
 
 ### Profils et état persistant
 
-Les [préférences](../src/preferences.hpp) enregistrent séparément les valeurs courantes et trois profils nommés. **Direct** commence à une passe en direct, **Image fixe** à dix et **Expérimental** à vingt avec une échelle de 50 % et la plage de forces étendue. Chaque profil contient les réglages des deux usages. Charger un profil ne démarre aucune capture. **Sauver** remplace le profil sélectionné. Le deuxième profil conserve son emplacement et ses valeurs malgré le changement de nom. À la sauvegarde, le panneau fixe le champ `direct` à vrai et conserve le mode de capture, le rectangle libre, l’affichage des statistiques et la vue de comparaison.
+Les [préférences](../src/preferences.hpp) enregistrent séparément les valeurs courantes et trois profils nommés. **Direct** commence à une passe en direct, **Image fixe** à dix et **Expérimental** à vingt avec une échelle de 50 % et la plage de forces étendue. Charger un profil ne démarre aucune capture. **Sauver** remplace le profil sélectionné. Le deuxième profil conserve son emplacement et ses valeurs. Le gel de la source ne fait pas partie des profils.
 
-Le format `DLSS5IT 3` ajoute à la ligne des paramètres globaux la langue de l’interface (1 pour EN, 0 pour FR). La langue est enregistrée au changement et reste commune aux trois profils. La version 2 a introduit les options de mouvement, la force de stabilisation et jusqu’à quatre rectangles par profil. Les formats 1 et 2 restent lisibles et prennent l’anglais par défaut. Le fichier est limité à 8 192 octets. La lecture vérifie les domaines numériques, les dimensions, le marqueur final et l’absence de données supplémentaires. L’application lit en priorité `local/preferences-v3.txt`, puis en son absence `local/preferences-v2.txt` ou `local/preferences-v1.txt`. Seul `local/preferences-v3.txt` est remplacé après écriture et vidage d’un fichier temporaire voisin. Un fichier invalide suspend la sauvegarde automatique jusqu’à un enregistrement explicite. Aucun titre d’application, chemin d’image, identifiant de fenêtre ou pixel n’y figure. Le suivi requiert une nouvelle sélection après redémarrage.
+Le format `DLSS5IT 4` mémorise la vue de comparaison, l’amplification des écarts, le zoom, le centre du cadrage et la passe de référence pour chaque profil et les réglages courants. À la lecture des formats 1 à 3, la réinjection entre passes est fixée à 1 pour conserver le comportement historique du direct. L’ancienne valeur ne s’appliquait qu’aux essais hors ligne. Le coefficient de boucle reste indépendant.
+
+Le format `DLSS5IT 3` a ajouté à la ligne des paramètres globaux la langue de l’interface (1 pour EN, 0 pour FR). La langue est enregistrée au changement et reste commune aux trois profils. La version 2 a introduit les options de mouvement, la force de stabilisation et jusqu’à quatre rectangles par profil. Les formats 1 et 2 restent lisibles et prennent l’anglais par défaut. Le fichier est limité à 8 192 octets. La lecture vérifie les domaines numériques, les dimensions, le marqueur final et l’absence de données supplémentaires. La branche locale lit en priorité `local/preferences-v4.txt`. En son absence, elle cherche les formats 3, 2 et 1 dans cet ordre. Seul `local/preferences-v4.txt` est remplacé après écriture et vidage d’un fichier temporaire voisin. Un fichier invalide suspend la sauvegarde automatique jusqu’à un enregistrement explicite. Aucun titre d’application, chemin d’image, identifiant de fenêtre ou pixel n’y figure. Le suivi requiert une nouvelle sélection après redémarrage.
 
 <a id="capture"></a>
 
@@ -137,7 +138,7 @@ Quand la fenêtre vidéo glisse sous la lentille, `syncUnderlay` compare la sour
 
 - **A · Fenêtre flottante.** La taille minimale de manipulation est de 192 × 144 px. En diffusion, le centre laisse passer les clics dès l’ouverture. En local, le bord actif du rendu mesure 12 px. Le déplacement ou redimensionnement interactif suspend le calcul entre `WM_ENTERSIZEMOVE` et `WM_EXITSIZEMOVE`. À la fin du geste, le cadre tient entièrement sur le moniteur le plus proche. La barre apparaît immédiatement et reste visible sans source. Le déplacement suspend le rendu sans redimensionner la fenêtre en fonction de la source.
 - **B · Fenêtre suivie.** `EnumWindows` énumère les fenêtres principales visibles. Les filtres écartent notamment les fenêtres outils, celles de DLSS5IT et celles masquées par DWM. Le nom de l’exécutable, si accessible, et le titre servent de libellé. L’identité contrôlée associe `HWND`, identifiants de processus et de fil, et atome de classe. Un titre variable convient. Si l’identité disparaît, le suivi s’arrête sans basculer sur le bureau.
-- **C · Plein écran.** La lentille adopte les limites du moniteur qui la contient. Le raccourci L agit sur le panneau tout en laissant les clics traverser la lentille. La bascule F garde sa destination de retour même après l’inspection d’une image.
+- **C · Plein écran.** La lentille adopte les limites du moniteur qui la contient. Le raccourci L agit sur le panneau tout en laissant les clics traverser la lentille. La bascule F garde sa destination de retour.
 
 En B, `GetClientRect` puis `MapWindowPoints` déterminent la zone cliente. Le code confronte la surface reçue aux dimensions de `DWMWA_EXTENDED_FRAME_BOUNDS`, puis si nécessaire à `GetWindowRect`. Il exige une correspondance exacte sur les deux axes avant de retirer les marges. Six trames incompatibles successives peuvent déclencher une reconnexion. Une simple translation préserve la texture de la cible. Un redimensionnement masque la lentille et attend 100 ms de stabilité lorsque la taille précédente est connue. Le pool de capture est recréé si `ContentSize` change.
 
@@ -228,7 +229,7 @@ L’interface propose par défaut les intervalles 0 à 1. Le mode étendu ouvre 
 
 ### B. Passes successives sur une capture
 
-Le direct accepte **1 à 100 passes par image**. La première reçoit la capture courante. Chaque suivante reprend la sortie FP16 de la précédente par échange des deux textures, sans copie supplémentaire et sans conversion en PNG. L’image n’est présentée qu’une fois la série achevée. Pendant les longues séries, le fil publie la progression environ toutes les 50 ms entre deux évaluations.
+Le direct accepte **1 à 100 passes par image**. Hors boucle, la première reçoit la source courante ou figée. À réinjection complète, chaque passe suivante reprend la sortie FP16 de la précédente par échange des deux textures. À une valeur inférieure, le moteur mélange la source et la sortie précédente sur le GPU. L’image n’est présentée qu’une fois la série achevée. Pendant les longues séries, le fil publie la progression environ toutes les 50 ms entre deux évaluations.
 
 En direct ordinaire sans Optical Flow, une seule passe avec historique permet au modèle de réutiliser son état d’une capture à l’autre. Avec plusieurs passes, la première remet cet état à zéro à chaque nouvelle capture. La case d’historique s’applique alors aux passes d’une même image. La désactiver impose `Reset = 1` à toutes les passes.
 
@@ -236,14 +237,17 @@ La charge peut réduire le débit. Le moteur conserve le nombre de passes et l�
 
 ### C. Réinjection et boucle vivante
 
-Le coefficient de retour β décrit quelle part de la sortie précédente revient à l’entrée. L’historique temporel du réseau est un réglage indépendant. Pour une capture courante S et une sortie précédente X, les opérations s’écrivent ainsi en lumière linéaire avant réencodage.
+Deux coefficients indépendants, compris entre 0 et 1, règlent le retour de la sortie vers l’entrée. Pour une capture S, une sortie finale précédente X et une sortie intermédiaire P, le [mélange](../src/blend.cpp) s’effectue en lumière linéaire avant réencodage.
 
 ```text
 entrée de la première passe = (1 − β) × S + β × X
-entrée des passes suivantes = sortie de la passe précédente
+entrée de la passe i > 1    = (1 − α) × S + α × P(i − 1)
 ```
 
-Au démarrage et après réinitialisation, la première passe reçoit S seule. L’inspection garde la même source S et utilise `feedback`, initialement 1, à chaque étape. Le direct ordinaire repart de la nouvelle capture. Le mode **Boucle** du direct active `liveBeta`, initialement 0,5, entre deux séries de N passes. Avec β = 1, il peut continuer à transformer la dernière sortie même si l’écran reste immobile. Avec β = 0, la capture fournit toute la première entrée. L’historique, s’il est actif en boucle, peut traverser les séries même pour N supérieur à 1.
+- **Réinjection** α (`feedback`, initialement 1) règle le mélange entre deux passes de la même image. Avec α = 0, chaque passe après la première reçoit S. Avec α = 1, la sortie précédente fournit toute l’entrée.
+- **Boucle en direct** β (`liveBeta`, initialement 0,5) agit entre deux images. Hors boucle, au démarrage ou après réinitialisation, la première passe reçoit S seule. Avec β = 1, la boucle peut continuer à transformer la dernière sortie même si l’écran reste immobile.
+
+L’historique temporel du réseau reste indépendant des deux coefficients. En boucle, il peut traverser les séries même pour N supérieur à 1.
 
 La cadence réglable de 1 à 60 étapes par seconde donne une limite de programmation. Elle dépend du coût total d’une étape. En boucle vivante, la pause conserve la source et le résultat pour la comparaison. Entre deux étapes, le moteur continue de vider le pool WGC et garde au plus une image récente en attente, sans modifier la paire affichée. Cela évite de reprendre sur une ancienne image après une coupe pendant la pause. L’avance unitaire réalise une nouvelle série puis reste en pause. La remise à zéro repart de la capture.
 
@@ -251,27 +255,25 @@ Un changement de source, de génération, de rectangle libre, d’échelle, de f
 
 ### D. Gain de sortie et comparaison
 
-Le shader applique le gain externe g, réglable de 0 à 4, selon `S + g × (X − S)` en lumière linéaire. À 0, il affiche l’original tout en gardant le coût des évaluations si l’effet est actif. À 1, il restitue le résultat. Au-delà, les valeurs peuvent dépasser la plage d’affichage. La réinjection utilise toujours X avant le gain.
+Le gain externe g, réglable de 0 à 4, agit à la composition. Pour la source S et la sortie X, le [shader](../src/blend.cpp) calcule `S + g × (X − S)` en lumière linéaire, quelle que soit la passe de référence. À 0, il affiche l’original tout en gardant le coût des évaluations si l’effet est actif. À 1, il restitue le résultat. Au-delà, les valeurs peuvent dépasser la plage d’affichage. La réinjection utilise toujours X avant le gain.
 
-En direct, le séparateur vertical juxtapose à gauche la capture et à droite son traitement. Les deux côtés proviennent du même rectangle conservé pendant la série. Changer le gain ou la séparation demande un nouveau rendu. Cela n’invalide aucune passe. La barre de titre reste extérieure au rendu. En position verrouillée, le [shader de composition](../src/blend.cpp) affiche le nouveau nombre de passes pendant 1,4 s après présentation du résultat et préserve les zones protégées.
+Avec **Comparer**, choisir le gain 1 pour isoler les changements dus aux passes. Le **Rideau** juxtapose les deux vues au même emplacement. **Côte à côte** ajuste les deux images à deux zones de largeur identique en conservant leurs proportions. **Écarts** calcule les différences absolues par canal RVB après quantification SDR sur 8 bits, puis les amplifie jusqu’à saturation. Les zones protégées conservent les pixels de la source. Cette carte est distincte des mesures flottantes du banc.
 
-En inspection, les vues **Avant**, **Après** et **Comparer** partagent le même zoom et déplacement. Le zoom de 1 à 16 est relatif au cadrage initial ajusté à l’espace disponible. Le niveau 100 % désigne cet ajustement. Pour une mesure au pixel près, utiliser le PNG exporté à la résolution de la source.
+Le zoom de 1× à 16× et le centre du cadrage sont communs aux deux vues. Cliquer sur l’aperçu pour choisir le centre et revenir à 1× pour afficher le cadre entier. La barre de titre reste extérieure au rendu. En position verrouillée, le shader affiche le nouveau nombre de passes pendant 1,4 s après présentation du résultat et préserve les zones protégées.
 
 <a id="protocole"></a>
 
-## 7. Inspection d’images et protocole reproductible
+## 7. Comparaison interactive et protocole reproductible
 
-### Trois historiques distincts
+### Conserver une référence en direct
 
-Le mode d’inspection accepte un PNG, une scène interne ou une capture figée de 64 à 8 192 px par côté, dans la limite de 16 777 216 pixels. Il garde l’original, la dernière sortie du modèle et une sélection des sorties récentes. Cette organisation distingue trois usages.
+Pour examiner une photographie, ouvrir une visionneuse ou déposer le PNG dans [DLSS5IT-Source](FLUX-GPU.md). La fenêtre flottante permet de choisir le détail à traiter. Figer sa source avant de modifier les paramètres. Pour comparer une passe n à une passe ultérieure N, régler **Passes** sur N et **Référence** sur n.
 
-| État | Conservation et utilisation |
-|---|---|
-| État temporel de NR | Géré par la DLL et réinitialisé via `Reset`. Son contenu interne n’est pas exporté. |
-| Sortie servant à la réinjection | Dernière sortie brute en VRAM. Le moteur continue depuis cette étape lorsque la série reprend. |
-| Historique de consultation | Jusqu’à 100 sorties FP16 en RAM et 384 Mio de pixels, à 8 octets par pixel. Les sorties les plus anciennes sont évincées en premier. La passe 0 reste disponible séparément. |
+Une référence intermédiaire nécessite une texture FP16 supplémentaire à la résolution de calcul. Le moteur ajoute sa copie GPU à la liste de commandes de la passe choisie. La passe suivante peut ainsi réutiliser la texture de travail sans attente supplémentaire sur la file. À 1 920 × 1 080 et 8 octets par pixel, la référence occupe environ 15,8 Mio. La référence 0 utilise la source déjà disponible.
 
-La sélection d’une ancienne passe suspend le calcul et change l’affichage. La reprise repart de la dernière passe calculée. Un changement de modèle, d’historique temporel ou de coefficient de retour recommence une série au prochain calcul. Pour retrouver une étape évincée, rejouer depuis l’original avec les mêmes réglages. La série bornée va de 1 à 100. La boucle permet de poursuivre au-delà.
+Le moteur conserve la référence jusqu’à l’évaluation suivante. Masquer puis réafficher la même comparaison laisse une boucle en pause sur la même itération. Choisir une autre passe intermédiaire exige de recalculer la série depuis la source. Seuls l’aperçu du panneau et l’enregistrement PNG nécessitent une lecture des pixels pour l’utilisateur.
+
+Le nombre de passes détermine le calcul à effectuer sur l’image. L’historique temporel interne du modèle est piloté par `Reset`. Pour conserver une trace de chaque étape avec les paramètres et les mesures, utiliser le banc hors ligne.
 
 ### Témoins et séries du banc
 
@@ -294,8 +296,7 @@ Le [corpus](CORPUS.md) et les [séries longues](DERIVES.md) montrent comment com
 ### Sorties locales
 
 - **Banc.** Chaque expérience exige un dossier neuf. `source.png`, `control.png` et `run.log` accompagnent les mesures et les fichiers `T2/pass-000.png`, `T2/pass-001.png` et suivants pour les séries choisies. [lab.ps1](../tools/lab.ps1) ajoute `manifest.json` avec révision Git, empreintes, état de signature, source, GPU, réglages et nombre d’évaluations accomplies. Il contrôle le code de retour, le nombre de lignes et la fin du journal. [compare.ps1](../tools/compare.ps1) produit la comparaison HTML sauf option `-NoHtml`.
-- **Image fixe.** L’export enregistre le PNG de la passe sélectionnée avec son gain à pleine résolution et un fichier voisin `.png.json` de format `DLSS5IT-1`. Il indique dimensions, passe, gain, coefficient de retour, historique, cadence, forces, style, masque, profondeur, mouvement nul et temps GPU de la passe. Les deux fichiers sont créés séparément sans écraser un résultat existant. Si le JSON échoue, le PNG peut déjà exister. Pour rejouer une capture personnelle, exporter aussi l’original.
-- **Direct.** Le fonctionnement normal n’enregistre aucune image automatiquement. Le journal de session `local/cache/studio-*.log` aide à retrouver les dimensions, créations du modèle, erreurs et arrêts. Les expériences et captures volontaires restent locales.
+- **Direct.** Le fonctionnement normal n’enregistre aucune image automatiquement. **Enregistrer PNG** écrit l’image présentée, avec le cadrage et la comparaison actifs. Le PNG est autonome. Aucun fichier de réglages ne l’accompagne. Le journal de session `local/cache/studio-*.log` aide à retrouver les dimensions, créations du modèle, erreurs et arrêts.
 
 <a id="mesures"></a>
 
@@ -344,7 +345,7 @@ Les fichiers `runs/bench-*/frames.csv` et `resources.csv` alimentent [report-ben
 | DLL absente, variante inconnue ou erreur NR | L’initialisation ou l’évaluation s’arrête avec un diagnostic. Vérifier le fichier local, son empreinte et la présence de l’hôte à côté de l’exécutable. Le témoin reste un choix explicite. |
 | Capture interrompue | Si le périphérique est encore valide, le moteur tente de rouvrir la même source après 250, 500 puis 750 ms. Une trame exploitable remet le compteur d’échecs à zéro. |
 | Attente de la première présentation | Le panneau contrôle une limite de 20 s hors suspension, renouvelée si une série progresse. Une image déjà valide sur une source immobile peut rester affichée. |
-| Perte du périphérique D3D12 | Si `GetDeviceRemovedReason` signale la perte, **Réinitialiser le moteur** recrée les ressources graphiques sur le fil de travail. Le moteur récupère l’image d’origine si elle est encore disponible en RAM. Les passes sont effacées et le direct doit être rouvert. Une défaillance du rendu D3D11 du panneau peut imposer de relancer l’application. |
+| Perte du périphérique D3D12 | Si `GetDeviceRemovedReason` signale la perte, **Réinitialiser le moteur** recrée les ressources graphiques sur le fil de travail. Relancer ensuite la capture. Une défaillance du rendu D3D11 du panneau peut imposer de relancer l’application. |
 | Pression mémoire ou coût excessif | Arrêter entre deux passes, puis choisir une résolution de calcul ou une série plus courte. Les ressources réutilisables du modèle et de la capture peuvent rester en mémoire entre deux sessions. Une allocation persistante doit être examinée sur plusieurs cycles à configuration comparable. |
 
 La configuration testée associe un bureau SDR avec composition Windows et une RTX 4090. Une configuration HDR, plusieurs adaptateurs, des moniteurs à densités différentes ou un plein écran exclusif demandent des essais dédiés. En A et C, la capture reste limitée à un moniteur. Une application protégée peut refuser la capture ou fournir du noir. Une surface noire valide ne permet pas de reconnaître automatiquement un refus. Le programme ne tente aucun contournement. La compatibilité avec les règles et protections des jeux dépend de chaque titre.
@@ -353,7 +354,7 @@ La configuration testée associe un bureau SDR avec composition Windows et une R
 
 Avec `BUILD_TESTING=ON`, les définitions `LENS_STUDIO_PROBES` et `LENS_UI_TEST` activent les [sondes de pixels](../tests/worker_checks.hpp) et les scénarios d’interface. Après `Present`, une sonde peut comparer deux extraits superposables de 512 × 512 px au maximum, issus de la capture et de la texture composée. Ce contrôle vérifie les pixels envoyés à DXGI. Une observation à l’écran reste nécessaire pour apprécier la présentation finale. Une perte de périphérique simulée exerce le chemin d’erreur logiciel. Elle ne démontre pas à elle seule une reprise après panne matérielle.
 
-Le [scénario d’endurance](../tests/soak.hpp) alterne les trois modes, plusieurs charges, la boucle vivante et le retour du laboratoire. Ses quatre cycles de six séquences ont cumulé 1 802,625 s de traitement actif hors interruptions. Les [résultats](VALIDATION.md) détaillent les transitions, la mémoire et les ressources Windows relevées par le [script d’analyse](../tools/report-soak.py). La [matrice](COMPATIBILITE.md) distingue les mires, les applications et le programme de test exécuté sous Snes9x. Aucune partie sur un jeu commercial n’a été mesurée.
+Dans les archives 1.0, le [scénario d’endurance](../tests/soak.hpp) alternait les trois modes, plusieurs charges, la boucle vivante et le retour du laboratoire. Ses quatre cycles de six séquences ont cumulé 1 802,625 s de traitement actif hors interruptions. Les [résultats](VALIDATION.md) détaillent les transitions, la mémoire et les ressources Windows relevées par le [script d’analyse](../tools/report-soak.py). La [matrice](COMPATIBILITE.md) distingue les mires, les applications et le programme de test exécuté sous Snes9x. Aucune partie sur un jeu commercial n’a été mesurée.
 
 Les archives, DLL, données personnelles et résultats bruts restent hors Git. Une éventuelle distribution requiert un examen distinct des licences et des dépendances.
 

@@ -3,13 +3,15 @@ struct GpuSourceTest {
     TestSource source;
     std::ofstream log;
     enum Phase { open, photo, manual, automatic, animation, resized, held, windows,
-                 reconnected, freeze, explore, resumed, finished } phase=open;
+                 reconnected, freeze, compare, save, verify, resumed, finished } phase=open;
     ULONGLONG since=GetTickCount64();
     uint64_t frames=0;
     unsigned width=0, height=0;
+    uint64_t generation=0, distinct=0;
+    fs::path png;
     explicit GpuSourceTest(Panel& p) : log(p.root/"local/ui-test.log") {
         if (source.kind!=L"gpu") throw std::runtime_error("Run with the standalone GPU example");
-        p.direct=p.streaming=true;
+        p.streaming=true;
         p.settings=Settings{};
         log<<std::unitbuf<<"Standalone producer "<<source.pid<<" reader "<<GetCurrentProcessId()<<'\n';
     }
@@ -74,27 +76,47 @@ struct GpuSourceTest {
         case reconnected:
             if (!ready(true)) return;
             log<<"Animation, resize to "<<width<<'x'<<height<<", pause, disconnect and resume OK\n";
-            p.openExplorer();
+            generation=s.generation;
+            p.shortcut(713);
             break;
-        case freeze: {
-            if (s.live || p.finishing || !s.original || s.busy) return;
-            if (!p.explorer || !p.canResume || s.latest || s.width!=width || s.height!=height)
-                throw std::runtime_error("Wrong frozen input");
-            Request request{Task::Explore};
-            request.stages={1,2,3,4,5};
-            p.request(std::move(request));
+        case freeze:
+            if (!s.frozen) return;
+            if (!ready(true) || s.generation!=generation) throw std::runtime_error("Lost frozen live window");
+            distinct=s.distinct;
+            p.settings.livePasses=5;
+            p.settings.compareLive=true;
+            p.settings.referencePass=2;
+            p.settings.comparison.view=CompareView::Pair;
+            key(VK_SPACE);
+            break;
+        case compare:
+            if (s.livePasses!=5 || s.passesDone) return;
+            if (!s.live || !s.frozen || s.distinct!=distinct || s.generation!=generation)
+                throw std::runtime_error("GPU freeze advanced or left Live");
+            p.settings.comparison={CompareView::Difference,8.f,2.f,.4f,.55f};
+            frames=s.frames;
+            break;
+        case save:
+            if (s.frames<=frames || elapsed<1650) return;
+            if (!s.frozen || s.distinct!=distinct) throw std::runtime_error("GPU input changed while zooming");
+            png=p.root/"runs"/std::format("gpu-compare-{}-{}.png",GetCurrentProcessId(),GetTickCount64());
+            fs::create_directories(png.parent_path());
+            p.request({Task::SaveLive,0,png});
+            break;
+        case verify: {
+            if (!s.savedAt) return;
+            const auto img=loadPng(png);
+            if (img.width!=width || img.height!=height || !s.frozen || !s.directGpu || s.distinct!=distinct)
+                throw std::runtime_error("Wrong PNG or interrupted live input");
+            log<<"Frozen GPU frame, pass 2 vs 5, side by side, zoom, difference and PNG "<<width<<"x"<<height<<" OK\n";
+            p.settings=Settings{};
+            p.shortcut(713);
             break;
         }
-        case explore:
-            if (!s.exploring || s.running || !s.gallery.back()) return;
-            if (s.gallery.front()!=s.original || s.latest!=5) throw std::runtime_error("Missing frozen series");
-            p.explorer=false;
-            p.releaseExplorer();
-            p.resumeLens();
-            break;
         case resumed:
-            if (!ready(true)) return;
-            log<<"Explore frozen GPU frame, five passes and return to tracked GPU source OK\n";
+            if (s.frozen || !ready(true) || s.distinct<distinct+5) return;
+            if (s.generation!=generation) throw std::runtime_error("Resume recreated GPU source");
+            log<<"Resumed tracked GPU source in place OK\n";
             p.stopLens();
             break;
         case finished:

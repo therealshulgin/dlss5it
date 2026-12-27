@@ -9,6 +9,15 @@ namespace lens {
 
 inline constexpr std::size_t maxHudRegions = 4;
 
+enum class CompareView : unsigned { Wipe, Pair, Difference };
+
+// Presentation only. The same normalized point and zoom apply to both images.
+struct Comparison {
+    CompareView view = CompareView::Wipe;
+    float amplify = 4.f, zoom = 1.f, centerX = .5f, centerY = .5f;
+    bool operator==(const Comparison&) const = default;
+};
+
 // Relative to the full presentation surface, independent of model scale.
 // The right and bottom edges are exclusive, as in a Win32 RECT.
 struct HudRegion {
@@ -33,13 +42,18 @@ public:
     // Weight of b in a linear-light mix. Endpoints bypass conversion.
     void mix(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst, float weight);
 
-    // Keep an original fraction on the left, apply gain to the rest.
+    // Keep a reference fraction on the left, apply gain to the rest.
+    // The optional reference replaces the original for comparison only.
+    // Gain and HUD protection always use the unmodified original.
+    // Pair and Difference ignore split. Difference shows the absolute
+    // change of each displayed RGB8 channel, scaled by amplify.
     // The alpha of the presentation texture is always one. Badge 1..100
     // draws a pass count on this frame only. Zero hides it. Protected
     // regions show the raw input and never change either source texture.
     void show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resource* dst,
               float gain, float split, unsigned badge = 0,
-              std::span<const HudRegion> protectedRegions = {});
+              std::span<const HudRegion> protectedRegions = {}, Comparison comparison = {},
+              ID3D12Resource* reference = nullptr);
 
     // One mix and one show can share a submission. Finish the list before
     // reusing either operation's shader-visible descriptor table.
@@ -48,7 +62,8 @@ public:
     void recordShow(ID3D12GraphicsCommandList*, ID3D12Resource* original,
                     ID3D12Resource* result, ID3D12Resource* dst,
                     float gain, float split, unsigned badge,
-                    std::span<const HudRegion> protectedRegions = {});
+                    std::span<const HudRegion> protectedRegions = {}, Comparison comparison = {},
+                    ID3D12Resource* reference = nullptr);
 
 private:
     struct Impl;

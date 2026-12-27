@@ -16,7 +16,7 @@ struct ProfileSmoke {
         expect(!p.persistence && !p.autoSave,"Unexpected startup preferences in profile test");
         const auto dir=p.root/"runs"/std::format("profiles-{}-{}",GetCurrentProcessId(),start);
         expect(fs::create_directories(dir),"Profile test directory already exists");
-        file=dir/"preferences-v1.txt";
+        file=dir/"preferences-v4.txt";
         p.testPreferencePath=file;
         expect(p.preferencePath()==file && !fs::exists(file),"Test preferences not isolated");
         log<<std::unitbuf<<dir.filename().string()<<" dpi="<<GetDpiForWindow(p.window)<<'\n';
@@ -36,6 +36,12 @@ struct ProfileSmoke {
             s.feedback=i*.5f;
             s.gain=i==2 ? 4.f : .9f;
             s.split=.37f;
+            s.comparison.view=std::array{CompareView::Wipe,CompareView::Pair,CompareView::Difference}[i];
+            s.comparison.zoom=2.f+i;
+            s.comparison.centerX=.3f+i*.05f;
+            s.comparison.centerY=.6f+i*.025f;
+            s.comparison.amplify=2.f+i;
+            s.referencePass=i;
             s.temporal=i!=0;
             s.compareLive=i!=1;
             s.effect=i!=1;
@@ -58,6 +64,7 @@ struct ProfileSmoke {
             && a.model.tone==b.model.tone && a.model.structure==b.model.structure
             && a.model.mask==b.model.mask && a.model.style==b.model.style,"Model parameters lost");
         expect(a.feedback==b.feedback && a.gain==b.gain && a.split==b.split && a.scale==b.scale
+            && a.comparison==b.comparison && a.referencePass==b.referencePass
             && a.count==b.count && a.livePasses==b.livePasses && a.hz==b.hz
             && a.temporal==b.temporal && a.compareLive==b.compareLive && a.effect==b.effect
             && a.motion==b.motion && a.liveLoop==b.liveLoop && a.liveBeta==b.liveBeta
@@ -71,18 +78,18 @@ struct ProfileSmoke {
         // Auto-save a configuration distinct from every named profile.
         auto last=expected[2];
         last.settings.livePasses=17;
+        last.settings.referencePass=10;
+        last.settings.comparison.zoom=3.f;
         last.settings.model.tone=2.125f;
         p.prefs.slot=1;
         p.settings=last.settings;
         p.extreme=last.extended;
         p.mode=mode;
-        p.direct=mode!=ViewMode::Track;
         p.showStats=false;
-        p.display=2;
         p.lens.restoreManual(manual);
         p.savePreferences();
         expect(p.warning.empty(),"Last session save failed");
-        expect(Preferences::load(file).direct,"A frozen frame must not become the startup screen");
+        expect(Preferences::load(file).direct,"New sessions must default to Live");
         if (mode==ViewMode::Track) {
             auto legacy=Preferences::load(file);
             legacy.direct=false;
@@ -94,17 +101,14 @@ struct ProfileSmoke {
         p.settings={};
         p.extreme=p.persistence=p.autoSave=false;
         p.mode=mode==ViewMode::Free ? ViewMode::Monitor : ViewMode::Free;
-        p.direct=!p.direct;
         p.showStats=true;
-        p.display=0;
         p.lastSaved.clear();
         p.lens.restoreManual(other);
         auto box=p.lens.manualRect();
         expect(EqualRect(&box,&other),"Geometry precondition");
         p.restorePreferences();
         verify(p,last);
-        expect(p.persistence && p.autoSave && p.prefs.slot==1 && p.mode==mode
-            && p.direct && !p.showStats && p.display==2,
+        expect(p.persistence && p.autoSave && p.prefs.slot==1 && p.mode==mode && !p.showStats,
             "Expected Live with the restored capture mode and comparison setting");
         box=p.lens.manualRect();
         expect(EqualRect(&box,&manual),"Manual frame not restored in physical pixels");
@@ -118,10 +122,10 @@ struct ProfileSmoke {
         expect(!p.lens.active() && !IsWindowVisible(p.lens.handle()) && !p.state.live
             && !p.selectedWindow.handle,"Restoring settings selected or captured a source");
         if (!p.state.error.empty()) throw std::runtime_error(p.state.error);
-        if (!p.state.original || p.state.busy) return;
+        if (p.state.busy) return;
         if (phase==0) {
             p.restorePreferences();
-            expect(p.autoSave && p.direct && p.mode==ViewMode::Free && !fs::exists(file),
+            expect(p.autoSave && p.mode==ViewMode::Free && !fs::exists(file),
                 "Fresh preferences should remain in memory until save");
         } else if (phase<=3) {
             const int slot=phase-1;

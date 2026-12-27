@@ -30,11 +30,10 @@ struct DesignTest {
             setAppIcons(window,dpi);
             checkIcons(window,dpi);
         }
-        p.testPreferencePath=p.root/"runs"/std::format("language-{}-{}",GetCurrentProcessId(),GetTickCount64())/"preferences-v3.txt";
+        p.testPreferencePath=p.root/"runs"/std::format("language-{}-{}",GetCurrentProcessId(),GetTickCount64())/"preferences-v4.txt";
         p.restorePreferences();
         if (!p.prefs.english || !p.autoSave || fs::exists(p.testPreferencePath))
             throw std::runtime_error("Expected a fresh English session");
-        p.direct=true;
         p.settings=Settings{};
     }
     void input(const Panel& p) {
@@ -66,8 +65,7 @@ struct DesignTest {
     }
     void check(Panel& p) {
         const auto& s=p.settings;
-        // Capture the usable Live screen, after the sample has loaded.
-        if (frame==4 && !p.state.original && p.state.error.empty()) return;
+        if (frame==4 && p.state.busy) return;
         if (frame==4 || frame==23) {
             p.renderer.screenshot(p.root/"local"/std::format("{}-{}.png",
                 frame==4 ? "rendu" : "hud",GetCurrentProcessId()));
@@ -85,29 +83,30 @@ struct DesignTest {
                 throw std::runtime_error("Disabling features changed main effect or left editor active");
             log<<"Disabled all, effect still active\n";
             p.settings.livePasses=7;
+            p.settings.compareLive=true;
+            p.settings.referencePass=3;
+            p.settings.comparison.view=CompareView::Difference;
+            p.settings.comparison.amplify=8.f;
             p.warning="Raccourci déjà utilisé. Libérer Ctrl + Alt + X.";
         }
         if (frame==45 || frame==55) {
             const bool english=frame==55;
             if (p.prefs.english!=english || Preferences::load(p.testPreferencePath).english!=english ||
-                s.livePasses!=7 || p.direct!=!english || p.lens.active() ||
+                s.livePasses!=7 || p.lens.active() ||
                 uiMessage(p.warning,english)!=(english ? "Shortcut in use. Free up Ctrl + Alt + X." : p.warning))
                 throw std::runtime_error("Language toggle, message or session persistence failed");
             p.renderer.screenshot(p.root/"local"/std::format("{}-{}.png",
-                english ? "lab-en" : "live-fr",GetCurrentProcessId()));
+                english ? "live-en" : "live-fr",GetCurrentProcessId()));
             p.prefs=Preferences{};
             p.prefs.english=!english;
             p.restorePreferences();
-            if (p.prefs.english!=english || s.livePasses!=7 || !p.direct)
+            if (p.prefs.english!=english || s.livePasses!=7 || !s.compareLive || s.referencePass!=3 ||
+                s.comparison.view!=CompareView::Difference || s.comparison.amplify!=8.f)
                 throw std::runtime_error("Language not restored with last session");
             log<<(english ? "English" : "French")<<" selected by click and restored, 7 passes retained\n";
-            p.direct=false;
         }
-        if (frame==48)
-            p.renderer.screenshot(p.root/"local"/std::format("lab-fr-{}.png",GetCurrentProcessId()));
         if (frame==56) {
             p.warning.clear();
-            p.direct=true;
             p.modelPage=true;
             p.mode=ViewMode::Track;
         }
@@ -117,6 +116,10 @@ struct DesignTest {
             p.prefs.slot=2;
             p.loadProfile();
             p.settings.effect=false;
+            p.settings.compareLive=true;
+            p.settings.referencePass=3;
+            p.settings.comparison.view=CompareView::Pair;
+            p.settings.comparison.zoom=2.f;
             p.settings.model.intensity=8.f;
             p.settings.hudCount=2;
             p.settings.hud[1]={.1f,.2f,.3f,.4f};
@@ -133,7 +136,8 @@ struct DesignTest {
             expected.mode=ViewMode::Track;
             expected.manual=p.lens.manualRect();
             if (saved.encode()!=expected.encode() || p.prefs.english || !p.modelPage || p.streaming ||
-                p.extreme || p.editHud || p.hudIndex || !s.effect || s.livePasses!=1 || !p.showStats)
+                p.extreme || p.editHud || p.hudIndex || !s.effect || s.livePasses!=1 || !p.showStats ||
+                s.compareLive || s.referencePass || s.comparison!=Comparison{})
                 throw std::runtime_error("Reset failed to restore defaults or modified profiles or language");
             log<<"French Model reset with effect disabled, profile and capture mode preserved\n";
             p.persistence=false;
@@ -145,7 +149,7 @@ struct DesignTest {
                 throw std::runtime_error("Cannot inspect the compact window");
         }
         if (frame==70) {
-            if (!p.direct || p.prefs.english || p.languagePoints[0].y!=p.languagePoints[1].y ||
+            if (p.prefs.english || p.languagePoints[0].y!=p.languagePoints[1].y ||
                 p.openPoint.x<=0 || p.openPoint.y<=0 || p.openPoint.y>=ui::GetIO().DisplaySize.y)
                 throw std::runtime_error("Invalid compact Live layout");
             p.renderer.screenshot(p.root/"local"/std::format("compact-fr-{}.png",GetCurrentProcessId()));

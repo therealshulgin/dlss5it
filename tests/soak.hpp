@@ -14,8 +14,8 @@ struct Soak {
         float factor;
         bool history,motion,feedback;
     };
-    // Freeze the window after stage 1. Stage 2 goes back through the same
-    // resume action as the UI. Each cycle finishes at native scale in A.
+    // Freeze in place after stage 1, then resume on the same window and
+    // generation for stage 2. Each cycle finishes at native scale in A.
     const std::array<Stage,6> plan{{
         {ViewMode::Track,   1,1.f, true, true, false},
         {ViewMode::Track,   3,.75f,false,false,false},
@@ -24,7 +24,7 @@ struct Soak {
         {ViewMode::Track,  20,.5f, false,false,false},
         {ViewMode::Free,    1,1.f, false,false,false}
     }};
-    enum class Phase { Boot, Opening, Live, Interrupted, Closing, Rest };
+    enum class Phase { Boot, Opening, Live, Interrupted, Freezing, Frozen, Closing, Rest };
     Phase phase=Phase::Boot;
     const uint64_t birth=GetTickCount64(),duration,interval,rest;
     uint64_t since=birth,segment=0,accepted=0,total=0,lastChange=0,retry=0;
@@ -69,8 +69,7 @@ struct Soak {
         log<<std::unitbuf<<folder.filename().string()<<" quick="<<quick<<" stage_ms="<<duration
            <<" cycles="<<cycles<<" cores="<<cores<<" source_pid="<<source.pid
            <<" client="<<manual.right-manual.left<<"x"<<manual.bottom-manual.top
-           <<" dpi="<<GetDpiForWindow(p.window)<<'\n';
-        p.direct=true;
+           <<" dpi="<<GetDpiForWindow(p.window)<<" in_place=1\n";
         p.lens.restoreManual(manual);
     }
 
@@ -124,10 +123,9 @@ struct Soak {
         p.studio.takeMeasurements();
         p.studio.measureClip(source.win);
         if (stage==1) {
-            if (!p.canResume || !p.resumeLocked || p.selectedWindow.handle!=source.win)
-                throw std::runtime_error("Resume target lost");
-            p.resumeLens();
-            p.studio.update(cfg,p.lens.view());
+            if (!p.state.frozen || !source.ready(p,r.mode) || p.state.generation!=observedGeneration)
+                throw std::runtime_error("Frozen target lost before thaw");
+            p.shortcut(713);
         } else source.launch(p,r.mode);
         since=now;
         phase=Phase::Opening;
@@ -150,6 +148,39 @@ struct Soak {
         },reinterpret_cast<LPARAM>(&count));
         if (count!=1 || !IsWindow(p.lens.handle())) throw std::runtime_error("Unexpected overlay count");
     }
+    void hold(Panel& p,uint64_t now) {
+        const auto& s=p.state;
+        if (now-since>15000) throw std::runtime_error("Soak freeze timeout");
+        if (p.finishing || !source.ready(p,plan[stage].mode) || s.generation!=observedGeneration)
+            throw std::runtime_error("Freeze changed target, generation, lock or geometry");
+        if (phase==Phase::Freezing) {
+            if (!s.frozen || s.passesDone) return;
+            if (s.livePasses!=plan[stage].passes || !(s.ms>0))
+                throw std::runtime_error("Invalid frozen frame");
+            // Read only the green channel of the 16-bit marker in the test window.
+            p.studio.probe({manual.left+16,manual.top+16,manual.left+137,manual.top+17});
+            ++freezes;
+            log<<"freeze done_ms="<<now-since<<" locked=1 in_place=1\n";
+            since=now;
+            phase=Phase::Frozen;
+            return;
+        }
+        if (!s.frozen) throw std::runtime_error("Unexpected thaw");
+        const auto patch=p.studio.probe();
+        if (!patch || now-since<rest) return;
+        unsigned id=0;
+        for (unsigned bit=0;bit<16;++bit)
+            if (patch->original.at(4*8*bit+1)>127) id|=1u<<bit;
+        LARGE_INTEGER tick{};
+        QueryPerformanceCounter(&tick);
+        const auto stamp=timing.ticks[id];
+        if (!stamp || stamp>tick.QuadPart || tick.QuadPart-stamp>10*frequency.QuadPart)
+            throw std::runtime_error("Missing or stale frozen video marker");
+        sample(p,now,"frozen");
+        ++stage;
+        launch(p,now);
+    }
+
     void stopped(Panel& p,uint64_t now) {
         const auto& s=p.state;
         if (phase==Phase::Closing) {
@@ -158,22 +189,9 @@ struct Soak {
             if (s.live || p.finishing || p.lens.active() || s.running || s.busy) return;
             checkStopped(p);
             if (!hidden) throw std::runtime_error("Visible after stop");
-            if (stage==0) {
-                if (p.direct || !s.original || !s.image || s.step!=1 || s.latest!=1 || !(s.ms>0) ||
-                    s.original->width!=unsigned(manual.right-manual.left) ||
-                    s.original->height!=unsigned(manual.bottom-manual.top))
-                    throw std::runtime_error("Invalid freeze into laboratory");
-                unsigned id=0;
-                for (unsigned bit=0;bit<16;++bit)
-                    if (s.original->rgba[4*(16*s.original->width+16+8*bit)+1]>127) id|=1u<<bit;
-                LARGE_INTEGER tick{};
-                QueryPerformanceCounter(&tick);
-                const auto stamp=timing.ticks[id];
-                if (!stamp || stamp>tick.QuadPart || tick.QuadPart-stamp>10*frequency.QuadPart)
-                    throw std::runtime_error("Missing or stale frozen video marker");
-                ++freezes;
-            } else ++stops;
-            log<<(stage==0 ? "freeze" : "stop")<<" hidden_ms="<<hidden-since
+            if (s.frozen) throw std::runtime_error("Frozen source survived stop");
+            ++stops;
+            log<<"stop hidden_ms="<<hidden-since
                <<" done_ms="<<now-since<<" restored=1 orphan=0\n";
             since=now;
             phase=Phase::Rest;
@@ -181,7 +199,7 @@ struct Soak {
         }
         if (now-since<rest) return;
         checkStopped(p);
-        sample(p,now,stage==0 ? "lab" : "idle");
+        sample(p,now,"idle");
         if (++stage==plan.size()) {
             stage=0;
             if (cycle==cycles) {
@@ -207,14 +225,20 @@ struct Soak {
         source.validate();
         if (phase==Phase::Boot) {
             if (now-birth>30000) throw std::runtime_error("Soak startup timeout");
-            if (s.original && !s.busy) launch(p,now);
+            if (!s.busy) launch(p,now);
             return;
         }
+        if (phase==Phase::Freezing || phase==Phase::Frozen) { hold(p,now); return; }
         if (phase==Phase::Closing || phase==Phase::Rest) { stopped(p,now); return; }
         const auto& r=plan[stage];
         auto frames=p.studio.takeMeasurements();
         if (!p.lens.active()) throw std::runtime_error("Soak stopped while live");
         if (!p.lens.captureSafe()) throw std::runtime_error("Soak lost capture exclusion");
+        if (stage==1 && phase==Phase::Opening) {
+            if (s.generation!=observedGeneration) throw std::runtime_error("Thaw restarted capture");
+            if (now-since>35000) throw std::runtime_error("Soak thaw timeout");
+            if (s.frozen || s.livePasses!=r.passes || s.passesDone) return;
+        }
         const bool foreground=GetForegroundWindow()==source.win;
         const bool ready=source.ready(p,r.mode);
         if (!foreground || !ready || (phase==Phase::Live && s.generation!=observedGeneration)) {
@@ -256,7 +280,7 @@ struct Soak {
         const auto expected=r.mode==ViewMode::Monitor ? monitor : manual;
         const auto axis=[&](unsigned size) { return unsigned(std::clamp(std::lround(float(size)*p.settings.scale),64L,8192L)); };
         if (!EqualRect(&bounds,&manual) || !EqualRect(&box,&expected) || s.livePasses!=r.passes ||
-            s.width!=axis(s.presentedWidth) || s.height!=axis(s.presentedHeight) || s.latest || s.original)
+            s.width!=axis(s.presentedWidth) || s.height!=axis(s.presentedHeight) || s.frozen || s.latest || s.original)
             throw std::runtime_error("Soak geometry, history or configuration mismatch");
         if (phase!=Phase::Live) {
             if (phase==Phase::Interrupted) {
@@ -303,7 +327,7 @@ struct Soak {
         allChanges+=changes;
         log<<"end active_ms="<<accepted<<" frames="<<s.frames<<" clip_changes="<<changes
            <<" invalid_markers="<<misses<<" cuts="<<s.cuts<<'\n';
-        phase=Phase::Closing;
+        phase=stage==0 ? Phase::Freezing : Phase::Closing;
         since=GetTickCount64();
         hidden=0;
         // Exercise the real panel message path without synthesizing system input.

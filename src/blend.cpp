@@ -15,9 +15,11 @@ struct Arguments {
     float weight;
     UINT originalColumns, opaque, halfTarget, badge, protect;
     struct Rect { UINT x0, y0, x1, y1; } regions[maxHudRegions];
+    Comparison comparison;
 };
+constexpr UINT baseCount = offsetof(Arguments, comparison) / sizeof(UINT);
 constexpr UINT argumentCount = sizeof(Arguments) / sizeof(UINT);
-static_assert(maxHudRegions == 4 && sizeof(Arguments) == 24 * sizeof(UINT));
+static_assert(maxHudRegions == 4 && baseCount == 24 && sizeof(Arguments) == 29 * sizeof(UINT));
 
 // Snap edges to presentation pixels, preserving a one-pixel region if the
 // user subsequently shrinks the window. Empty slots are zero-sized.
@@ -42,7 +44,19 @@ cbuffer Arguments : register(b0) {
     uint badge;
     uint protect;
     uint4 hud0, hud1, hud2, hud3;
+#ifdef COMPARE
+    uint view;
+    float amplify, zoom, centerX, centerY;
+#endif
 };
+
+#ifdef COMPARE
+Texture2D<float4> reference : register(t2);
+static const uint pairView = 1, differenceView = 2;
+typedef float2 PixelCoord;
+#else
+typedef uint2 PixelCoord;
+#endif
 
 bool inside(uint2 pixel, uint4 rect) {
     return all(pixel >= rect.xy) && all(pixel < rect.zw);
@@ -57,10 +71,14 @@ float4 encodeSRGB(float4 v) {
     return float4(v.rgb <= 0.0031308 ? 12.92 * v.rgb : high, v.a);
 }
 
-float4 fetchPixel(Texture2D<float4> tex, uint2 pixel) {
+float4 fetchPixel(Texture2D<float4> tex, PixelCoord pixel) {
     uint2 size;
     tex.GetDimensions(size.x, size.y);
-    [branch] if (all(size == dimensions)) return tex.Load(int3(pixel, 0));
+    bool direct = all(size == dimensions);
+#ifdef COMPARE
+    direct = direct && zoom == 1.0 && view != pairView;
+#endif
+    [branch] if (direct) return tex.Load(int3(pixel, 0));
 
     // Bilinear reconstruction at pixel centres. Filtering the encoded SDR
     // channels directly would darken high-contrast edges during resizing.
@@ -106,22 +124,66 @@ float3 drawBadge(float3 base, uint2 pixel) {
     return lerp(base, float3(17, 19, 23) / 255.0, 0.94 * coverage);
 }
 
+float4 presentPixel(uint2 pixel, out bool keep) {
+    keep = false;
+    bool showReference = pixel.x < originalColumns;
+    uint2 maskPixel = pixel;
+    PixelCoord pointAt = pixel;
+#ifdef COMPARE
+    float2 delta = float2(pixel) + 0.5 - 0.5 * dimensions;
+    if (view == pairView) {
+        // Fit both full images with uniform scaling. An odd spare column
+        // belongs to the central gutter, so both panes have identical grids.
+        uint pane = max(1u, dimensions.x / 2u);
+        showReference = pixel.x < pane;
+        uint start = showReference ? 0u : dimensions.x - pane;
+        float scale = float(dimensions.x) / pane;
+        uint rows = max(1u, uint(dimensions.y / scale + 0.5));
+        uint top = (dimensions.y - rows) / 2u;
+        if (pixel.x < start || pixel.y < top || pixel.y >= top + rows)
+            return float4(0, 0, 0, 1);
+        delta.x = float(pixel.x - start) + 0.5 - 0.5 * pane;
+        delta.y = float(pixel.y - top) + 0.5 - 0.5 * rows;
+        delta *= scale;
+    } else if (view == differenceView) showReference = false;
+    pointAt = float2(centerX, centerY) * dimensions + delta / zoom - 0.5;
+    maskPixel = uint2(clamp(pointAt + 0.5, 0.0, float2(dimensions - 1)));
+#endif
+    [branch] if (protect != 0)
+        keep = inside(maskPixel, hud0) || inside(maskPixel, hud1) ||
+               inside(maskPixel, hud2) || inside(maskPixel, hud3);
+#ifdef COMPARE
+    // Pass A never replaces the unprocessed source for gain or HUD masks.
+    [branch] if (keep) return fetchPixel(sourceA, pointAt);
+    [branch] if (showReference) return fetchPixel(reference, pointAt);
+    float w = weight;
+#else
+    float w = (keep || showReference) ? 0.0 : weight;
+#endif
+    float4 value;
+    [branch] if (w == 0.0) value = fetchPixel(sourceA, pointAt);
+    else if (w == 1.0) value = fetchPixel(sourceB, pointAt);
+    else {
+        float4 a = decodeSRGB(fetchPixel(sourceA, pointAt));
+        float4 b = decodeSRGB(fetchPixel(sourceB, pointAt));
+        value = encodeSRGB(a + w * (b - a));
+    }
+#ifdef COMPARE
+    [branch] if (view == differenceView) {
+        float3 a = floor(saturate(fetchPixel(reference, pointAt).rgb) * 255.0 + 0.5);
+        float3 b = floor(saturate(value.rgb) * 255.0 + 0.5);
+        value.rgb = saturate(abs(b - a) * (amplify / 255.0));
+    }
+#endif
+    return value;
+}
+
 [numthreads(8, 8, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID) {
     uint2 pixel = dispatchId.xy;
     if (any(pixel >= dimensions)) return;
-    bool keep = false;
-    [branch] if (protect != 0)
-        keep = inside(pixel, hud0) || inside(pixel, hud1) || inside(pixel, hud2) || inside(pixel, hud3);
-    float w = (keep || pixel.x < originalColumns) ? 0.0 : weight;
-    float4 value;
-    [branch] if (w == 0.0) value = fetchPixel(sourceA, pixel);
-    else if (w == 1.0) value = fetchPixel(sourceB, pixel);
-    else {
-        float4 a = decodeSRGB(fetchPixel(sourceA, pixel));
-        float4 b = decodeSRGB(fetchPixel(sourceB, pixel));
-        value = encodeSRGB(a + w * (b - a));
-    }
+    bool keep;
+    float4 value = presentPixel(pixel, keep);
     if (opaque != 0) value.a = 1.0;
     [branch] if (!keep && badge != 0 && pixel.x < 74 && pixel.y < 40)
         value.rgb = drawBadge(value.rgb, pixel);
@@ -164,29 +226,37 @@ void validate(ID3D12Resource* texture, bool output) {
 } // namespace
 
 struct Blend::Impl {
-    static constexpr UINT tableSize = 3; // Two SRVs and one UAV.
+    static constexpr UINT tableSize = 3; // Two SRVs and one UAV, plus an optional comparison SRV.
     Gpu& gpu;
     ComPtr<ID3D12DescriptorHeap> views;
-    ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> pipeline;
+    struct Pipeline {
+        ComPtr<ID3D12RootSignature> root;
+        ComPtr<ID3D12PipelineState> state;
+    } pipeline, comparisonPipeline;
 
     explicit Impl(Gpu& context) : gpu(context) {
         auto* device = gpu.device();
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heap.NumDescriptors = 2 * tableSize;
+        heap.NumDescriptors = 2 * tableSize + 1;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&views)), "view heap");
+        pipeline = compile(false);
+    }
 
+    Pipeline compile(bool compare) {
+        Pipeline result;
+        auto* device = gpu.device();
+        const UINT sources = compare ? 3u : 2u;
         const D3D12_DESCRIPTOR_RANGE ranges[] = {
-            {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 0, 0, 0},
-            {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 0, 2},
+            {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, sources, 0, 0, 0},
+            {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 0, sources},
         };
         D3D12_ROOT_PARAMETER parameters[2]{};
         parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         parameters[0].DescriptorTable = {2, ranges};
         parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        parameters[1].Constants = {0, 0, argumentCount};
+        parameters[1].Constants = {0, 0, compare ? argumentCount : baseCount};
         D3D12_ROOT_SIGNATURE_DESC signature{};
         signature.NumParameters = 2;
         signature.pParameters = parameters;
@@ -194,28 +264,40 @@ struct Blend::Impl {
         auto hr = D3D12SerializeRootSignature(&signature, D3D_ROOT_SIGNATURE_VERSION_1, &bytes, &errors);
         check(hr, "serialize root", errors.Get());
         check(device->CreateRootSignature(0, bytes->GetBufferPointer(), bytes->GetBufferSize(),
-                                          IID_PPV_ARGS(&root)), "create root");
-        hr = D3DCompile(shader, sizeof(shader) - 1, "blend.hlsl", nullptr, nullptr, "main", "cs_5_1",
+                                          IID_PPV_ARGS(&result.root)), "create root");
+        const D3D_SHADER_MACRO defines[] = {{"COMPARE", "1"}, {nullptr, nullptr}};
+        hr = D3DCompile(shader, sizeof(shader) - 1, "blend.hlsl", compare ? defines : nullptr,
+                        nullptr, "main", "cs_5_1",
                         D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
                         bytes.ReleaseAndGetAddressOf(), errors.ReleaseAndGetAddressOf());
         check(hr, "compile", errors.Get());
         D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
-        desc.pRootSignature = root.Get();
+        desc.pRootSignature = result.root.Get();
         desc.CS = {bytes->GetBufferPointer(), bytes->GetBufferSize()};
-        check(device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&pipeline)), "create pipeline");
+        check(device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&result.state)), "create pipeline");
+        return result;
     }
 
     void dispatch(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst,
                   float weight, float split, UINT opaque, UINT badge,
                   ID3D12GraphicsCommandList* batch = nullptr,
-                  std::span<const HudRegion> protectedRegions = {}) {
-        if (dst == a || dst == b) throw std::invalid_argument("Blend requires a separate output");
+                  std::span<const HudRegion> protectedRegions = {}, Comparison comparison = {},
+                  ID3D12Resource* reference = nullptr) {
+        if (dst == a || dst == b || dst == reference)
+            throw std::invalid_argument("Blend requires a separate output");
         if (!std::isfinite(weight) || !std::isfinite(split) || split < 0 || split > 1)
             throw std::invalid_argument("Invalid blend controls");
         if (!opaque && (weight < 0.f || weight > 1.f))
             throw std::invalid_argument("Feedback must be in [0,1]");
+        if (comparison.view > CompareView::Difference ||
+            !(comparison.zoom >= 1.f && comparison.zoom <= 16.f) ||
+            !(comparison.amplify >= 1.f && comparison.amplify <= 16.f) ||
+            !std::isfinite(comparison.centerX) || !std::isfinite(comparison.centerY))
+            throw std::invalid_argument("Invalid live comparison controls");
         validate(a, false);
         validate(b, false);
+        const bool extra = reference && reference != a && reference != b;
+        if (extra) validate(reference, false);
         validate(dst, true);
         const auto size = dst->GetDesc();
         const auto width = static_cast<UINT>(size.Width);
@@ -224,9 +306,21 @@ struct Blend::Impl {
             throw std::invalid_argument("Too many HUD regions");
         Arguments args{width, size.Height, weight, cut, opaque,
                        UINT(size.Format == DXGI_FORMAT_R16G16B16A16_FLOAT), badge,
-                       UINT(!protectedRegions.empty()), {}};
+                       UINT(!protectedRegions.empty()), {}, comparison};
         for (size_t i = 0; i < protectedRegions.size(); ++i)
             args.regions[i] = pixels(protectedRegions[i], width, size.Height);
+
+        // Preserve the usual shader and upload size for feedback, normal
+        // presentation and the unzoomed wipe. No extra texture or dispatch.
+        const bool compare = comparison.view != CompareView::Wipe || comparison.zoom != 1.f ||
+                             (reference && reference != a);
+        if (compare) {
+            const float edge = .5f / comparison.zoom;
+            args.comparison.centerX = std::clamp(comparison.centerX, edge, 1.f - edge);
+            args.comparison.centerY = std::clamp(comparison.centerY, edge, 1.f - edge);
+            if (!comparisonPipeline.state) comparisonPipeline = compile(true);
+        }
+        const auto& selected = compare ? comparisonPipeline : pipeline;
 
         auto* device = gpu.device();
         const UINT stride = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -241,6 +335,10 @@ struct Blend::Impl {
             device->CreateShaderResourceView(tex, nullptr, slot);
             slot.ptr += stride;
         }
+        if (compare) {
+            device->CreateShaderResourceView(reference ? reference : a, nullptr, slot);
+            slot.ptr += stride;
+        }
         device->CreateUnorderedAccessView(dst, nullptr, nullptr, slot);
 
         auto* cmd = batch ? batch : gpu.begin();
@@ -249,15 +347,17 @@ struct Blend::Impl {
         constexpr auto write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         transition(cmd, a, idle, read);
         if (a != b) transition(cmd, b, idle, read);
+        if (extra) transition(cmd, reference, idle, read);
         transition(cmd, dst, idle, write);
         ID3D12DescriptorHeap* heaps[] = {views.Get()};
         cmd->SetDescriptorHeaps(1, heaps);
-        cmd->SetComputeRootSignature(root.Get());
+        cmd->SetComputeRootSignature(selected.root.Get());
         cmd->SetComputeRootDescriptorTable(0, table);
-        cmd->SetComputeRoot32BitConstants(1, argumentCount, &args, 0);
-        cmd->SetPipelineState(pipeline.Get());
+        cmd->SetComputeRoot32BitConstants(1, compare ? argumentCount : baseCount, &args, 0);
+        cmd->SetPipelineState(selected.state.Get());
         cmd->Dispatch((width + 7) / 8, (size.Height + 7) / 8, 1);
         transition(cmd, dst, write, idle);
+        if (extra) transition(cmd, reference, read, idle);
         if (a != b) transition(cmd, b, read, idle);
         transition(cmd, a, read, idle);
         if (!batch) gpu.finish();
@@ -279,17 +379,19 @@ void Blend::recordMix(ID3D12GraphicsCommandList* batch, ID3D12Resource* a, ID3D1
 
 void Blend::show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resource* dst,
                  float gain, float split, unsigned badge,
-                 std::span<const HudRegion> protectedRegions) {
+                 std::span<const HudRegion> protectedRegions, Comparison comparison,
+                 ID3D12Resource* reference) {
     if (badge > 100) throw std::invalid_argument("Pass badge must be in [0,100]");
     impl_->dispatch(original, result, dst, gain, split, 1u, badge,
-                    nullptr, protectedRegions);
+                    nullptr, protectedRegions, comparison, reference);
 }
 
 void Blend::recordShow(ID3D12GraphicsCommandList* batch, ID3D12Resource* original, ID3D12Resource* result,
                        ID3D12Resource* dst, float gain, float split, unsigned badge,
-                       std::span<const HudRegion> protectedRegions) {
+                       std::span<const HudRegion> protectedRegions, Comparison comparison,
+                       ID3D12Resource* reference) {
     if (!batch || badge>100) throw std::invalid_argument("Invalid presentation batch");
-    impl_->dispatch(original,result,dst,gain,split,1u,badge,batch,protectedRegions);
+    impl_->dispatch(original,result,dst,gain,split,1u,badge,batch,protectedRegions,comparison,reference);
 }
 
 } // namespace lens

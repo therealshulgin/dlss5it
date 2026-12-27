@@ -8,22 +8,25 @@ struct StreamTest {
     };
     std::future<Comparison> witness;
     enum Phase { init, click, waitImage, sample, fallback, windows, reconnect, monitorSample, translated, partial, restored, empty, resumed,
-                 french, english, changed, reset, stopped, tracked, full, finished };
+                 french, english, freeze, frozenPair, frozenDiff, png, loop, pauseLoop, hideCompare, showCompare,
+                 resume, changed, reset, stopped, tracked, full, finished };
     Phase phase=init;
     ULONGLONG since=GetTickCount64();
     int clickFrame=0;
     bool moved=false, covered=false;
     bool directGpu=false;
+    bool floatingOnly=false;
+    fs::path pngFile;
     std::shared_ptr<const TestProbe> reference;
     RECT box{}, patch{}, savedVideo{}, originalPanel{};
-    uint64_t previousGeneration=0;
+    uint64_t previousGeneration=0, frozenDistinct=0;
+    uint64_t pausedIteration=0, pausedFrame=0;
     ImVec2 point{};
 
-    explicit StreamTest(Panel& p) : log(p.root/"local/ui-test.log") {
+    explicit StreamTest(Panel& p,bool floating) : log(p.root/"local/ui-test.log"),floatingOnly(floating) {
         expect(source.kind==L"video" && log.is_open() && !p.persistence,"Stream test requires a video fixture");
         log<<std::unitbuf<<"Stream "<<GetCurrentProcessId()<<" source_pid="<<source.pid
            <<" dpi="<<GetDpiForWindow(p.window)<<'\n';
-        p.direct=true;
         p.mode=ViewMode::Free;
         expect(p.streaming,"Streaming should be enabled by default");
         p.settings=Settings{};
@@ -42,7 +45,7 @@ struct StreamTest {
         auto& io=ui::GetIO();
         io.ConfigInputTrickleEventQueue=false;
         io.ClearEventsQueue();
-        if (phase==click || phase==french || phase==english || phase==reset) {
+        if (phase==click || phase==french || phase==english || phase==reset || phase==freeze || phase==resume) {
             io.AddMousePosEvent(point.x,point.y);
             io.AddMouseButtonEvent(0,++clickFrame==2);
         } else io.AddMousePosEvent(1,1);
@@ -69,8 +72,9 @@ struct StreamTest {
         const LONG x=panel.left-390, y=(panel.top+panel.bottom)/2;
         const LONG dx=x-client.left-(client.right-client.left)*5/12;
         const LONG dy=y-client.top-(client.bottom-client.top)*2/3;
-        SetForegroundWindow(p.window);
-        expect(SetWindowPos(source.win,p.window,outer.left+dx,outer.top+dy,0,0,
+        // The comparison-only run does not require the player to take focus.
+        if (!floatingOnly) SetForegroundWindow(p.window);
+        expect(SetWindowPos(source.win,floatingOnly ? HWND_TOPMOST : p.window,outer.left+dx,outer.top+dy,0,0,
                             SWP_NOACTIVATE|SWP_NOSIZE)!=FALSE,"Cannot position test video behind panel");
         box={x-225,y-160,x+225,y+160};
         checkCrop();
@@ -286,6 +290,15 @@ struct StreamTest {
             if (!probe) return;
             verify(*probe);
             expect(p.state.directGpu==directGpu,"Unexpected capture transport");
+            if (floatingOnly) {
+                previousGeneration=p.lens.view().generation;
+                reference=probe;
+                point=p.freezePoint;
+                clickFrame=0;
+                if (GetTickCount64()<p.actionsAfter) return;
+                advance(freeze);
+                break;
+            }
             if (directGpu && !reference) {
                 reference=probe;
                 source.video(6);
@@ -411,6 +424,101 @@ struct StreamTest {
                 break;
             }
             log<<"EN -> FR -> EN, same live window and generation\n";
+            point=p.freezePoint;
+            clickFrame=0;
+            advance(freeze);
+            break;
+        case freeze:
+            if (clickFrame<5 || !p.state.frozen) return;
+            checkImage(p);
+            frozenDistinct=p.state.distinct;
+            source.video(3);
+            p.settings.livePasses=3;
+            p.settings.compareLive=true;
+            p.settings.referencePass=1;
+            p.settings.comparison={CompareView::Pair,4.f,2.f,.55f,.5f};
+            advance(frozenPair);
+            break;
+        case frozenPair:
+            if (elapsed<400 || p.state.livePasses!=3 || p.state.passesDone) return;
+            expect(source.video(4)!=240 && p.state.frozen && p.state.distinct==frozenDistinct &&
+                   p.lens.current(p.state) && p.lens.view().generation==previousGeneration &&
+                   p.state.directGpu==directGpu,"Source changed or window restarted during frozen comparison");
+            if (floatingOnly) {
+                p.settings.comparison.view=CompareView::Difference;
+                p.settings.comparison.amplify=8;
+                p.settings.feedback=.75f;
+                p.updateWorker();
+                p.studio.probe(patch);
+                advance(frozenDiff);
+                break;
+            }
+            point=p.freezePoint;
+            clickFrame=0;
+            advance(resume);
+            break;
+        case frozenDiff: {
+            const auto diff=p.studio.probe();
+            if (!diff || elapsed<250) return;
+            expect(p.state.frozen && p.state.distinct==frozenDistinct && diff->original==reference->original &&
+                   diff->displayed!=reference->displayed && p.lens.view().target==source.win &&
+                   p.state.generation==previousGeneration && p.state.presentedWidth==450 &&
+                   p.state.presentedHeight==320,"Unexpected frozen input or output");
+            reference=diff;
+            pngFile=p.root/"runs"/std::format("floating-{}-{}.png",GetCurrentProcessId(),GetTickCount64());
+            p.request({Task::SaveLive,0,pngFile});
+            advance(png);
+            break;
+        }
+        case png: {
+            if (!p.state.savedAt) return;
+            const auto saved=loadPng(pngFile);
+            expect(saved.width==450 && saved.height==320 && p.state.frozen,"Incorrect frozen PNG size");
+            for (unsigned y=0;y<192;++y) {
+                const auto i=4*((y+patch.top-box.top)*saved.width+patch.left-box.left);
+                expect(!std::memcmp(saved.rgba.data()+i,reference->displayed.data()+4*y*320,4*320),
+                       "Exported difference pixels differ from the presentation");
+            }
+            log<<"Frozen input held on playing video, PNG 450x320 with 61440 exact displayed RGBA pixels\n";
+            p.settings.liveLoop=true;
+            p.settings.hz=12;
+            advance(loop);
+            break;
+        }
+        case loop:
+            if (p.state.iterations<3) return;
+            p.request(Task::PauseLive);
+            advance(pauseLoop);
+            break;
+        case pauseLoop:
+            if (!p.state.loopPaused) return;
+            pausedIteration=p.state.iterations;
+            pausedFrame=p.state.frames;
+            p.settings.compareLive=false;
+            advance(hideCompare);
+            break;
+        case hideCompare:
+        case showCompare:
+            if (p.state.frames<=pausedFrame) return;
+            expect(p.state.loopPaused && p.state.frozen && p.state.iterations==pausedIteration &&
+                   p.state.distinct==frozenDistinct,"Toggling comparison reset the held loop");
+            if (phase==hideCompare) {
+                pausedFrame=p.state.frames;
+                p.settings.compareLive=true;
+                advance(showCompare);
+                break;
+            }
+            log<<"Disabled and restored pass comparison at paused iteration "<<pausedIteration<<" OK\n";
+            p.settings.liveLoop=false;
+            point=p.freezePoint;
+            clickFrame=0;
+            advance(resume);
+            break;
+        case resume:
+            if (clickFrame<5 || p.state.frozen || p.state.distinct<frozenDistinct+2) return;
+            expect(p.lens.current(p.state) && p.lens.view().generation==previousGeneration &&
+                   p.state.directGpu==directGpu,"Resume restarted the floating window");
+            log<<"Freeze, zoomed pass 1 vs 3 on playing video, resume by click with same window OK\n";
             p.settings.livePasses=3;
             p.settings.protectHud=p.editHud=p.settings.compareLive=true;
             p.opacity=45;
@@ -437,6 +545,10 @@ struct StreamTest {
             expect(!IsWindowVisible(p.lens.handle()) && !IsWindowVisible(p.lens.shellHandle()),
                    "Close left streaming windows visible");
             log<<"Closed by title, panel stayed visible\n";
+            if (floatingOnly) {
+                advance(finished);
+                break;
+            }
             const auto client=source.client();
             const LONG x=(GetSystemMetrics(SM_CXSCREEN)-client.right+client.left)/2;
             const LONG y=(GetSystemMetrics(SM_CYSCREEN)-client.bottom+client.top)/2;

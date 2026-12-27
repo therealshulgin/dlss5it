@@ -1,12 +1,10 @@
-# DLSS5IT 1.1 · Guide d’utilisation
+# DLSS5IT · Guide d’utilisation
 
 [Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#j4)
 
-<a id="explorateur"></a>
+## Utiliser la version locale
 
-## Nouveautés de la compilation locale
-
-Ces commandes nécessitent une compilation des sources de développement. La version 1.1 publiée conserve son interface d’origine.
+La [compilation de développement](../README.md#build) regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran. La version 1.1 publiée conserve son interface d’origine.
 
 ### Choisir l’entrée GPU directe
 
@@ -14,29 +12,35 @@ Ouvrir **DLSS5IT-Source.exe** à côté de **DLSS5IT.exe**, puis choisir **Fenê
 
 Dans la fenêtre source, **G** coupe et rétablit le partage. **Espace** suspend l’animation. Déposer un PNG dans cette fenêtre pour afficher une image fixe et **R** pour revenir à la planète. Avec **Bureau à distance**, la fenêtre flottante peut lire la texture lorsqu’elle tient dans l’image de la source. Une zone qui inclut la barre de titre utilise la capture Windows. Les jeux sans intégration continuent à fonctionner comme avant. [Guide du flux D3D11](FLUX-GPU.md).
 
-### Explorer les hallucinations
+<a id="comparer"></a>
 
-1. Dans **Direct**, cliquer sur **Explorer →**. Pendant une capture, la lentille s’arrête sur l’image source. Sinon, choisir **Scènes** ou **Ouvrir PNG**. Après **Ctrl + Alt + C**, le bouton **Explorer →** est aussi disponible depuis la série classique.
-2. Garder les cinq jalons proposés ou saisir cinq nombres croissants entre 1 et 100 par double-clic. La passe **0** reste l’original. Pour observer une dérive rapide, commencer avec **1 → 5**. Dans **Modèle**, régler le feedback et l’historique temporel. Un feedback de 1 réinjecte entièrement la sortie précédente.
-3. Cliquer sur **Lancer la série**. La sélection B suit la dernière passe disponible. **Arrêter** conserve les jalons atteints. Chaque relance repart de l’original. Un changement de réglage prépare la prochaine série.
-4. Choisir deux passes avec les lignes **A** et **B**. Comparer **Côte à côte**, glisser le **Rideau** ou examiner les **Écarts**. La molette zoome les deux images ensemble jusqu’à 16×. Le clic droit glissé déplace la vue. Cliquer sur le pourcentage pour recadrer.
-5. **Exporter la planche** devient disponible une fois les cinq jalons atteints. Pour `canal.png`, l’application écrit aussi `canal.png.input.png` (original en pleine résolution) et `canal.png.json` (recette). Conserver ensemble ces trois fichiers. **Rejouer la recette** ouvre le JSON et recalcule les cinq images. On peut aussi déposer le JSON directement dans l’explorateur. Choisir un nouveau nom à chaque export. La planche et l’original peuvent contenir tout ce qui était visible dans la source.
-6. **← Série** rend les commandes d’inspection classique et libère la série comparée. **Retour au direct** reprend la capture si elle était active.
+### Comparer deux passes dans Direct
 
-Sur la carte, le noir indique des pixels identiques. Chaque canal de couleur représente la différence absolue entre A et B, multipliée par un facteur réglable de 1 à 16. L’amplification agit uniquement sur la carte. Pour distinguer un changement de teinte d’un détail inventé, revenir au rideau et comparer la même zone avant et après. [Exemples de dérive](DERIVES.md).
+1. Lancer la capture d’une vidéo ou d’un jeu. Dans **Rendu**, régler **Passes** sur 10. Descendre jusqu’à **Affichage et boucle**, puis activer **Comparer** (*Compare*).
+2. Choisir la **Référence** (*Reference*). Avec 10 passes, **0** compare l’original à la sortie et **9** isole ce que change la dernière passe. Ce réglage apparaît à partir de deux passes. Sa valeur maximale correspond à la passe qui précède la dernière.
+3. Choisir **Rideau** (*Wipe*) et régler **Séparation** (*Split*). À 1×, on peut aussi faire glisser le séparateur dans l’aperçu. **Côte à côte** (*Side by side*) montre les deux images en entier. **Écarts** (*Difference*) affiche en noir les pixels identiques hors des zones protégées. Régler **Amplifier** (*Amplify*) de 1× à 16× pour repérer les petites variations.
+4. Monter le **Zoom** jusqu’à **16×** avec le curseur ou la molette sur l’aperçu. Cliquer pour centrer les deux vues sur le même détail ou maintenir le bouton droit enfoncé pour déplacer le cadrage. Cliquer sur **Image entière** (*Fit image*) pour revenir à **1×**.
+
+### Garder la même image pendant les réglages
+
+Choisir **Figer l’image** (*Freeze frame*) ou appuyer sur **Ctrl + Alt + C** pendant la capture. Le panneau et la fenêtre de sortie restent en place. Ajuster le nombre de passes et la **Réinjection** (*Pass feedback*) sur la même source. Pour chercher le moment où du texte devient illisible, commencer par 1, 3, 10 puis 20 passes et resserrer l’intervalle dès que les lettres changent.
+
+Dans l’en-tête, **Enregistrer PNG** (*Save PNG*) écrit le rendu à la taille de la fenêtre, avant le mélange d’opacité de Windows. La comparaison apparaît dans le PNG si elle est active. Désactiver **Comparer** pour ne conserver que le rendu. Le PNG peut contenir des informations privées visibles dans la capture. Pour conserver toutes les passes et leurs paramètres, utiliser le [banc hors ligne](BANC.md#laboratoire).
+
+Choisir **Reprendre** (*Resume*) ou appuyer de nouveau sur **Ctrl + Alt + C** pour suivre le mouvement. Changer de source, de zone de capture ou de mode libère également l’image figée.
 
 ## Premier essai en une minute
 
-Télécharger [DLSS5IT 1.1 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.1/DLSS5IT-1.1-windows-x64.zip), extraire l’archive dans un dossier accessible en écriture et [ajouter le modèle local](../README.md#add-your-own-dll). Ouvrir `DLSS5IT.exe` depuis ce dossier. Après une [compilation depuis les sources](../README.md#build), ouvrir `build/Release-ON/Release/DLSS5IT.exe`.
+Après [compilation depuis les sources](../README.md#build), [ajouter le modèle local](../README.md#add-your-own-dll) et ouvrir `build/Release-ON/Release/DLSS5IT.exe`. Pour essayer la [version 1.1 publiée](https://github.com/therealshulgin/dlss5it/releases/download/v1.1/DLSS5IT-1.1-windows-x64.zip), extraire l’archive dans un dossier accessible en écriture, ajouter le modèle et ouvrir `DLSS5IT.exe`. Les trois premières étapes sont communes aux deux versions.
 
 L’interface s’ouvre en anglais par défaut. Choisir **FR** en haut à droite pour retrouver les libellés de ce guide. **EN** rétablit l’anglais. La langue change immédiatement, même pendant une capture. DLSS5IT mémorise ce choix pour tous les profils. Les commandes natives des boîtes de dialogue suivent la langue de Windows.
 
-L’application s’ouvre sur **Live** (**Direct**), même si les anciennes préférences indiquaient l’onglet **Lab**. Elle restaure les réglages sans démarrer la capture. La première image capturée remplace le paysage de démonstration.
+L’application s’ouvre sur **Live** (**Direct**) et restaure les réglages sans démarrer la capture.
 
 1. Ouvrir une photo bien détaillée. Dans **Direct → Fenêtre flottante**, choisir **1×** et une échelle de **100 %**.
 2. Cliquer sur **Ouvrir la fenêtre**. Le panneau reste ouvert. Faire glisser la barre de titre de la nouvelle fenêtre pour couvrir la moitié de la photo. Tirer sur un bord pour ajuster ses dimensions. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
 3. Appuyer sur **Ctrl + Alt + E** pour voir la source, puis une seconde fois pour réactiver l’effet. Essayer **Ctrl + Alt + Page haut**. En mode verrouillé, le nouveau nombre de passes s’affiche brièvement après le calcul.
-4. Cliquer sur **Figer l’image** ou appuyer sur **Ctrl + Alt + C**. L’inspection s’ouvre sur l’original et sa première passe. Choisir dix passes, puis **Reprendre**. Déplacer le séparateur et utiliser la molette pour examiner les détails. **Retour au direct** redémarre la capture dans le même mode.
+4. Sur la branche locale, appuyer sur **Ctrl + Alt + C** pour maintenir la photo pendant les réglages. Choisir dix passes. Activer **Comparer** et essayer le **Rideau**. Appuyer à nouveau sur **Ctrl + Alt + C** et déplacer la photo pour voir le résultat suivre le mouvement.
 
 **Ctrl + Alt + X arrête immédiatement la capture et rappelle le panneau.** Les commandes de traitement s’interrompent entre deux évaluations GPU. L’arrêt de la surcouche est indépendant du temps de calcul.
 
@@ -71,9 +75,9 @@ Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. 
 | **Ctrl + Alt + F** | Étendre au moniteur ou revenir au mode précédent |
 | **Ctrl + Alt + E** | Désactiver ou réactiver le traitement sans perdre les réglages |
 | **Ctrl + Alt + Page haut / Page bas** | Quand l’effet est actif, ajouter ou retirer une passe dans les limites de 1 à 100 |
-| **Ctrl + Alt + C** | Figer l’image brute et ouvrir l’inspection sur la première passe |
+| **Ctrl + Alt + C** | Figer la source en place ou reprendre la capture. Dans la 1.1 publiée, ce raccourci ouvrait une vue distincte. |
 
-Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si E ou les touches de pages sont indisponibles, utiliser **Activer le modèle** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
+Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si E ou les touches de pages sont indisponibles, utiliser **Traitement neuronal** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
 
 <a id="effets"></a>
 
@@ -93,64 +97,56 @@ Dans **Direct → Rendu**, les trois interrupteurs fonctionnent en fenêtre flot
 2. Cliquer sur **+** pour ajouter une zone, jusqu’à quatre. Sélectionner un numéro puis **Retirer** pour l’enlever. Pour suspendre toutes les zones, éteindre l’interrupteur.
 3. Choisir **Terminer le tracé**. **Modifier les zones** rouvre l’éditeur sans perdre les coordonnées.
 
-Une fois la capture lancée, régler les zones sur l’aperçu réel. Les rectangles suivent les proportions de la zone traitée, quelle que soit l’échelle de calcul. Si un jeu déplace ses éléments d’interface, ajuster les rectangles manuellement. La commande **Figer l’image** conserve toujours l’original brut.
+Une fois la capture lancée, régler les zones sur l’aperçu réel. Les rectangles suivent les proportions de la zone traitée, quelle que soit l’échelle de calcul. Si un jeu déplace ses éléments d’interface, ajuster les rectangles manuellement. Les zones protégées conservent les pixels de la source dans les deux vues, quelle que soit la passe de référence. Le tracé suspend l’affichage de la comparaison jusqu’à **Terminer le tracé**.
 
 ## Régler le direct
 
 Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures de temps de traitement, de délai et de charge de la RTX 4090.
 
-**Passes.** Choisir **1×, 3×, 5×, 10× ou 20×** ou régler le curseur jusqu’à **100**. En fonctionnement normal, chaque nouvelle capture démarre sa propre série. À 10 passes, la capture passe dix fois dans le modèle. La sortie de chaque évaluation alimente la suivante. Seul le résultat complet est présenté. La valeur demandée est conservée lorsque la cadence baisse. Un changement de configuration interrompt le calcul périmé.
+**Passes.** Choisir **1×, 3×, 5×, 10× ou 20×** ou régler le curseur de 1 à **100**. En fonctionnement normal, chaque nouvelle capture démarre sa propre suite de passes. Seul le résultat complet est présenté, avec la référence choisie si **Comparer** est actif. La valeur demandée est conservée lorsque la cadence baisse. Un changement de configuration interrompt le calcul périmé.
 
-**Échelle.** La fenêtre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes. **Comparaison avant / après** montre à gauche l’original à sa taille d’affichage, à droite le résultat de cette même prise.
+**Réinjection** (*Pass feedback*). Le curseur apparaît à partir de deux passes. Après la première passe, **0** renvoie la source au modèle et **1** transmet la totalité de la sortie précédente. À **0,5**, l’entrée combine les deux à parts égales en lumière linéaire. Ce réglage est indépendant de la **Boucle en direct** entre deux images.
+
+**Échelle.** La fenêtre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes.
 
 **Modèle → Historique.** Sans Optical Flow et à une passe, cocher l’historique temporel pour garder l’état entre les captures. **Estimation standard** ajoute un guidage calculé sur les images brutes. Tester sur un panoramique lent. Désactiver l’historique en présence de traînées. À partir de deux passes par image, hors boucle et sans Optical Flow, **Historique entre les passes** agit au sein de chaque série. La capture suivante repart avec un historique vierge.
 
-**Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinitialiser**. Une coupe détectée réamorce le calcul depuis la scène courante. Pour examiner une dérive sur un original unique, choisir **Figer l’image**.
+**Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinit.**. Une coupe détectée réamorce le calcul depuis la scène courante. **Figer l’image** immobilise la source. La boucle peut continuer sur cet original. Pour examiner une passe précise, désactiver la boucle et choisir le nombre de passes.
 
-**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. Le deuxième profil, auparavant nommé **Laboratoire**, conserve les réglages enregistrés. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v3.txt`. Si ce fichier est absent, DLSS5IT lit `local/preferences-v2.txt`, puis à défaut `local/preferences-v1.txt`. Les anciens fichiers restent intacts. Les effets et leurs zones font partie des profils. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
+**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v4.txt`. Si ce fichier est absent, DLSS5IT cherche dans `local/` le premier fichier disponible parmi `preferences-v3.txt`, `preferences-v2.txt` et `preferences-v1.txt`, dans cet ordre. Les anciens fichiers restent intacts. Les profils incluent les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Lors de la migration, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
 
-**Réinitialiser les réglages** (**Reset settings**) reste accessible en bas du panneau de droite en direct et pendant l’inspection. Un clic rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La capture en cours continue. En inspection, la série se met en pause et les passes déjà calculées restent consultables. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
+**Réinitialiser les réglages** (*Reset settings*) rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La capture en cours continue. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
 
 **Statistiques.** Le panneau donne le débit de captures WGC distinctes, les trames écartées à la lecture, les temps GPU et la mémoire du processus. Le p95 porte sur les dernières présentations, jusqu’à 240. **NR total** additionne les évaluations de la dernière image complète. **Après capture** mesure le temps entre acquisition de l’image et appel de présentation. Survoler les deux lignes pour lire les temps du mouvement et de la stabilisation ainsi que l’écart signé à l’horodatage WGC. Le [délai entre applications](LATENCE.md) exige une source instrumentée. Le débit du jeu peut être différent.
 
-## Explorer une image
-
-L’onglet **Lab** a été retiré. Depuis une capture active, choisir **Figer l’image** (**Ctrl + Alt + C**). Pour explorer une scène sans capturer le bureau, lancer `.\build\Release-ON\Release\DLSS5IT.exe --demo` depuis la racine du dépôt et laisser les dix passes sur Canal se terminer. **Retour au direct** reprend la capture précédente ou affiche le panneau Direct après la démo.
-
-Dans la vue d’inspection, une fois le calcul arrêté, glisser un PNG sur le panneau, utiliser **Ouvrir PNG** ou choisir une scène. Les images Wesnoth et Curiosity apparaissent dans **Scènes** quand leurs [PNG locaux](CORPUS.md) sont présents. Utiliser de préférence un PNG SDR opaque de 64 à 8192 pixels par côté, dans la limite de 16 mégapixels. La DLL peut refuser certains formats.
-
-- **Lancer** démarre une série de 1 à 100 passes. **Reprendre** poursuit une série en cours jusqu’au nombre demandé. Si la série est déjà terminée, elle repart de l’original. **Relancer** repart toujours du début. La cadence est une limite, le calcul et la lecture GPU prennent aussi du temps.
-- **Boucle** continue jusqu’à **Pause** ou **Effacer**. **+ 1 passe** prolonge la dernière étape calculée. **Effacer** revient à l’original sans modifier les réglages.
-- **Comparer** affiche deux images au même zoom. Glisser le séparateur, utiliser la molette pour zoomer et le bouton droit pour déplacer l’image. Cliquer sur le pourcentage pour recadrer.
-- En pause, déplacer le curseur **Passe**. Le bouton **0** montre la source. La consultation ne crée pas de branche dans le calcul. Les résultats FP16 récents sont conservés dans la limite de 100 passes et de 384 Mio. Pour une grande image, seules les dernières passes et l’original restent accessibles.
-- **Exporter** écrit la passe sélectionnée en PNG à taille native avec le gain affiché, sans séparateur ni commandes. Un fichier voisin `.png.json` consigne les réglages de la passe. Les fichiers existants sont protégés contre l’écrasement. Pour garder une séquence entière et ses mesures, utiliser le [banc hors ligne](BANC.md#laboratoire).
-
 ## Trois expériences à comparer
+
+Ouvrir une image du [corpus](CORPUS.md) dans une visionneuse ou la déposer dans **DLSS5IT-Source.exe**. Placer la fenêtre flottante sur la zone à étudier, figer l’image et désactiver la boucle, la stabilisation, le HUD et Optical Flow. Pour limiter les variations de cadrage, conserver une échelle de 100 % et la même position pendant les trois essais.
 
 | Expérience | Réglages | Ce qu’on peut observer |
 |---|---|---|
-| Répétition T1 | Feedback 0, historique temporel désactivé | La même source repart dans le modèle à chaque étape. |
-| Dérive T2 | Feedback 1, historique temporel désactivé, gain 1 | Chaque nouvelle entrée reprend toute la sortie précédente. Sur Wesnoth, regarder le vert du compteur « 33/39 » aux passes 1, 7 et 10. |
+| Répétition T1 | Réinjection 0, historique temporel désactivé | La même source repart dans le modèle à chaque étape. |
+| Dérive T2 | Réinjection 1, historique temporel désactivé, gain 1 | Chaque nouvelle entrée reprend toute la sortie précédente. Sur Wesnoth, regarder le vert du compteur « 33/39 » aux passes 1, 7 et 10. |
 | Forces élevées | Cocher **Étendre les forces à 10**, intensité 1, tonalité 4, structure 5 | Sur Canal, comparer les reflets et les hautes lumières après dix passes avec T2. |
 
-L’historique temporel du modèle et la réinjection d’images sont indépendants. Activer l’historique pour obtenir T3 ou T4. Le feedback intermédiaire mélange la source et la passe précédente en lumière linéaire. Un changement du modèle, du feedback ou de l’historique relance la série à la prochaine évaluation.
+L’historique temporel du modèle et la réinjection d’images sont indépendants. Activer l’historique entre les passes pour se rapprocher des configurations T3 ou T4 du [banc hors ligne](BANC.md#laboratoire). Le rendu dépend du cadrage et du redimensionnement de la source. Les [observations archivées](DERIVES.md) indiquent les détails à surveiller.
 
-Le [gain externe](BANC.md#gain) agit sur l’affichage et l’export de 0 à 4. Il laisse les entrées suivantes intactes. Les intensités supérieures à 1 ont parfois donné exactement les mêmes pixels qu’à 1. Les réglages extrêmes peuvent écrêter des couleurs ou dégrader l’image.
+Le [gain externe](BANC.md#gain) dans **Modèle → Sortie** agit sur l’affichage et l’export de 0 à 4. Il laisse les entrées suivantes intactes. Les intensités supérieures à 1 ont parfois donné exactement les mêmes pixels qu’à 1. Les réglages extrêmes peuvent écrêter des couleurs ou dégrader l’image.
 
-## Limites de la version 1.1
+## Limites et dépannage
 
 Consulter la [compatibilité GPU](COMPATIBILITE.md#gpu) pour distinguer les cartes visées et la configuration testée.
 
 Le modèle reçoit une profondeur constante de 0,5. Les mouvements estimés proviennent des deux dernières images et restent approximatifs. Le suivi se suspend sous 64 pixels par côté. Le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé. Le logiciel n’intervient pas dans le processus du jeu.
 
-L’image figée reprend le recadrage brut à sa résolution d’origine. La reprise de la capture efface l’historique de l’inspection. Exporter d’abord les résultats à conserver. Les images du bureau restent en mémoire, sauf export volontaire. Les journaux du processus restent sous `local/cache/`.
+Les images du bureau restent en mémoire, sauf export volontaire. Les journaux du processus restent sous `local/cache/`.
 
 ### En cas de problème
 
 - **Écran noir ou contenu absent** · Arrêter par Ctrl + Alt + X. Vérifier la compatibilité avec la capture Windows et choisir une application fenêtrée non protégée.
 - **Fichier manquant ou empreinte inattendue** · Vérifier la présence et l’empreinte de `local/model/nvngx_dlssnr.dll` avec [l’inventaire](TECHNIQUE.md#inventaire). La variante Streamline du même nom est distincte. Relancer le calcul avec le fichier local retenu.
 - **Capture interrompue** · Le traitement tente de reconnecter la même source. Si elle reste indisponible, la lentille se ferme. Restaurer la fenêtre puis relancer.
-- **Périphérique graphique indisponible** · Utiliser **Réinitialiser le moteur** si le panneau le propose. La reprise conserve l’image d’origine et vide l’historique. Si le panneau lui-même a perdu le périphérique, rouvrir l’application.
+- **Périphérique graphique indisponible** · Utiliser **Réinitialiser le moteur** si le panneau le propose. Si le panneau lui-même a perdu le périphérique, rouvrir l’application.
 
 ## Compiler et vérifier
 
@@ -176,6 +172,8 @@ Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--free-visibility-test' -WindowS
 Get-Content .\local\ui-test.log
 Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--design-test' -WindowStyle Hidden -Wait
 Get-Content .\local\ui-test.log
+.\tools\sources.ps1 -App "$bin\DLSS5IT.exe" -Source video -Argument '--floating-compare-test'
+.\tools\sources.ps1 -App "$bin\DLSS5IT.exe" -Source video -Argument '--floating-compare-test' -DirectGpu
 .\tools\sources.ps1 -App "$bin\DLSS5IT.exe" -Source video -VideoWidth 1280 -Timeout 130 -Argument '--features-test'
 Start-Process "$bin\DLSS5IT.exe" -ArgumentList '--preview-test' -WindowStyle Hidden -Wait
 Get-Content .\local\ui-test.log
@@ -192,9 +190,9 @@ $test.WaitForExit()
 Get-Content .\local\ui-test.log
 ```
 
-Le test du labo compare les 40 sorties à `runs/j2-canal/` si ce dossier existe. Sinon, fournir en troisième argument un dossier produit par `tools/lab.ps1 -Scene canal -Passes 10` pour activer cette comparaison. Les tests de fenêtre enregistrent uniquement les vues du panneau sur des scènes synthétiques avant toute capture. Le test animé s’active si l’écran principal mesure au moins 1360 × 800.
+Le test du moteur compare les 40 sorties à `runs/j2-canal/` si ce dossier existe. Sinon, fournir en troisième argument un dossier produit par `tools/lab.ps1 -Scene canal -Passes 10` pour activer cette comparaison. Les tests de fenêtre enregistrent uniquement les vues du panneau sur des scènes synthétiques avant toute capture. Le test animé s’active si l’écran principal mesure au moins 1360 × 800.
 
-## Premiers essais locaux du 26 décembre 2026
+## Archives 1.0 · Premiers essais locaux du 26 décembre 2026
 
 Ces relevés datent du développement de la version 1.0. Les [contrôles récents](VALIDATION.md) incluent ensuite le rendu de toute la surface du moniteur, la détection des erreurs et le retour du plein écran vers la cible suivie.
 

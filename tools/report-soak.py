@@ -64,6 +64,7 @@ def read_log(folder, log):
 
 def check(rows, header, lines, totals, quick):
     duration = 2000 if quick else 75100
+    in_place = header.get("in_place") == "1"
     require(int(header["quick"]) == int(quick) and int(header["stage_ms"]) == duration and
             int(header["cycles"]) == 4, "Protocole incorrect, vérifier --quick")
     groups = [list(g) for _, g in groupby(rows, key=lambda x: (x.cycle, x.stage))]
@@ -85,7 +86,7 @@ def check(rows, header, lines, totals, quick):
         cycle, stage = i // 6 + 1, i % 6 + 1
         mode, passes, scale, history, beta = PLAN[stage - 1]
         where = f"Cycle {cycle} étape {stage}"
-        action, rest = ("freeze", "lab") if stage == 1 else ("stop", "idle")
+        action, rest = ("freeze", "frozen" if in_place else "lab") if stage == 1 else ("stop", "idle")
         require(len(group) >= 3 and group[0].point == "start" and group[-2].point == "end" and
                 group[-1].point == rest, f"{where} incomplète")
         end = group[-2]
@@ -119,9 +120,17 @@ def check(rows, header, lines, totals, quick):
         changes += end.clip_changes
         event("end", active_ms=elapsed, frames=end.frames, clip_changes=end.clip_changes,
               invalid_markers=end.invalid_markers, cuts=end.cuts)
-        stop = event(action, restored=1, orphan=0)
-        hidden, done = int(stop["hidden_ms"]), int(stop["done_ms"])
-        require(0 <= hidden <= done <= group[-1].t_ms - end.t_ms, f"{where} délai d’arrêt incohérent")
+        if in_place and stage == 1:
+            frozen = group[-1]
+            require((frozen.passes, frozen.width, frozen.height) == (passes, end.width, end.height),
+                    f"{where} configuration modifiée pendant le gel")
+            done = int(event(action, locked=1, in_place=1)["done_ms"])
+            hidden = None
+        else:
+            stop = event(action, restored=1, orphan=0)
+            hidden, done = int(stop["hidden_ms"]), int(stop["done_ms"])
+            require(0 <= hidden <= done, f"{where} délai de masquage incohérent")
+        require(0 <= done <= group[-1].t_ms - end.t_ms, f"{where} délai incohérent")
         actions[action].append((hidden, done))
     expected = dict(active_ms=active, elapsed_ms=rows[-1].t_ms, clip_changes=changes, stops=20,
                     freezes=4, interruptions=len(pauses), resumed=len(pauses))
@@ -156,6 +165,15 @@ def report(folder, log, quick):
     breaks = (f"{len(pauses)} interruption(s) suivie(s) d’une reprise, "
               f"{fmt(sum(pauses)/1000, 3)} s exclues au total, maximum {max(pauses)} ms."
               if pauses else "Aucune interruption observée.")
+    transitions = (
+        "20 arrêts avec restauration du rectangle et du panneau, aucune fenêtre de superposition orpheline "
+        "aux contrôles. Les 4 gels conservent le verrouillage et la même session de capture. "
+        "Les délais partent de l’envoi de WM_HOTKEY et s’arrêtent au retour complet ou au gel constaté."
+        if header.get("in_place") == "1" else
+        "24 restaurations du rectangle et du panneau, aucune fenêtre de superposition orpheline "
+        "aux contrôles. Le panneau conserve une fenêtre de rendu masquée. Les délais vont de l’envoi "
+        "de WM_HOTKEY au premier constat de masquage puis au retour complet, première passe du gel incluse."
+    )
     out += [f"Dossier {folder.name}, journal {path.as_posix()}. Clip {header['client']}, {header['dpi']} ppp.",
             "", f"4 cycles de 6 étapes dans le même processus, {len(rows)} relevés. "
             f"Durée active de **{fmt(int(totals['active_ms'])/1000, 3)} s** sur "
@@ -163,11 +181,7 @@ def report(folder, log, quick):
             "", f"Entre le premier et le dernier relevé, charge moyenne CPU de {cpu} % et GPU de {gpu} %. "
             f"CPU du processus pondéré par le temps sur {header['cores']} processeurs logiques. "
             "GPU global selon la moyenne des relevés NVML. Les données indisponibles sont exclues.",
-            "", "## Arrêts et gels", "",
-            "24 restaurations du rectangle et du panneau, aucune fenêtre de superposition orpheline "
-            "aux contrôles. Le panneau conserve une fenêtre de rendu masquée. Les délais vont de l’envoi "
-            "de WM_HOTKEY au premier constat de masquage puis au retour complet, première passe du gel incluse.",
-            ""]
+            "", "## Arrêts et gels", "", transitions, ""]
 
     def row(*values):
         out.append("| " + " | ".join(map(str, values)) + " |")
@@ -176,10 +190,11 @@ def report(folder, log, quick):
         row(*cols)
         row(*(["---"] * len(cols)))
 
-    table("Action", "Nombre", "Masquage médian (ms)", "Max (ms)", "Retour médian (ms)", "Max (ms)")
+    table("Action", "Nombre", "Masquage médian (ms)", "Max (ms)", "Délai médian (ms)", "Max (ms)")
     for name, label in [("stop", "Arrêt Ctrl+Alt+X"), ("freeze", "Gel Ctrl+Alt+C")]:
         hidden, done = zip(*actions[name])
-        row(label, len(done), fmt(statistics.median(hidden)), max(hidden), fmt(statistics.median(done)), max(done))
+        masked = ("—", "—") if hidden[0] is None else (fmt(statistics.median(hidden)), max(hidden))
+        row(label, len(done), *masked, fmt(statistics.median(done)), max(done))
 
     out += ["", "## Charge par étape", "", "Les quatre répétitions sont réunies. Le débit compte les changements "
             "du marqueur vidéo par seconde active. Les pics de mémoire sont exprimés en Mio. "

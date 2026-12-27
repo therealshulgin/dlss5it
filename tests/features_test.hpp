@@ -22,7 +22,6 @@ struct FeaturesTest {
         if (source.kind!=L"video") throw std::runtime_error("Features test requires the marked video");
         log<<std::unitbuf<<"Features "<<GetCurrentProcessId()<<" source_pid="<<source.pid
            <<" dpi="<<GetDpiForWindow(p.window)<<'\n';
-        p.direct=true;
         p.studio.measureClip(source.win);
     }
 

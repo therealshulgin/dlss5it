@@ -20,6 +20,7 @@ struct Profile {
     bool valid() const {
         const auto& s = settings;
         const auto& m = s.model;
+        const auto& c = s.comparison;
         const auto in = [](float x,float lo,float hi) { return std::isfinite(x) && x>=lo && x<=hi; };
         const float high = extended ? 10.f : 1.f;
         if (!in(s.stability,0,1) || !s.hudCount || s.hudCount>s.hud.size()) return false;
@@ -27,6 +28,9 @@ struct Profile {
         return in(m.intensity,0,high) && in(m.structure,0,high) && in(m.tone,0,high)
             && m.style>=0 && m.style<=2 && (m.mask==0 || m.mask==1)
             && in(s.feedback,0,1) && in(s.gain,0,4) && in(s.split,0,1)
+            && c.view<=CompareView::Difference && in(c.amplify,1,16) && in(c.zoom,1,16)
+            && in(c.centerX,0,1) && in(c.centerY,0,1)
+            && s.referencePass>=0 && s.referencePass<maxLivePasses
             && in(s.scale,.125f,1) && in(s.liveBeta,0,1)
             && s.count>=1 && s.count<=100 && s.livePasses>=1 && s.livePasses<=maxLivePasses
             && s.hz>=1 && s.hz<=60;
@@ -68,7 +72,7 @@ struct Preferences {
         std::ostringstream out;
         out.imbue(std::locale::classic());
         out << std::setprecision(std::numeric_limits<float>::max_digits10);
-        out << "DLSS5IT 3\n" << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
+        out << "DLSS5IT 4\n" << slot << ' ' << int(mode) << ' ' << direct << ' ' << stats
             << ' ' << comparison << ' ' << english << '\n'
             << manual.left << ' ' << manual.top << ' ' << manual.right << ' ' << manual.bottom << '\n';
         const auto write = [&](const Profile& p) {
@@ -85,7 +89,9 @@ struct Preferences {
                 const auto& box=s.hud[i];
                 out << ' ' << box.x0 << ' ' << box.y0 << ' ' << box.x1 << ' ' << box.y1;
             }
-            out << '\n';
+            const auto& c=s.comparison;
+            out << ' ' << int(c.view) << ' ' << c.amplify << ' ' << c.zoom
+                << ' ' << c.centerX << ' ' << c.centerY << ' ' << s.referencePass << '\n';
         };
         write(current);
         for (const auto& p : profiles) write(p);
@@ -100,7 +106,7 @@ struct Preferences {
         std::string signature, end;
         int version = 0, modeNumber = 0;
         auto& r = result.manual;
-        if (!(input >> signature >> version) || signature!="DLSS5IT" || version<1 || version>3)
+        if (!(input >> signature >> version) || signature!="DLSS5IT" || version<1 || version>4)
             throw std::runtime_error("Préférences invalides.");
         input >> result.slot >> modeNumber >> result.direct >> result.stats >> result.comparison;
         if (version>=3) input >> result.english;
@@ -120,11 +126,23 @@ struct Preferences {
                     input >> box.x0 >> box.y0 >> box.x1 >> box.y1;
                 }
             }
+            if (version>=4) {
+                auto& c=s.comparison;
+                int view=0;
+                input >> view >> c.amplify >> c.zoom >> c.centerX >> c.centerY >> s.referencePass;
+                c.view=CompareView(view);
+            }
         };
         read(result.current);
         for (auto& p : result.profiles) read(p);
         if (!(input >> end) || end!="end" || !(input >> std::ws).eof() || !result.valid())
             throw std::runtime_error("Préférences invalides.");
+        if (version<4) {
+            // Older feedback values only affected offline processing.
+            // Live always fed the full previous output to each later pass.
+            result.current.settings.feedback=1.f;
+            for (auto& profile : result.profiles) profile.settings.feedback=1.f;
+        }
         return result;
     }
 

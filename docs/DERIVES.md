@@ -1,14 +1,16 @@
 # Dérives du modèle entre 10 et 200 passes
 
-[Corpus et premières altérations](CORPUS.md) · [Explorateur](STUDIO.md#explorateur) · [Protocole T2 et T4](TECHNIQUE.md#protocole)
+[Corpus et premières altérations](CORPUS.md) · [Comparer dans Direct](STUDIO.md#comparer) · [Protocole T2 et T4](TECHNIQUE.md#protocole)
 
-## Canal · série rejouable dans la compilation locale
+## Canal · planche de référence du prototype
 
-Dans **Explorer**, déposer [canal.png.json](images/canal.png.json) depuis le dépôt ou choisir **Rejouer la recette**. Garder [le PNG source](images/canal.png.input.png) dans le même dossier. Le modèle reçoit le résultat précédent à 100 % et réinitialise son historique temporel à chaque passe.
+La planche ci-dessous provient de l’ancien écran d’exploration, retiré de l’application. Le modèle recevait le résultat précédent à 100 % avec une remise à zéro de l’historique temporel à chaque passe.
+
+Pour observer cette scène dans **Direct**, déposer [le PNG source](images/canal.png.input.png) dans [DLSS5IT-Source.exe](FLUX-GPU.md). Ajuster la fenêtre flottante sur les maisons, puis figer l’image. Choisir **Réinjection** à 1 et le gain à 1. Désactiver l’historique temporel, la boucle, les effets de mouvement et la protection du HUD. Activer **Comparer** et garder le même cadrage. Le redimensionnement de l’image dans la fenêtre source peut modifier le résultat.
 
 [![Planche Canal avec l’original, puis les passes 1, 3, 10, 20 et 100](images/canal.png)](images/canal.png)
 
-Observer les toits et les reflets. À 3 passes, les couleurs des façades s’atténuent. À 10 et 20 passes, les fenêtres restent distinctes et les reflets s’étalent. À 100 passes, de longues lignes horizontales traversent plusieurs maisons et les pointes des toits se déforment. La carte des écarts localise les changements de pixels. Pour chercher quand ces lignes apparaissent, comparer 20 et 100, puis relancer avec 30, 40, 50, 60 et 80.
+Observer les toits et les reflets. À 3 passes, les couleurs des façades s’atténuent. À 10 et 20 passes, les fenêtres restent distinctes et les reflets s’étalent. À 100 passes, de longues lignes horizontales traversent plusieurs maisons et les pointes des toits se déforment. La carte des écarts localise les changements de pixels. Pour chercher quand ces lignes apparaissent, régler **Passes** sur 100 et **Référence** sur 20. Si les lignes apparaissent entre ces étapes, essayer ensuite 30, 40, 50, 60 et 80 passes.
 
 ## Séries longues hors ligne
 
@@ -83,7 +85,7 @@ Sur la photo originale, les trois composantes RGB sont égales. Les moyennes du 
 | Curiosity T2 | 0,1123 | 0,1366 | 0,1885 | 0,3603 |
 | Curiosity T4 | 0,1130 | 0,1334 | 0,1865 | 0,3286 |
 
-L’écart global à 100 est plus faible en T4 sur les deux images. Cela n’empêche ni la disparition du compteur ni la coloration du sol. Pour étudier les premières altérations, comparer les passes 1, 7, 10 et 20. Pour les pertes de formes et les textures inédites, avancer dans la plage 30–50 puis passer à 100. Au-delà, la boucle continue permet de suivre le changement de composition. Ces seuils dépendent de la scène et des réglages.
+L’écart global à 100 est plus faible en T4 sur les deux images. Cela n’empêche ni la disparition du compteur ni la coloration du sol. Pour étudier les premières altérations, comparer les passes 1, 7, 10 et 20. Pour les pertes de formes et les textures inédites, avancer dans la plage 30–50 puis passer à 100. Les essais hors écran permettent de suivre les changements de composition au-delà de 100 passes. Ces seuils dépendent de la scène et des réglages.
 
 ## Protocole et preuves locales
 
@@ -104,4 +106,4 @@ foreach ($nom in 'wesnoth', 'curiosity') {
 }
 ```
 
-Pour prolonger une série dans le laboratoire, recharger l’original, régler le feedback à 1 et choisir l’historique avant de lancer **Boucle**. Une pause au voisinage de 200 permet de revenir à l’étape voulue tant qu’elle reste dans l’historique en mémoire.
+Ces commandes reproduisent le protocole jusqu’à 100 passes. Les points 120, 150 et 200 proviennent du programme local décrit à l’étape 2. La **Boucle en direct** réinjecte la sortie entre deux images et suit un protocole différent.

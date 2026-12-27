@@ -67,7 +67,7 @@ Les deux PNG du lac traités dans des processus distincts ont la même empreinte
 
 <a id="laboratoire"></a>
 
-## Laboratoire hors ligne
+## Banc hors ligne
 
 Une fois le banc compilé en Release, **PowerShell 7** permet de lancer une série avec le modèle local. Chaque commande crée un nouveau dossier horodaté sous `runs/`. Pour un premier essai, la première commande suffit.
 
@@ -111,14 +111,14 @@ Dans Wesnoth, le compteur de vie « 33/39 » passe sous la moitié de son nombre
 
 <a id="gain"></a>
 
-### Gain externe du laboratoire
+### Gain externe du rendu
 
-Le laboratoire applique le gain à l’affichage et à l’export, après le calcul de la passe sélectionnée. L’historique conserve les résultats bruts du modèle pour les passes suivantes. Le banc `lab.ps1` fournit la référence sans amplification. L’option `-Intensity` règle la force interne du modèle.
+Dans [Direct](STUDIO.md#comparer), le gain agit sur la composition affichée et enregistrée en PNG. Les passes suivantes reçoivent le résultat brut du modèle. Le banc `lab.ps1` fournit la référence sans amplification. L’option `-Intensity` règle la force interne du modèle.
 
 Le [shader](../src/blend.cpp) calcule `original + g × (sortie − original)` en lumière linéaire. Sur une même passe, choisir **0** pour retrouver l’original, **1** pour voir la sortie du modèle et **2** pour doubler l’écart en lumière linéaire. À 2, des composantes peuvent sortir de la plage SDR et être écrêtées dans le PNG.
 
 Le [test GPU de mélange](../tests/blend_tests.cpp) a réussi sur RTX 4090. À 0 et à 1, il compare bit à bit les composantes RGBA16F de deux images opaques avec les résultats attendus, à résolution égale. L’essai distinct à gain 2 vérifie la formule sur deux gris à un niveau près en 8 bits et la conservation des valeurs supérieures à 1 en sortie flottante. Pour rejouer ce contrôle sans charger le modèle, utiliser `-GpuTests` lors de la [compilation](#compiler-et-tester).
 
-Le [test d’export du laboratoire](../tests/studio_tests.cpp) reprend la passe 10 de T2 sur le canal aux gains 0, 1 et 2. Il enregistre les trois PNG sous `runs/studio-gain-*/`, avec le gain dans chaque nom de fichier. Il relit les PNG, compare leurs composantes RGB à l’aperçu et consigne dans `verification.log` les comparaisons avec l’original et la passe sans amplification.
+Le [test interne d’export du moteur](../tests/studio_tests.cpp) reprend la passe 10 de T2 sur le canal aux gains 0, 1 et 2. Il enregistre les trois PNG sous `runs/studio-gain-*/`, avec le gain dans chaque nom de fichier. Il relit les PNG, compare leurs composantes RGB à l’aperçu et consigne dans `verification.log` les comparaisons avec l’original et la passe sans amplification.
 
 Dans `runs/studio-gain-66512-432112703/`, le gain 0 reproduit les composantes RGB de la source, le gain 1 celles du PNG de référence T2. Le gain 2 change 772 353 composantes par rapport au gain 1. Les trois contrôles ont réussi.

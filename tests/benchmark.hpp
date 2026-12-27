@@ -137,7 +137,6 @@ struct Benchmark {
             trial=1+int(skip%3);
         }
         p.studio.measureClip(source.win);
-        p.direct=true;
         deadline=GetTickCount64()+35000;
     }
     void configure(Panel& p) {

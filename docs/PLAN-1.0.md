@@ -1,4 +1,4 @@
-# DLSS5IT 1.0 · Plan d’exécution
+# DLSS5IT 1.0 · Plan d’exécution archivé
 
 Base de départ `e43ff75`, Windows 11 SDR, RTX 4090, modèle local identifié dans [le dossier technique](TECHNIQUE.md#inventaire). Les preuves de J1 à J3 et les tests existants servent de références. Le [journal de jalons](../ROADMAP.md) porte les décisions de validation.
 

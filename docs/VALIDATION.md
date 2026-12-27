@@ -2,33 +2,49 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
-<a id="direct-explorateur"></a>
+<a id="comparaison-live"></a>
 
-## GPU direct et explorateur · développement local
+## Comparaison et gel dans Direct
 
-Essais du 27 décembre 2026, Windows 11 x64, RTX 4090, écran SDR à 60 Hz. Les dossiers de traces restent locaux. [Comparaison des délais et de la charge GPU](LATENCE.md#gpu-direct).
+Essais locaux du 27 décembre 2026 sous Windows 11 x64, RTX 4090, écran SDR à 60 Hz. Le panneau ne comporte plus de page séparée pour les images fixes. Les captures du [README](../README.md) proviennent du test de l’interface en anglais.
+
+| Vérification | Résultat et trace locale |
+|---|---|
+| Fenêtre flottante, capture Windows | La vidéo sous la fenêtre reprend sa lecture après le gel. L’entrée reste fixe pendant la comparaison des passes 1 et 3, le zoom et la vue des écarts. Les 61 440 pixels RGBA contrôlés dans le PNG de 450 × 320 sont identiques au rendu. La boucle reste en pause à l’itération 3 quand on masque et réaffiche la comparaison. Reprise, réinitialisation et fermeture par la barre de titre réussies. `runs/sources-20261227-104639-237-56752/1-video/ui-test.log`. |
+| Fenêtre flottante, texture GPU directe | Même parcours et mêmes contrôles de pixels sur le lecteur D3D11 avec partage activé. La fenêtre et la session sont conservées lors des clics sur Figer et Reprendre. `runs/sources-20261227-104631-873-56752/1-video/ui-test.log`. |
+| Mire de 400 × 400 | Série de 100 passes terminée. Après changement de la mire derrière la fenêtre figée, les pixels RVB du rideau correspondent aux passes 1 et 10 de référence, hors séparateur. La reprise retrouve la nouvelle mire. Arrêt d’urgence pendant une autre série de 100 passes. `local/cache/smoke-19808.log`. |
+| Interface et profils | Les essais du HUD, du changement de langue EN/FR, du format compact, des trois profils et de la remise à zéro réussissent. Visibilité et bords de la fenêtre flottante vérifiés. `local/cache/design-test-56472.log`, `preview-test-49160.log`, `profile-test-70092.log` et `free-visibility-test-41456.log`. |
+| Moteur et GPU | 11 tests CTest réussis, dont les trois vues, les zones du HUD, les dimensions impaires, le zoom et la migration des préférences v1 à v3. Les références hors ligne T1 à T4 et la reprise après perte simulée du périphérique passent dans `studio-tests`. |
+| Limites de cette session | La cible du test de suivi n’a pas obtenu le premier plan. Le suivi est resté en pause dans la démo autonome. La vidéo du parcours complet de diffusion était masquée au démarrage. Le gel en suivi et en plein écran reste à revalider. `local/cache/window-test-33620.log`, `runs/sources-20261227-103929-869-8280` et `runs/sources-20261227-104225-351-33548`. |
+
+Le test `--floating-compare-test` utilise une vidéo dédiée placée sous la fenêtre flottante sans exiger le focus. Les [commandes du guide](STUDIO.md) permettent d’exécuter successivement les deux variantes. Ce parcours mesure la fidélité de la comparaison. Il ne mesure pas la latence en jeu.
+
+<a id="direct-gpu"></a>
+
+## GPU direct et ancien explorateur · archives du prototype
+
+Essais du 27 décembre 2026, Windows 11 x64, RTX 4090, écran SDR à 60 Hz. Les dossiers de traces restent locaux. [Comparaison des délais et de la charge GPU](LATENCE.md#gpu-direct). Le prototype `3e919a2` ouvrait une vue distincte pour les images figées. Les résultats d’inspection ci-dessous concernent cette interface retirée. Le [guide actuel](STUDIO.md#comparer) décrit les commandes intégrées à Direct.
 
 | Vérification | Résultat et preuve |
 |---|---|
 | Lecteur vidéo D3D11 dans un processus distinct | À l’image 240, coupure du partage, reprise par Windows puis reconnexion GPU. Les 61 440 pixels de la zone de 320 × 192 sont identiques avant et après chaque transition. Le témoin WGC du moniteur retrouve les 61 440 pixels traités sur trois lectures, y compris après redimensionnement et déplacement du panneau. Suivi par texture et plein écran avec titre par WGC. `runs/sources-20261227-101419-332-70144/1-video/ui-test.log`. |
 | Exemple autonome | Démarrage avec PNG fixe, choix manuel de Windows puis du GPU, retour à la planète, redimensionnement de 960 × 540 à 800 × 450, pause, désactivation et reprise du partage. Image figée envoyée à l’explorateur, cinq passes et retour au suivi direct de la même fenêtre. `runs/sources-20261227-101341-830-70144/1-gpu/ui-test.log`. |
 | Explorateur FR et EN | Les sélections 1 et 20, le zoom, le déplacement, le rideau, la carte, le recadrage et les retours Série et Direct passent au format normal et avec un contrôle du format compact FR. `local/cache/explorer-test-61140.log`. |
-| Calcul et relecture | 12 tests CTest réussis, dont le contrôle des recettes invalides et des conflits de fichiers. Le test du moteur compare la galerie et sa relecture aux passes 0, 1, 3, 10, 20, 100 de l’historique classique. Aucun écart RVB sur Canal. Jalons personnalisés, arrêt anticipé, retour au pas à pas et recréation du moteur vérifiés. [Exemple rejouable](DERIVES.md). |
+| Calcul et relecture | 12 tests CTest réussis, dont le contrôle des recettes invalides et des conflits de fichiers. Le test du moteur compare la galerie et sa relecture aux passes 0, 1, 3, 10, 20, 100 de l’historique classique. Aucun écart RVB sur Canal. Jalons personnalisés, arrêt anticipé, retour au pas à pas et recréation du moteur vérifiés. [Images de référence](DERIVES.md). |
 | Régressions | Les 42 étapes sur les trois modes et les effets réussissent sur le lecteur ordinaire. Les tests de langues, profils et fenêtre flottante réussissent. Un essai de fermeture de la cible est resté bloqué. Après correction de la reconnexion sur fenêtre détruite, deux parcours successifs ont réussi, y compris la fermeture. `local/cache/window-test-60392.log` et `local/cache/window-test-32804.log`. |
 
-Ces commandes utilisent une compilation avec `BUILD_TESTING=ON`, `LENS_STUDIO=ON`, `LENS_NGX=ON` et `LENS_OPTICAL=ON`. Les essais graphiques ouvrent leurs propres fenêtres. Les exécuter successivement sur un bureau disponible.
+### Vérifier l’entrée GPU sur la branche locale
+
+Après [installation des dépendances](../README.md#build), utiliser une compilation avec `BUILD_TESTING=ON`. Exécuter les essais graphiques successivement sur un bureau disponible.
 
 ```powershell
-$bin = 'build/Direct-Explorer/Release'
-$app = "$bin/DLSS5IT.exe"
-ctest --test-dir build/Direct-Explorer -C Release --output-on-failure
-& "$bin/studio-tests.exe" . 'local/model/nvngx_dlssnr.dll'
-Start-Process -FilePath $app -ArgumentList '--explorer-test' -Wait
+.\tools\build.ps1 -Studio -Optical -GpuTests
+$app = 'build/Release-ON/Release/DLSS5IT.exe'
 .\tools\sources.ps1 -App $app -Source gpu -Argument '--gpu-source-test'
 .\tools\sources.ps1 -Prepare -App $app -Source video -DirectGpu -Argument '--stream-test'
 ```
 
-## Capture Windows et nouvelle interface · version locale
+## Capture Windows et nouvelle interface · archives avant intégration du gel dans Direct
 
 Le 27 décembre 2026, sous Windows 11 avec la RTX 4090, la compilation avec Optical Flow réussit les 11 tests CTest. Le [rapport de capture](LATENCE.md#capture-windows) compare séparément trois réglages de présentation en 1080p et les deux cadences du lecteur. Les mesures de diffusion concernent l’hôte Windows.
 
@@ -36,7 +52,7 @@ Le 27 décembre 2026, sous Windows 11 avec la RTX 4090, la compilation avec Opti
 |---|---|
 | Fenêtre flottante en diffusion | Les trois lectures de la zone de 320 × 192 pixels donnent 61 440 correspondances exactes. La vidéo en pause reste recadrable, y compris au-dessus du panneau et en cas de couverture partielle. Reprise, suivi et plein écran réussis. `runs/sources-20261227-095256-865-67240/1-video/ui-test.log`. |
 | Trois modes et effets | 42 étapes sur 42, dont Optical Flow, stabilisation, HUD, combinaisons et boucle. `runs/sources-20261227-095306-450-67240/1-video/ui-test.log`. Le parcours à 1, 3, 10 et 20 passes en fenêtre flottante se termine avec les marqueurs attendus dans `runs/bench-67056-514072078`. |
-| Interface | Les tests de clic, changement de langue, zones protégées, réinitialisation et fenêtre compacte réussissent. Les trois profils sont préservés. Les captures anglaises du [README](../README.md) proviennent du rendu interne de cette compilation. `local/cache/design-test-65520.log` et `local/cache/profile-test-63532.log`. |
+| Interface | Les tests de clic, changement de langue, zones protégées, réinitialisation et fenêtre compacte réussissent. Les trois profils sont préservés. `local/cache/design-test-65520.log` et `local/cache/profile-test-63532.log`. |
 | Superposition et suivi | Les bords de la fenêtre restent accessibles, le panneau réapparaît après le plein écran et la cible suivie est conservée après inspection. `local/cache/free-visibility-test-56908.log` et `local/cache/window-test-69320.log`. |
 | Compilation sans sondes | La démo locale termine ses dix passes et se ferme normalement avec le code 0. Processus 58736. |
 
@@ -55,7 +71,7 @@ Essais du 27 décembre 2026 sur la RTX 4090, sous Windows 11. Le [rapport de lat
 
 <a id="version-1-1"></a>
 
-## 1.1 · Fenêtre flottante et interface
+## Archives 1.1 · Fenêtre flottante et interface
 
 Essais du 26 décembre 2026, Windows 11, RTX 4090, écran SDR à 250 %. La compilation avec Optical Flow a réussi les 11 tests CPU et GPU de CTest. Les [captures du README](../README.md#live) proviennent du rendu interne du panneau en anglais. Le paysage illustre le placement de la fenêtre.
 
@@ -79,7 +95,7 @@ Les raccourcis sont réservés auprès de Windows. Le banc les actionne via les 
 
 Pour amorcer la matrice, le [lanceur](SOURCES.md) a effectué un clic Windows au centre de la première mire, avant le test de la lentille. Le journal `runs/sources-20261226-143346-140-29076/1-chart/pointer.log` confirme les deux événements. Les contrôles traversants sont restés synthétiques.
 
-## Vérifications de la version 1.0
+## Archives 1.0 · Vérifications de la version 1.0
 
 La compilation Release avec Optical Flow a réussi les 11 tests CPU et GPU. Le [test du sélecteur](../tests/bench_tests.cpp) vérifie la priorité des GeForce RTX 40 et 50 et le repli sur la série 30 à partir de noms d’adaptateurs. Seule la RTX 4090 a fait l’objet d’un test de rendu sur matériel. Avec le nouvel identifiant moteur `dlss5it-1.0`, les quatre séries de dix passes sur Canal ont abouti dans `runs/lab-20261226-213130-797-50376`.
 
@@ -177,7 +193,7 @@ En Release instrumentée, le dernier contrôle du cadre libre a interrompu une s
 
 La mire DPI contient un motif dépendant des coordonnées et une bande animée. Le test tolère un écart de trois niveaux par canal hors bande, exige un recadrage aux dimensions exactes et contrôle la présence puis l’absence du témoin. Les deux essais courts n’ont conservé que leurs statuts de sortie et les échelles observées. Les détails par canal sont disponibles pour le test de 60 s à 250 %. Le changement d’échelle a été temporaire sur l’unique moniteur local. Le lanceur a vérifié l’état initial et utilisé un processus de secours. Les deux ont confirmé la restauration. Une lecture séparée a ensuite retrouvé 3840 × 2160 et 240 × 240 DPI. Le [guide Microsoft sur les DPI](https://learn.microsoft.com/en-us/windows/win32/hidpi/high-dpi-desktop-application-development-on-windows) décrit le contexte PMv2. Le banc local a utilisé les indices d’échelle non documentés de DisplayConfig, tels qu’illustrés dans [cet exemple communautaire](https://github.com/lihas/windows-DPI-scaling-sample). Ce réglage de Windows est absent du produit.
 
-## Laboratoire, réinjection et récupération
+## Archives 1.0 · Laboratoire, réinjection et récupération
 
 - **Témoins historiques.** Les 40 sorties des quatre séries T1 à T4 concordent avec `runs/j2-canal`. Le test compare aussi les exports de gain 0, 1 et 2, avec le PNG et ses paramètres. Séries additionnelles à 20, 50 et 100 passes avec feedback 0,5, 0,9 et 1. Voir `local/cache/studio-suite-130709.log` et `runs/studio-gain-43500-439209875`.
 - **Panneau.** Chargement d’un PNG, 143 mises à jour de l’interface pendant 100 passes, revue et zoom. Voir `local/cache/preview-test-20312.log`. Le titre de la fenêtre est DLSS5IT. L’en-tête du panneau donne accès aux deux usages sans logo.

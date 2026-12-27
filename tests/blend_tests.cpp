@@ -160,6 +160,8 @@ void passBadge(Gpu& gpu, Blend& blend) {
         for (unsigned i = 1; i < digits; ++i)
             require(accent(38 + i * 10, 19) && !accent(38 + i * 10, 25), "Trailing zero missing");
 
+        blend.show(src.Get(), src.Get(), dst.Get(), 1.f, 0.f, count, {}, {CompareView::Wipe, 4, 2});
+        require(gpu.read(dst.Get()) == frame, "Zoom moved or resized the pass badge");
         blend.show(src.Get(), src.Get(), dst.Get(), 1.f, 0.f);
         require(gpu.read(dst.Get()) == plain, "Badge persisted into the next frame");
     }
@@ -191,6 +193,86 @@ void resizeAndSplit(Gpu& gpu, Blend& blend) {
     require(v[8] == 0 && v[10] == 255 && v[32] == 255 && v[34] == 0,
             "Bilinear edge clamp failed");
     reject([&] { blend.mix(bgra.Get(), bgra.Get(), src.Get(), 1.f); });
+}
+
+void comparisons(Gpu& gpu, Blend& blend) {
+    // Four solid quadrants let us check framing independently of filtering.
+    constexpr unsigned size = 8;
+    auto a = gpu.make(size, size, DXGI_FORMAT_B8G8R8A8_UNORM);
+    auto b = gpu.make(size, size, rgba);
+    auto dst = gpu.make(size, size, rgba, true);
+    std::vector<uint8_t> bgra, rgbaBytes;
+    for (unsigned y = 0; y < size; ++y) {
+        for (unsigned x = 0; x < size; ++x) {
+            const uint8_t r = x < 4 ? 9 : 85, g = y < 4 ? 150 : 220;
+            bgra.insert(bgra.end(), {240, g, r, 0});
+            rgbaBytes.insert(rgbaBytes.end(), {uint8_t(r + 1), uint8_t(g - 40), 4, 255});
+        }
+    }
+    gpu.upload(a.Get(), bgra);
+    gpu.upload(b.Get(), rgbaBytes);
+    const auto pixel = [](const auto& data, unsigned i, int r, int g, int b) {
+        return data[4*i] == r && data[4*i+1] == g && data[4*i+2] == b && data[4*i+3] == 255;
+    };
+    constexpr std::array hud{HudRegion{0, 0, .5f, .5f}};
+    auto* list = gpu.begin();
+    blend.recordShow(list, a.Get(), b.Get(), dst.Get(), 1.f, 1.f, 0, hud, {CompareView::Difference});
+    gpu.finish();
+    const auto diff = gpu.read(dst.Get());
+    require(pixel(diff, 0, 9, 150, 240), "Difference lost original HUD");
+    for (unsigned i : {4u, 32u, 63u})
+        require(pixel(diff, i, 4, 160, 255), "Difference must amplify absolute displayed RGB8 codes");
+    blend.show(a.Get(), b.Get(), dst.Get(), 0.f, 0.f, 0, {}, {CompareView::Difference});
+    require(pixel(gpu.read(dst.Get()), 63, 0, 0, 0), "Difference ignored zero gain");
+
+    for (const unsigned width : {8u, 9u}) {
+        auto pair = gpu.make(width, size, rgba, true);
+        blend.show(a.Get(), b.Get(), pair.Get(), 1.f, 1.f, 0, hud, {CompareView::Pair});
+        const auto frame = gpu.read(pair.Get());
+        for (unsigned y = 0; y < size; ++y) {
+            for (unsigned x = 0; x < width; ++x) {
+                const unsigned i = y * width + x;
+                if (y < 2 || y > 5 || (width == 9 && x == 4)) {
+                    require(pixel(frame, i, 0, 0, 0), "Unexpected side-by-side border");
+                    continue;
+                }
+                const bool left = x < 4, first = (left ? x : x - (width - 4)) < 2;
+                const bool raw = left || (first && y < 4);
+                require(pixel(frame, i, (first ? 9 : 85) + !raw, (y < 4 ? 150 : 220) - (raw ? 0 : 40),
+                              raw ? 240 : 4), "Side-by-side framing, split override or HUD mismatch");
+            }
+        }
+    }
+
+    // At either extreme the viewport stays inside a single quadrant.
+    blend.show(a.Get(), b.Get(), dst.Get(), 1.f, .5f, 0, {}, {CompareView::Wipe, 4, 4, 0, 1});
+    const auto wipe = gpu.read(dst.Get());
+    require(pixel(wipe, 0, 9, 220, 240) && pixel(wipe, 63, 10, 180, 4), "Zoomed wipe lost A/B alignment");
+    blend.show(a.Get(), b.Get(), dst.Get(), 1.f, 0.f, 0, hud, {CompareView::Pair, 4, 16, 1, 0});
+    const auto pair = gpu.read(dst.Get());
+    require(pixel(pair, 16, 85, 150, 240) && pixel(pair, 20, 86, 110, 4), "Zoomed pair used screen-space HUD");
+    blend.show(a.Get(), b.Get(), dst.Get(), 1.f, 0.f, 0, hud, {CompareView::Difference, 16, 4, 1, 1});
+    require(pixel(gpu.read(dst.Get()), 0, 16, 255, 255), "Zoomed difference with HUD or 16x amplification");
+
+    // Generate a distinct reference texture in the same submission. Zero
+    // gain should still restore the capture on the result side and in HUDs.
+    auto reference = gpu.make(size, size, rgba, true);
+    list = gpu.begin();
+    blend.recordMix(list, b.Get(), b.Get(), reference.Get(), 1.f);
+    blend.recordShow(list, a.Get(), b.Get(), dst.Get(), 0.f, .5f, 0, hud, {}, reference.Get());
+    gpu.finish();
+    const auto selected = gpu.read(dst.Get());
+    require(pixel(selected, 0, 9, 150, 240) && pixel(selected, 32, 10, 180, 4) &&
+            pixel(selected, 63, 85, 220, 240), "Selected reference changed HUD, gain or split");
+    blend.show(a.Get(), b.Get(), dst.Get(), 0.f, 0.f, 0, {}, {CompareView::Difference, 1}, b.Get());
+    require(pixel(gpu.read(dst.Get()), 63, 1, 40, 236), "Difference ignored reference shared with result");
+    reject([&] { blend.show(a.Get(), b.Get(), dst.Get(), 1.f, 0.f, 0, {}, {}, dst.Get()); });
+    blend.show(a.Get(), b.Get(), dst.Get(), 1.f, 0.f);
+    require(gpu.read(dst.Get()) == rgbaBytes, "Comparison persisted after disabling it");
+    for (auto c : {Comparison{CompareView::Difference, 0}, Comparison{CompareView::Pair, 4, 17},
+                   Comparison{CompareView::Wipe, 4, 1, std::numeric_limits<float>::quiet_NaN()},
+                   Comparison{static_cast<CompareView>(3)}})
+        reject([&] { blend.show(a.Get(), b.Get(), dst.Get(), 1.f, 0.f, 0, {}, c); });
 }
 
 void protectHud(Gpu& gpu, Blend& blend) {
@@ -275,7 +357,8 @@ int main() {
         resizeAndSplit(gpu, blend);
         passBadge(gpu, blend);
         protectHud(gpu, blend);
-        std::cout << "Blend: exact endpoints, feedback 0/0.5/0.9/1, gain 0/1/2, BGRA, resize, split, badge, HUD OK\n";
+        comparisons(gpu, blend);
+        std::cout << "Blend: exact endpoints, feedback 0/0.5/0.9/1, gain 0/1/2, BGRA, resize, split, badge, HUD, comparison OK\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
