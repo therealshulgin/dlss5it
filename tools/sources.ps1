@@ -22,9 +22,9 @@ $fixture = Join-Path $build 'Release/source-fixture.exe'
 $player = Join-Path $cache 'snes9x-x64.exe'
 $playerHash = 'C843D906C1FA1FEFA672E99CFD218041D229EF7598BCE720465FE7A0905F3A4B'
 $null = New-Item -ItemType Directory -Force $cache
+$shortFloating = $Argument -cin @('--benchmark-float-latency-quick','--benchmark-float-latency-single-quick')
 if ($CompareApp) {
-    if ($Check -or $Prepare -or $Source.Count -ne 1 -or $Source[0] -ne 'video' -or
-        $Argument -ne '--benchmark-float-latency-quick') {
+    if ($Check -or $Prepare -or $Source.Count -ne 1 -or $Source[0] -ne 'video' -or !$shortFloating) {
         throw 'La comparaison nécessite uniquement le test vidéo court en fenêtre flottante.'
     }
     $CompareApp = (Resolve-Path -LiteralPath $CompareApp).Path
@@ -194,6 +194,9 @@ function Invoke-LensSource([string]$Kind,[string]$Folder) {
     $arguments = @($Kind, ('"{0}"' -f $media), $VideoWidth)
     $variables = @{}
     if ($FixtureMouse) { $variables.DLSS5IT_FIXTURE_MOUSE='1' }
+    if ($Kind -eq 'video' -and !$Check -and $shortFloating) {
+        $variables.DLSS5IT_TEST_SOURCE_TRACE='1'
+    }
     if ($isEmulator) {
         if ((Get-FileHash -LiteralPath $player).Hash -ne $playerHash) {throw 'Snes9x inattendu'}
         & (Join-Path $src 'chart.ps1') -Destination (Join-Path $Folder 'grid.sfc')
@@ -307,7 +310,13 @@ HideMenu = TRUE
     } finally {
         try { Close-LensTestProcess $test } finally { Close-LensTestProcess $target }
     }
-    if ($CompareApp) { Copy-Item -LiteralPath (Join-Path $Folder 'video.log') -Destination $destination }
+    if ($CompareApp) {
+        Copy-Item -LiteralPath (Join-Path $Folder 'video.log') -Destination $destination
+        $presentTrace = Join-Path $Folder 'video-present.csv'
+        if (Test-Path -LiteralPath $presentTrace) {
+            Copy-Item -LiteralPath $presentTrace -Destination $destination
+        }
+    }
     "OK $Kind" | Tee-Object -FilePath $trace -Append
 }
 $index=0

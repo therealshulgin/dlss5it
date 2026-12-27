@@ -4,7 +4,8 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <d3d11.h>
-#include <dxgi1_3.h>
+#include <dxgi1_5.h>
+#pragma comment(lib, "dxgi.lib")
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -13,9 +14,11 @@
 #include <fstream>
 #include <format>
 #include <cstring>
+#include <cwchar>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -80,6 +83,19 @@ class Clip {
     // schedule remains the default for all baseline comparisons.
     bool paced = false;
     HANDLE canDraw = nullptr;
+    UINT buffers = 2;
+    UINT swapFlags = 0;
+    bool tearing = false;
+    bool blt = false;
+    unsigned sourceHz = 60;
+    std::chrono::nanoseconds step = 16666667ns;
+    unsigned waitTimeouts = 0;
+    // Short, marked video runs only. Keep the 16-bit timing table unchanged
+    // for older consumers and defer all trace I/O until playback has stopped.
+    static constexpr size_t traceLimit = 65536;
+    struct PresentSample { unsigned index; LONGLONG begin, end; bool timeout; };
+    std::vector<PresentSample> trace;
+    bool tracing = false;
 
     void shaders() {
         static constexpr char shader[] = R"(
@@ -149,8 +165,8 @@ class Clip {
     }
 
     void draw(HWND win) {
-        if (canDraw && WaitForSingleObject(canDraw,100)==WAIT_FAILED)
-            throw std::runtime_error("Clip wait failed");
+        const auto wait=canDraw ? WaitForSingleObject(canDraw,100) : WAIT_OBJECT_0;
+        if (wait!=WAIT_OBJECT_0 && wait!=WAIT_TIMEOUT) throw std::runtime_error("Clip wait failed");
         RECT client{};
         GetClientRect(win,&client);
         if (!client.right || !client.bottom) return;
@@ -158,8 +174,7 @@ class Clip {
             context->OMSetRenderTargets(0,nullptr,nullptr);
             target.Reset();
             w=client.right; h=client.bottom;
-            check(swap->ResizeBuffers(0,w,h,DXGI_FORMAT_UNKNOWN,
-                  paced ? UINT(DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) : 0u));
+            check(swap->ResizeBuffers(0,w,h,DXGI_FORMAT_UNKNOWN,swapFlags));
             ComPtr<ID3D11Texture2D> back;
             check(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
             check(device->CreateRenderTargetView(back.Get(),nullptr,&target));
@@ -181,7 +196,13 @@ class Clip {
         stamp.label=uint16_t(index);
         QueryPerformanceCounter(&stamp.tick);
         timecodes.put(stamp.label,stamp.tick.QuadPart);
-        check(swap->Present(0,0));
+        check(swap->Present(0,tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u));
+        if (tracing && trace.size()<traceLimit) {
+            LARGE_INTEGER end{};
+            QueryPerformanceCounter(&end);
+            trace.push_back({index,stamp.tick.QuadPart,end.QuadPart,wait==WAIT_TIMEOUT});
+        }
+        if (wait==WAIT_TIMEOUT) ++waitTimeouts;
         if (shown && index>previous+1 && !paused) missed+=index-previous-1;
         previous=index;
         ++shown;
@@ -193,16 +214,53 @@ public:
             || header.find(" C420")==std::string::npos) throw std::runtime_error("Invalid Y4M header");
         start=file.tellg();
         DXGI_SWAP_CHAIN_DESC d{};
-        d.BufferCount=2;
+        wchar_t value[2]{};
+        const auto count=GetEnvironmentVariableW(L"DLSS5IT_TEST_SOURCE_BUFFERS",value,2);
+        if (count) {
+            if (count!=1 || (value[0]!=L'2' && value[0]!=L'3'))
+                throw std::runtime_error("Expected 2 or 3 source buffers");
+            buffers=UINT(value[0]-L'0');
+        }
+        tracing=GetEnvironmentVariableW(L"DLSS5IT_TEST_SOURCE_TRACE",value,2)==1 && value[0]==L'1';
+        if (tracing) trace.reserve(traceLimit);
+        const auto flag=GetEnvironmentVariableW(L"DLSS5IT_TEST_SOURCE_TEARING",value,2);
+        if (flag && (flag!=1 || (value[0]!=L'0' && value[0]!=L'1')))
+            throw std::runtime_error("Expected source tearing 0 or 1");
+        tearing=flag && value[0]==L'1';
+        wchar_t rate[4]{};
+        const auto n=GetEnvironmentVariableW(L"DLSS5IT_TEST_SOURCE_HZ",rate,4);
+        if (n==3 && !std::wcscmp(rate,L"120")) { sourceHz=120; step=8333333ns; }
+        else if (n && (n!=2 || std::wcscmp(rate,L"60")))
+            throw std::runtime_error("Expected source rate 60 or 120");
+        // sources.ps1 only enables tracing for short floating benchmarks.
+        if ((tearing || sourceHz!=60) && !tracing)
+            throw std::runtime_error("Source diagnostics require a traced floating benchmark");
+        if (tearing) {
+            ComPtr<IDXGIFactory5> factory;
+            check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+            BOOL supported=FALSE;
+            check(factory->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING,&supported,sizeof(supported)));
+            if (!supported) throw std::runtime_error("Source tearing unsupported");
+            swapFlags|=DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+        }
+        d.BufferCount=buffers;
         d.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
         d.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;
         d.OutputWindow=win;
         d.SampleDesc.Count=1;
         d.Windowed=TRUE;
-        d.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
-        wchar_t value[2]{};
+        // Classic windowed renderers can use the older copy-based model.
+        // Keep this diagnostic distinct from the ordinary flip test.
+        const auto legacy=GetEnvironmentVariableW(L"DLSS5IT_TEST_SOURCE_BLT",value,2);
+        if (legacy && (legacy!=1 || (value[0]!=L'0' && value[0]!=L'1')))
+            throw std::runtime_error("Expected source blt 0 or 1");
+        blt=legacy && value[0]==L'1';
+        d.SwapEffect=blt ? DXGI_SWAP_EFFECT_DISCARD : DXGI_SWAP_EFFECT_FLIP_DISCARD;
         paced=GetEnvironmentVariableW(L"DLSS5IT_TEST_PACED_SOURCE",value,2)==1 && value[0]==L'1';
-        if (paced) d.Flags=DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        if (blt && (paced || tearing || !tracing))
+            throw std::runtime_error("Blt requires tracing, unpaced, no tearing");
+        if (paced) swapFlags|=DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        d.Flags=swapFlags;
         check(D3D11CreateDeviceAndSwapChain(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,
               D3D11_SDK_VERSION,&d,&swap,&device,nullptr,&context));
         shaders();
@@ -214,17 +272,31 @@ public:
             if (!canDraw) throw std::runtime_error("Clip waitable swap chain unavailable");
         }
         draw(win);
-        next=Clock::now()+16666667ns;
+        next=Clock::now()+step;
     }
     ~Clip() {
         if (canDraw) CloseHandle(canDraw);
-        std::ofstream("video.log") << "present_calls=" << shown << " timer_skips=" << missed
-            << " last_index=" << previous << " paced_source=" << paced << '\n';
+        std::ofstream log("video.log");
+        log << "present_calls=" << shown << " timer_skips=" << missed
+            << " last_index=" << previous << " paced_source=" << paced;
+        if (tracing || buffers!=2 || waitTimeouts)
+            log << " buffers=" << buffers << " wait_timeouts=" << waitTimeouts;
+        if (tracing) {
+            LARGE_INTEGER frequency{};
+            QueryPerformanceFrequency(&frequency);
+            log << " qpc_hz=" << frequency.QuadPart << " source_hz=" << sourceHz
+                << " tearing=" << tearing << " blt=" << blt;
+            std::ofstream csv("video-present.csv");
+            csv << "index,present_qpc,return_qpc,wait_timeout\n";
+            for (const auto& row:trace)
+                csv << row.index << ',' << row.begin << ',' << row.end << ',' << row.timeout << '\n';
+        }
+        log << '\n';
     }
     LRESULT command(HWND win,WPARAM code,LPARAM frame) {
         if (code==1) paused=true;
         else if (code==2) { paused=true; index=240; stamps={}; timecodes.clear(); draw(win); }
-        else if (code==3) { paused=false; next=Clock::now()+16666667ns; }
+        else if (code==3) { paused=false; next=Clock::now()+step; }
         else if (code==5) {
             if (frame<0 || frame>65535) return 0;
             const auto& stamp=stamps[size_t(frame)%stamps.size()];
@@ -235,7 +307,6 @@ public:
     }
     void tick(HWND win,HANDLE timer) {
         auto now=Clock::now();
-        constexpr auto step=16666667ns;
         if (!paused && now>=next) {
             const auto advance=1+(now-next)/step;
             index+=unsigned(advance);

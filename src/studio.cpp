@@ -513,6 +513,9 @@ struct Studio::Worker {
         failures=0;
         const int64_t stamp = grab->time100ns();
         const bool distinct = stamp!=lastTime;
+        // A new crop at the same DWM timestamp can contain different
+        // pixels. Recompute it without inflating the timestamp-based FPS.
+        const bool newInput = distinct || (fresh && port.streaming && port.display);
         const double acquired = ageMs(stamp);
         const auto acquiredAt=Clock::now();
         if (lastTime && distinct && (stamp<lastTime || (!loop && stamp-lastTime>5000000))) resetLive=true;
@@ -541,11 +544,11 @@ struct Studio::Worker {
             };
             s.width = axis(w);
             s.height = axis(h);
-            if (distinct || resetLive || advance) {
+            if (newInput || resetLive || advance) {
                 ensure(s.width,s.height);
                 MotionResult analysis;
                 if ((loop || (passes==1 && config.temporal) || config.stabilize || config.optical) &&
-                    (distinct || resetLive)) {
+                    (newInput || resetLive)) {
                     if (config.optical) {
 #ifdef LENS_OPTICAL
                         analysis=optical.analyze(raw,s.width,s.height,resetLive,

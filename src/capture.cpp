@@ -254,7 +254,10 @@ struct Capture::Impl {
     const HWND target;
     const bool cropFrame;
     const RECT desktop;
-    const int poolSize = framePoolSize();
+    // A movable crop of a streamed HWND can be re-cut even if the app
+    // stops drawing. Lease one additional WGC surface for that snapshot
+    // instead of copying the whole window before copying its visible crop.
+    const int poolSize = framePoolSize() + int(cropFrame);
     SizeInt32 extent{};
     ComPtr<ID3D11Device5>& device=link->device;
     ComPtr<ID3D11DeviceContext4>& context=link->context;
@@ -269,6 +272,7 @@ struct Capture::Impl {
     wgc::GraphicsCaptureItem item{nullptr};
     wgc::Direct3D11CaptureFramePool pool{nullptr};
     wgc::Direct3D11CaptureFrame pending{nullptr};
+    wgc::Direct3D11CaptureFrame snapshot{nullptr};
     wgc::GraphicsCaptureSession session{nullptr};
     std::shared_ptr<std::atomic_bool> closed = std::make_shared<std::atomic_bool>(false);
     winrt::event_token closedToken{};
@@ -297,7 +301,9 @@ struct Capture::Impl {
         session = pool.CreateCaptureSession(item);
         session.IsCursorCaptureEnabled(false);
         if (auto pacing=session.try_as<wgc::IGraphicsCaptureSession5>()) {
-            try { pacing.MinUpdateInterval(winrt::Windows::Foundation::TimeSpan{0}); }
+            // Some 24H2 builds ignore zero as the first requested interval.
+            // Explicitly request 1 ms, well below a desktop refresh period.
+            try { pacing.MinUpdateInterval(std::chrono::milliseconds(1)); }
             catch (const winrt::hresult_error&) {} // Older runtimes use their own cadence.
         }
         // Do not request new permissions. Windows may retain the capture indicator.
@@ -319,6 +325,7 @@ struct Capture::Impl {
         if (session) try { session.Close(); } catch (const winrt::hresult_error&) {}
         session=nullptr;
         if (pending) try { pending.Close(); } catch (const winrt::hresult_error&) {}
+        if (snapshot) try { snapshot.Close(); } catch (const winrt::hresult_error&) {}
         if (pool) try { pool.Close(); } catch (const winrt::hresult_error&) {}
         crop11.Reset();
         cached.Reset();
@@ -436,6 +443,7 @@ struct Capture::Impl {
         // release all borrowed frames and wait for a complete one.
         frame.Close();
         frame = nullptr;
+        if (snapshot) { snapshot.Close(); snapshot=nullptr; }
         cached.Reset();
         lastBox = {};
         available = false;
@@ -447,24 +455,39 @@ struct Capture::Impl {
     }
 
     bool pollFrameCrop(RECT rect) {
+        const bool held=bool(pending);
         auto frame = nextFrame();
         if (!windowSizeReady(frame)) return false;
         const bool fresh = bool(frame);
         if (frame) {
+            // Some windowed renderers deliver two updates for one DWM
+            // timestamp. Give a replacement one poll to arrive. If the
+            // source goes idle, the next poll still publishes this frame.
+            if (!held && available && EqualRect(&rect,&last) &&
+                timestamp==frame.SystemRelativeTime().count()) {
+                pending=std::move(frame);
+                return false;
+            }
             // Retain the complete HWND even while a move makes the requested
             // screen rectangle temporarily invalid. WGC can then go idle.
-            cache(frame);
-            frame.Close();
+            if (snapshot) snapshot.Close();
+            snapshot=std::move(frame);
+            timestamp=snapshot.SystemRelativeTime().count();
         }
         RECT box{};
-        if (!cached || !windowBox(target, extent, rect, box, true)) {
+        if (!snapshot || !windowBox(target, extent, rect, box, true)) {
             available = false;
             return false;
         }
         // Moving the source can change the texture offset without changing
         // the screen rectangle. Both must match to reuse the published crop.
         if (!fresh && available && EqualRect(&rect, &last) && EqualRect(&box, &lastBox)) return false;
-        publish(cached.Get(), box);
+        auto src=source(snapshot);
+        D3D11_TEXTURE2D_DESC desc{};
+        src->GetDesc(&desc);
+        if (desc.Format!=format || desc.Width<UINT(extent.Width) || desc.Height<UINT(extent.Height))
+            throw std::runtime_error("Capture surface changed, restart the capture session");
+        publish(src.Get(), box);
         lastBox = box;
         last = rect;
         return true;

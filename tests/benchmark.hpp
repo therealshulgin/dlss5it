@@ -106,6 +106,7 @@ struct Benchmark {
             p.streaming=true;
             log<<"floating=1 streaming=1\n";
             runs={{1},{3},{10},{20}};
+            if (arg==L"--benchmark-float-latency-single-quick") runs.resize(1);
         } else if (latency && arg.find(L"-fx")!=arg.npos) {
             for (unsigned flags : {0u,1u,2u,4u,7u,15u})
                 runs.push_back({1,false,false,1080,flags});
@@ -216,6 +217,10 @@ struct Benchmark {
             if (prevFrame && f.frame!=prevFrame+1) throw std::runtime_error("Benchmark queue overflow");
             if (f.passes!=run.n || (full && int(f.height)!=run.height))
                 throw std::runtime_error("Unexpected frame configuration");
+            // A redraw can reuse the previous NR timing. A new marker must
+            // include the actual NR work even when WGC repeats its timestamp.
+            if (floating && run.n && prevClip>=0 && prevClip!=f.clip && f.gpuMs+.001<f.ms)
+                throw std::runtime_error("New clip marker presented with a stale NR result");
             if (prevClip!=f.clip) ++unique;
             ++count;
             prevFrame=f.frame;

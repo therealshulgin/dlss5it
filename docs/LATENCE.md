@@ -2,6 +2,64 @@
 
 [Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole initial](PERFORMANCES.md)
 
+<a id="capture-windows"></a>
+
+## Capture Windows · une passe en 1080p
+
+**La source détermine en grande partie le délai.** Avec le lecteur DirectX classique, les deux versions descendent sous 20 ms de médiane entre les appels à `Present`. Avec la file du lecteur moderne limitée à une image, la nouvelle version se situe autour de 25 ms. Elle reste proche de 42 ms avec la file par défaut sur cette série. Ces mesures concernent une fenêtre flottante verrouillée en mode Bureau à distance sur le PC hôte. Aucun jeu commercial ni client de diffusion n’intervient.
+
+Essais du 27 décembre 2026, Windows 11, RTX 4090, écran 60 Hz. Le [lecteur D3D11](../tests/sources/source.cpp) diffuse une séquence marquée en SDR. La lentille produit du 1 920 × 1 080 natif avec une passe, sans historique ni effets supplémentaires. La référence est le moteur local `1417255` avec le sélecteur du test court à une passe. Chaque ligne regroupe deux comparaisons de 3,5 s après 1,2 s de chauffe. On garde le même lecteur ouvert pour les deux versions et on inverse l’ordre dans la seconde paire.
+
+| Présentation du lecteur | Médiane avant → après | p95 après | Sous 20 ms après | Médiane jusqu’au retour après | Images distinctes/s après |
+|---|---:|---:|---:|---:|---:|
+| Flip, file ordinaire | 52,15 → 41,88 ms | 50,21 ms | 0 % | 47,66 ms | 60,00 |
+| Flip, file limitée à une image | 25,01 → 24,61 ms | 31,88 ms | 7,14 % | 29,45 ms | 60,00 |
+| Blt, copie classique | 17,10 → 17,95 ms | 23,87 ms | 73,30 % | 22,21 ms | 54,57 |
+
+Le premier délai va de l’appel à `Present` du lecteur à celui de DLSS5IT. Le second inclut le temps passé dans l’appel de DLSS5IT. Les colonnes de retour et de proportion sous 20 ms utilisent la première présentation de chaque code vidéo. Le compteur de débit exclut les doublons. Les appels peuvent se terminer avant l’affichage. Les mesures excluent l’entrée du joueur, le balayage, l’encodage et la transmission réseau.
+
+**Limites.** La durée médiane de `Present` du lecteur ordinaire varie elle-même de 6,50 à 0,29 ms entre les deux séries. L’écart de 10,27 ms entre les médianes de bout en bout ne peut donc pas être attribué à la seule optimisation. Le résultat Blt recule de 0,85 ms sur cette série. Limiter la file ou choisir [le mode de présentation](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/for-best-performance--use-dxgi-flip-model) est un réglage du lecteur de test. L’application ne modifie aucun jeu.
+
+### Ce que fait le moteur
+
+Le [chemin de capture](TECHNIQUE.md#capture) conserve une surface WGC pour le recadrage des fenêtres en diffusion, avec deux autres surfaces disponibles. Il évite une copie de la fenêtre complète à chaque image. La collecte CPU estimée passe de 0,26 à 0,23 ms sur le lecteur ordinaire et le lecteur cadencé, et de 0,28 à 0,23 ms en Blt. Le coût après acquisition se situe entre 4,73 et 5,19 ms. Le travail de copie GPU peut déborder sur cette dernière mesure.
+
+Le [banc](../tests/benchmark.hpp) contrôle aussi le travail neuronal à chaque changement de code vidéo. Le relevé exploratoire `52528-513622546` contenait deux changements de code sans changement d’horodatage WGC. Le moteur laisse une collecte à une éventuelle remplaçante, puis traite les nouveaux pixels même à horodatage égal. L’image finale reste disponible sur une source qui cesse de dessiner.
+
+Le réglage WGC à 1 ms seul et les essais de file DXGI limitée à une ou deux images côté lentille ne donnent pas de gain systématique. Le réglage WGC évite un cas d’initialisation sur Windows 11. La lentille conserve sa présentation existante. Avec le lecteur en flip à trois tampons, `ALLOW_TEARING` et une horloge demandée à 120 Hz, on mesure environ 60 appels/s, avec ou sans file limitée. Le rapport donne la cadence réellement produite.
+
+### Diagnostic complémentaire à 120 appels par seconde
+
+Avec le mode Blt et `DLSS5IT_TEST_SOURCE_HZ=120`, le lecteur accélère la séquence à 119,96 appels par seconde sur la même dalle de 60 Hz. La médiane entre appels passe de 22,25 à **18,07 ms**, le p95 de 28,50 à 29,35 ms et le débit de 56 à 55 codes distincts/s. La médiane jusqu’au retour de `Present` reste à **27,43 ms**. Ces mesures n’impliquent ni 120 images affichées par seconde ni un écran réglé sur 120 Hz.
+
+Dans les deux traces de référence, quatre changements de code portent le même horodatage que la trame précédente et leur temps GPU total est inférieur au temps neuronal annoncé. Dans les deux traces finales, les trois changements de code à horodatage égal déclenchent bien le calcul neuronal. Le nouveau contrôle vérifie ce cas sur chaque changement de marqueur.
+
+### Refaire les essais
+
+Compiler la [source de test](SOURCES.md) et les deux applications avec les sondes. La version de référence nécessite le sélecteur `--benchmark-float-latency-single-quick` ajouté dans [benchmark.hpp](../tests/benchmark.hpp). Pour chaque profil, choisir les deux variables du lecteur dans un terminal dédié. Pour le lecteur ordinaire, mettre les deux à zéro. Pour le lecteur cadencé, mettre seulement `PACED_SOURCE` à 1. Pour le mode classique, mettre seulement `SOURCE_BLT` à 1.
+
+```powershell
+$env:DLSS5IT_TEST_PACED_SOURCE = '0'
+$env:DLSS5IT_TEST_SOURCE_BLT = '0'
+$a = 'build/Speed-AB/refsingle/DLSS5IT.exe'
+$b = 'build/Speed-AB/finalcrop/DLSS5IT.exe'
+foreach ($first in @($a, $b)) {
+    $second = if ($first -eq $a) { $b } else { $a }
+    .\tools\sources.ps1 -App $first -CompareApp $second -Source video -VideoWidth 1920 -Argument '--benchmark-float-latency-single-quick'
+}
+python -B tools/report-floating.py --before runs/bench-60544-513854062 runs/bench-47132-513889843 `
+    --after runs/bench-20692-513863578 runs/bench-61084-513880312
+```
+
+Remplacer les dossiers de la dernière commande par ceux des essais, en conservant l’ordre des paires. Le [rapport](../tools/report-floating.py) vérifie la correspondance des marqueurs avec `video-present.csv`, les versions et les paramètres du lecteur. Les traces restent locales sous `runs/bench-*`.
+
+| Source | Référence | Compilation locale |
+|---|---|---|
+| Flip | `60544-513854062`, `47132-513889843` | `20692-513863578`, `61084-513880312` |
+| Flip cadencé | `40012-513840078`, `65748-513904078` | `48608-513830765`, `55032-513913906` |
+| Blt | `61404-513807375`, `7852-513938328` | `18696-513816750`, `19688-513928531` |
+| Blt, horloge 120 Hz | `38460-514019281`, `66652-514056140` | `62692-514029281`, `35980-514045640` |
+
 <a id="flottante"></a>
 
 ## Fenêtre flottante · essai local après la 1.1

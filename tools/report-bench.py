@@ -63,7 +63,7 @@ def pairs(rows):
     return zip(rows, rows[1:])
 
 
-def validate(frames, resources, duration, passes, size, cores):
+def validate(frames, resources, duration, passes, size, cores, source_hz=60):
     first, last = frames[0], frames[-1]
     require(len(frames) >= 3 and first.t_ms <= 500 and last.t_ms >= duration - 500,
             "présentations insuffisantes en début ou fin de mesure")
@@ -94,7 +94,8 @@ def validate(frames, resources, duration, passes, size, cores):
     cpu = [r for r in resources if r.cpu_seconds >= 0]
     require(all(a.cpu_seconds <= b.cpu_seconds for a, b in pairs(cpu)), "compteur CPU en baisse")
     elapsed = (end.t_ms - start.t_ms) / 1000
-    require(abs((end.source - start.source) - 60 * elapsed) <= 6, "chronologie de la source éloignée de 60 Hz")
+    require(abs((end.source - start.source) - source_hz * elapsed) <= 6,
+            f"chronologie de la source éloignée de {source_hz} Hz")
     span = sum((b.clip - a.clip) % 65536 for a, b in pairs(frames))
     require(abs(span - (end.source - start.source)) <= 100, "étendue du code vidéo incohérente")
     require(abs(unwrapped(first.clip, start.source) - start.source) <= 100,
