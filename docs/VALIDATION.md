@@ -25,6 +25,23 @@ Le test `--floating-compare-test` utilise une vidéo dédiée placée sous la fe
 
 Après intégration de l’extension, les cinq parcours passent à nouveau. Le contrôle de suivi et de plein écran se trouve dans `local/cache/window-test-12448.log`. Les quatre journaux du processus 54260 sous `runs/sources-20261227-*` couvrent la démo autonome, la diffusion complète, puis la comparaison flottante par GPU et par Windows. Les 12 contrôles CTest réussissent, dont le [test des formats et des demandes](../tests/game_frame_tests.cpp) qui couvre RGBA8 et BGRA8 linéaires et sRGB, alpha, état du périphérique, tailles impaires, adaptateurs et fermeture du dernier lecteur. Les essais du moteur T1 à T4, les séries de 20, 50 et 100 passes, la gestion d’un échec d’export et la reprise après perte simulée du périphérique passent également.
 
+<a id="jeux-explicites"></a>
+
+## Jeux DirectX 12 et Vulkan par ReShade
+
+Le 27 décembre 2026, sur la même RTX 4090, trois installations de test isolées ont chargé le même module x64 avec ReShade 6.8.0. Les trois versions de Gate Run dessinent la même scène. Elles ne publient elles-mêmes aucune texture à DLSS5IT. Le [scénario de contrôle](../tests/game_capture_test.hpp) ouvre la fenêtre flottante, gèle le jeu, compare les captures brutes de la même zone de 480 × 270 et vérifie que le modèle modifie le résultat.
+
+| Jeu | Pixels RVB identiques à Windows | Pixels modifiés par le modèle | Arrêt du partage, jeu encore actif |
+|---|---:|---:|---:|
+| [DirectX 12](../tests/sources/game_dx12.hpp) | 129 600 / 129 600 | 128 078 | 110 ms |
+| [Vulkan](../tests/sources/game_vk.hpp) Mailbox, 60 images/s | 129 600 / 129 600 | 121 410 | 94 ms |
+| Vulkan FIFO | 129 600 / 129 600 | 117 929 | 94 ms |
+| DirectX 11, contrôle de non-régression | 129 600 / 129 600 | 118 397 | 78 ms |
+
+Le partage est absent avant l’ouverture. La bascule vers Windows et la reconnexion en mouvement réussissent. Une nouvelle génération est détectée au redimensionnement, en plein écran sans bordure à 3 840 × 2 160 et au retour à 800 × 450. L’égalité pixel à pixel concerne le recadrage figé. Les [mesures de latence](LATENCE.md#jeux-explicites) portent sur des images entières en mouvement, en suivi puis en plein écran.
+
+Les journaux locaux se trouvent sous `runs/sources-20261227-*/1-game/ui-test.log`. Les identifiants des lecteurs sont 56604 (DX12), 62952 (Mailbox), 42580 (DX11) et la série `120503-794-38648` pour FIFO. Les tests ne couvrent pas les jeux commerciaux, le HDR, le plein écran exclusif ni les chaînes de présentation protégées. [Reproduire les essais](FLUX-GPU.md#gate-run).
+
 <a id="jeu-d3d11"></a>
 
 ## Capture d’un jeu Direct3D 11 par ReShade

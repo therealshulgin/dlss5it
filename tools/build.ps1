@@ -4,7 +4,8 @@ param(
     [switch]$GpuTests,
     [switch]$Studio,
     [switch]$Optical,
-    [switch]$ReShade
+    [switch]$ReShade,
+    [switch]$Vulkan
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -19,10 +20,12 @@ $build = Join-Path $root "build/$Config-$ngx"
 if ($Studio) { & (Join-Path $PSScriptRoot 'get-imgui.ps1') }
 if ($Optical) { & (Join-Path $PSScriptRoot 'get-nvof.ps1') }
 if ($ReShade) { & (Join-Path $PSScriptRoot 'get-reshade-sdk.ps1') }
+if ($Vulkan) { & (Join-Path $PSScriptRoot 'get-vulkan.ps1') }
+$vk = if ($Vulkan) { 'ON' } else { 'OFF' }
 $game = if ($ReShade) { 'ON' } else { 'OFF' }
 $flow = if ($Optical) { 'ON' } else { 'OFF' }
 $interactive = if ($Studio) { 'ON' } else { 'OFF' }
-& $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A x64 "-DLENS_NGX=$ngx" "-DLENS_STUDIO=$interactive" "-DLENS_OPTICAL=$flow" "-DLENS_RESHADE=$game"
+& $cmake -S $root -B $build -G 'Visual Studio 17 2022' -A x64 "-DLENS_NGX=$ngx" "-DLENS_STUDIO=$interactive" "-DLENS_OPTICAL=$flow" "-DLENS_RESHADE=$game" "-DLENS_VULKAN=$vk"
 if ($LASTEXITCODE) { throw 'Configure failed' }
 & $cmake --build $build --config $Config --parallel 1
 if ($LASTEXITCODE) { throw 'Build failed' }

@@ -22,7 +22,7 @@
 
 *These screenshots show the development build. The [1.1 download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) uses the previous theme. The two features below require a [local build](#build).*
 
-- **Direct GPU input** reads a shared texture from a compatible app or the optional [ReShade add-on for DirectX 11 games](#game-capture). To try it without modifying a game, run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. Watch the status bar switch between **Direct GPU** and **Windows capture**.
+- **Direct GPU input** reads a shared texture from a compatible app or the optional [ReShade add-on for DirectX 11, DirectX 12 and Vulkan games](#game-capture). To try it without modifying a game, run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. Watch the status bar switch between **Direct GPU** and **Windows capture**.
 - **Compare passes in Live.** Turn on **Compare** to see how the picture changes between passes. Try the split view on a moving scene or freeze a frame to inspect a small detail. The [same controls](docs/STUDIO.md#comparer) work in the floating window, tracked window and full screen.
 
 DLSS5IT opens directly in **Live**. Choose **Floating window → Open window**. A second window opens alongside the controls. Drag it over part of a game or video and compare the result with the original right next to it. Neural rendering runs in DLSS5IT. The default Windows capture path requires no changes to the game.
@@ -86,21 +86,27 @@ Set-Location dlss5it
 
 ### Direct GPU capture for games
 
-Use this optional path only with **64-bit DirectX 11 games** that explicitly allow ReShade and third-party add-ons. Start with a windowed or borderless SDR game that already has **ReShade 6.8.0 with full add-on support**. For games with anti-cheat or restrictions on add-ons, keep using Windows capture.
+The local build includes one optional add-on for **64-bit DirectX 11, DirectX 12 and Vulkan games**. Use it only with games that explicitly allow ReShade and third-party add-ons. Start with a windowed or borderless SDR game that already has **ReShade 6.8.0 with full add-on support** configured for that game. For games with anti-cheat or restrictions on add-ons, keep using Windows capture.
 
-After the NGX setup above, run this from the source directory. The [SDK script](tools/get-reshade-sdk.ps1) checks the pinned headers and license. The build leaves ReShade installation and game files untouched.
+After the NGX setup above, run this from the source directory.
 
 ```powershell
-.\tools\build.ps1 -Studio -ReShade -Config Release
+.\tools\build.ps1 -Studio -ReShade -Vulkan
 ```
 
-1. Close the game. From `build\Release-ON\Release\`, copy **only** `DLSS5IT-Game.addon64` and `LICENSE-ReShade.txt` next to the game's ReShade runtime. Keep `lens-nvngx.dll` beside DLSS5IT and the NVIDIA model in [its private folder](#add-your-own-dll). Never copy either DLL into the game.
+Omit `-Vulkan` for DirectX 11 and 12 only. The scripts verify the [ReShade SDK files](tools/get-reshade-sdk.ps1) and optional [Vulkan headers and shader compiler](tools/get-vulkan.ps1) locally. The Vulkan build requires the Windows Vulkan loader from the GPU driver. The build leaves game files and system settings untouched.
+
+1. Close the game. From `build\Release-ON\Release\`, copy **only** `DLSS5IT-Game.addon64` and `LICENSE-ReShade.txt` next to the game's local ReShade runtime or into its game-specific add-on directory. For Vulkan, keep the layer scoped to this game and leave `dxgi.dll` out of the setup. Keep `lens-nvngx.dll` beside DLSS5IT and `nvngx_dlssnr.dll` in [its private folder](#add-your-own-dll). Never copy either DLL into the game.
 2. Launch the game and check that **DLSS5IT** appears in ReShade's add-on list. Close the ReShade overlay because it can appear in the captured image. Run the freshly built **DLSS5IT.exe** on the same GPU, under the same Windows account and session.
 3. In **Live → Track window**, select the game's rendering window, turn on **Rendering → Prefer direct GPU input** and click **Start tracking**. Let the game draw several frames. **Ctrl + Alt + L** brings the panel back. Check the status bar for **Direct GPU**.
 
-The add-on shares the game's final image on demand. It accepts a single-sample SDR RGBA8 or BGRA8 back buffer matching the client size. DLSS5IT falls back to **Windows capture** if the shared texture is missing or incompatible. Turn off **Prefer direct GPU input** to force Windows capture, or press **Ctrl + Alt + X** to stop. To uninstall, close the game and remove only the two files you added.
+The add-on shares frames on demand. DirectX capture includes the ReShade overlay, while Vulkan records its copy before ReShade effects. It accepts an unprotected, single-sample SDR RGBA8 or BGRA8 back buffer matching the client size. DirectX 12 and Vulkan also need GPU texture sharing with Direct3D 11 on the same adapter. Vulkan requires a copyable swap chain in the sRGB color space, Win32 external memory and timeline semaphores. See the [API requirements and troubleshooting guide](docs/FLUX-GPU.md#jeux) in French.
 
-The [French setup guide](docs/FLUX-GPU.md#jeux) covers compatible formats, floating-window crops, troubleshooting and the [Gate Run](tests/sources/game.cpp) test game. The optional [one-frame queue](docs/FLUX-GPU.md#file-dxgi) is off by default. It affects the game's D3D11 device while sharing. To try it, close the game and add `LimitFrameQueue=1` under `[DLSS5IT]` in its ReShade configuration. Use `0` to disable it. See [measurements on the test game](docs/LATENCE.md#gate-run) for frame rates and presentation delays.
+DLSS5IT falls back to **Windows capture** if the shared texture is missing or incompatible. Turn off **Prefer direct GPU input** to force Windows capture, or press **Ctrl + Alt + X** to stop. To uninstall, close the game and remove only the two files you added.
+
+**DirectX 11 only.** The optional [one-frame queue](docs/FLUX-GPU.md#file-dxgi) is off by default. It affects the game's D3D11 device while sharing. To try it, close the game and add `LimitFrameQueue=1` under `[DLSS5IT]` in its ReShade configuration. Use `0` to disable it.
+
+For a controlled test, [set up Gate Run](docs/FLUX-GPU.md#gate-run) in a separate directory for each API. Use `tools\sources.ps1` with `-GameApi DX12` for `GateRun12.exe` or `-GameApi Vulkan` for `GateRunVk.exe`. The Vulkan test uses a local `ReShade.ini` and the official `ReShade64.json` and `ReShade64.dll` for that process only. See the [DirectX 11](docs/LATENCE.md#gate-run) and [DirectX 12 and Vulkan](docs/LATENCE.md#jeux-explicites) test notes.
 
 ## Add your own DLL
 

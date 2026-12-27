@@ -2,6 +2,55 @@
 
 [Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole initial](PERFORMANCES.md)
 
+<a id="jeux-explicites"></a>
+
+## Gate Run · DirectX 12 et Vulkan
+
+**En 1080p, les 540 images DirectX 12 et les 540 images Vulkan Mailbox à 58 images/s sont passées sous 20 ms en capture directe.** Vulkan en FIFO reste à 22,55 ms de médiane. Les deux essais Mailbox à 60 images/s divergent fortement. Le plafond de 58 images/s est un réglage du jeu de test sur cet écran à 60 Hz. L’extension laisse au jeu le choix de la présentation et de sa cadence.
+
+Banc du 27 décembre 2026 sur RTX 4090, pilote 621.01, Windows 11, écran 4K SDR à 60 Hz et ReShade 6.8.0. [Gate Run](../tests/sources/game.cpp) dessine la même scène animée sur les deux API. Une passe neuronale à résolution native, sans historique, stabilisation, mouvement ni masque HUD. **Bureau à distance** reste coché pour isoler la même fenêtre. Les [contrôles de pixels et de reprise](VALIDATION.md#jeux-explicites) sont indépendants du chronométrage.
+
+### Suivi de la zone cliente complète à 1 920 × 1 080
+
+Les durées sont en millisecondes. Chaque paire indique la médiane puis le 95e percentile. Le débit correspond aux images distinctes présentées par DLSS5IT. Les colonnes Windows et GPU utilisent les mêmes réglages du jeu pour chaque ligne.
+
+| Configuration du jeu | Windows, médiane / p95 | GPU direct, médiane / p95 | GPU sous 20 ms | Images/s GPU |
+|---|---:|---:|---:|---:|
+| DirectX 12, file limitée à une image | 25,43 / 30,83 | **6,34 / 8,12** | 540 / 540 | 59,99 |
+| Vulkan Mailbox, plafond 58 | 20,43 / 28,83 | **6,44 / 8,48** | 540 / 540 | 57,99 |
+| Vulkan FIFO | 58,47 / 64,10 | 22,55 / 24,74 | 0 / 360 | 60,00 |
+| Vulkan Mailbox, plafond 60, essai A | 41,18 / 45,42 | 8,36 / 10,12 | 180 / 180 | 60,03 |
+| Vulkan Mailbox, plafond 60, essai B | 26,80 / 32,12 | 39,31 / 41,19 | 0 / 180 | 59,98 |
+
+Le débit seul masque le retard de l’essai B. À l’acquisition, l’âge médian de l’image GPU passe de 2,96 à 33,54 ms alors que la durée GPU mesurée dans DLSS5IT reste voisine de 4,5 ms. Pour les trois répétitions à 58 images/s, les médianes de bout en bout entre les deux présentations sont de 6,33, 6,61 et 6,44 ms. Le mode, la cadence et la phase par rapport au rafraîchissement peuvent compter. Ce banc ne permet pas de prédire le meilleur plafond sur un autre écran.
+
+### Plein écran sans bordure à 3 840 × 2 160
+
+| Configuration du jeu | Windows, médiane / p95 | GPU direct, médiane / p95 | GPU sous 20 ms | Images/s GPU |
+|---|---:|---:|---:|---:|
+| DirectX 12, file limitée à une image | 35,51 / 43,68 | 13,86 / 15,34 | 540 / 540 | 60,02 |
+| Vulkan Mailbox, plafond 58 | 29,84 / 41,70 | 14,29 / 16,50 | 539 / 540 | 58,00 |
+| Vulkan FIFO | 69,07 / 75,87 | 29,88 / 31,87 | 0 / 360 | 59,88 |
+| Vulkan Mailbox, plafond 60, essai A | 52,82 / 60,33 | 19,67 / 28,51 | 122 / 180 | 59,82 |
+| Vulkan Mailbox, plafond 60, essai B | 69,59 / 74,44 | 16,38 / 19,29 | 176 / 180 | 60,02 |
+
+### Ce que mesure le banc
+
+Le [scénario](../tests/game_benchmark.hpp) lit le code de chaque image et associe deux horodatages QPC. Le premier précède immédiatement `Present` ou `vkQueuePresentKHR` dans le jeu, le second précède `Present` dans DLSS5IT. Le délai exclut la simulation, les entrées, la présentation finale par Windows, la dalle et l’éventuelle diffusion à distance. Les séries courtes portent sur le jeu du dépôt. Un jeu tiers plus lourd doit être mesuré séparément.
+
+[DirectX 12](../tests/sources/game_dx12.hpp) utilise une chaîne DXGI avec objet d’attente, une image en file et `Present(1,0)`. [Vulkan](../tests/sources/game_vk.hpp) utilise deux tampons en FIFO ou trois en Mailbox avec un minuteur avant la simulation. Son indicateur `queue=1` désigne la soumission graphique du jeu. Il ne donne pas la profondeur de la file de présentation. Voir les [modes de présentation Vulkan](https://docs.vulkan.org/refpages/latest/refpages/source/VkPresentModeKHR.html).
+
+Après préchauffage, chaque essai mesure 180 codes distincts par couple mode/entrée, soit 720 au total. Ordre des mesures en suivi, GPU puis Windows, et en plein écran, Windows puis GPU. Retour au suivi puis arrêt du partage. La médiane et le p95 par rang sont recalculés sur l’ensemble des observations de chaque configuration. Les essais A et B restent séparés pour rendre la dispersion visible.
+
+Pour reproduire ces séries, suivre le [guide Gate Run](FLUX-GPU.md#gate-run) avec `--game-benchmark`. Le journal indique le nom du CSV dans `local/cache`. Le [script de calcul](../tools/game-report.ps1) vérifie les marqueurs et recalcule les durées à partir des compteurs. Regrouper uniquement des traces de même API, même cadence et même mode. Exemple pour les trois séries Mailbox à 58 images/s sur la machine de test.
+
+```powershell
+$traces = 45748,57508,63808 | ForEach-Object { "local/cache/game-present-$_.csv" }
+.\tools\game-report.ps1 -Path $traces | Format-Table
+```
+
+Les autres identifiants locaux sont 21256, 30612 et 53308 pour DirectX 12, 57812 et 35752 pour FIFO, 52864 et 64208 pour Mailbox à 60 images/s. Les CSV restent locaux.
+
 <a id="gate-run"></a>
 
 ## Gate Run · capture directe d’un jeu Direct3D 11

@@ -4,6 +4,10 @@
 #include "game_frame.hpp"
 #include "game_request.hpp"
 #include <reshade.hpp>
+#include "game_dx12.hpp"
+#ifdef LENS_VULKAN
+#include "game_vulkan.hpp"
+#endif
 
 namespace {
 using Runtime = reshade::api::effect_runtime;
@@ -42,24 +46,47 @@ struct Capture {
 
 struct __declspec(uuid("8306afa6-8240-40be-829e-424ac35ec52b")) SharedGame {
     std::unique_ptr<Capture> capture;
+    std::unique_ptr<lens::GameDx12> dx12;
     ULONGLONG nextCheck=0;
     LUID gpu{};
     bool identified=false, announced=false, failed=false;
 
     void stop() {
         capture.reset();
+        dx12.reset();
         if (announced) reshade::log::message(Level::info,"DLSS5IT stopped sharing.");
         announced=false;
     }
 
     void present(Runtime* runtime) {
         const auto now=GetTickCount64();
-        if (!capture && now<nextCheck) return;
+        if (!capture && !dx12 && now<nextCheck) return;
         const auto start=lens::feed::detail::now();
         const auto window=static_cast<HWND>(runtime->get_hwnd());
         if (!window) { stop(); return; }
         const auto handle=runtime->get_current_back_buffer().handle;
         if (!handle) { stop(); return; }
+        if (runtime->get_device()->get_api()==reshade::api::device_api::d3d12) {
+            if (now>=nextCheck) {
+                nextCheck=now+150;
+                auto* dev=runtime->get_device();
+                if (!dev->get_property(reshade::api::device_properties::adapter_luid,&gpu))
+                    throw std::runtime_error("Missing D3D12 adapter LUID");
+                const auto d=dev->get_resource_desc({handle});
+                if (!lens::feed::requested(window,gpu,d.texture.width,d.texture.height)) {
+                    stop();
+                    failed=false;
+                    return;
+                }
+                if (!dx12) dx12=std::make_unique<lens::GameDx12>(window,gpu,runtime);
+            }
+            if (dx12->present(runtime,start) && !announced) {
+                reshade::log::message(Level::info,"DLSS5IT sharing D3D12 frames on demand.");
+                announced=true;
+                failed=false;
+            }
+            return;
+        }
         // D3D11 native resources are COM interfaces. Borrow only for this
         // callback so a resize can release the original swap-chain buffers.
         Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
@@ -96,7 +123,8 @@ struct __declspec(uuid("8306afa6-8240-40be-829e-424ac35ec52b")) SharedGame {
 };
 
 void start(Runtime* runtime) noexcept {
-    if (runtime->get_device()->get_api()!=reshade::api::device_api::d3d11) return;
+    const auto api=runtime->get_device()->get_api();
+    if (api!=reshade::api::device_api::d3d11 && api!=reshade::api::device_api::d3d12) return;
     try { runtime->create_private_data<SharedGame>(); }
     catch (...) { reshade::log::message(Level::warning,"DLSS5IT initialization failed."); }
 }
@@ -126,10 +154,17 @@ void stop(Runtime* runtime) noexcept {
 
 extern "C" {
 __declspec(dllexport) const char* NAME="DLSS5IT";
-__declspec(dllexport) const char* DESCRIPTION="Share D3D11 SDR frames while DLSS5IT is capturing this window.";
+__declspec(dllexport) const char* DESCRIPTION="Share SDR frames while DLSS5IT is capturing this window.";
 
 __declspec(dllexport) bool AddonInit(HMODULE addon, HMODULE host) {
     if (!reshade::register_addon(addon,host)) return false;
+#ifdef LENS_VULKAN
+    reshade::register_event<Event::create_swapchain>(lens::vkgame::creating);
+    reshade::register_event<Event::init_swapchain>(lens::vkgame::init);
+    reshade::register_event<Event::destroy_swapchain>(lens::vkgame::destroy);
+    reshade::register_event<Event::present>(lens::vkgame::present);
+    reshade::register_event<Event::finish_present>(lens::vkgame::finish);
+#endif
     reshade::register_event<Event::init_effect_runtime>(start);
     reshade::register_event<Event::reshade_present>(render);
     reshade::register_event<Event::destroy_effect_runtime>(stop);
@@ -137,6 +172,13 @@ __declspec(dllexport) bool AddonInit(HMODULE addon, HMODULE host) {
 }
 
 __declspec(dllexport) void AddonUninit(HMODULE addon, HMODULE host) {
+#ifdef LENS_VULKAN
+    reshade::unregister_event<Event::finish_present>(lens::vkgame::finish);
+    reshade::unregister_event<Event::present>(lens::vkgame::present);
+    reshade::unregister_event<Event::destroy_swapchain>(lens::vkgame::destroy);
+    reshade::unregister_event<Event::init_swapchain>(lens::vkgame::init);
+    reshade::unregister_event<Event::create_swapchain>(lens::vkgame::creating);
+#endif
     reshade::unregister_event<Event::destroy_effect_runtime>(stop);
     reshade::unregister_event<Event::reshade_present>(render);
     reshade::unregister_event<Event::init_effect_runtime>(start);

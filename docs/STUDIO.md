@@ -8,7 +8,7 @@ La [compilation de développement](../README.md#build) regroupe toutes les comma
 
 ### Choisir l’entrée GPU directe
 
-Pour un **jeu DirectX 11 x64 en SDR** qui autorise les extensions, suivre le [guide ReShade](FLUX-GPU.md#jeux). Ouvrir **Fenêtre suivie**, choisir le jeu et lancer le suivi. En plein écran sans bordure, la zone cliente peut couvrir tout l’écran. Avec **Bureau à distance**, une fenêtre flottante contenue dans cette zone peut lire le même flux GPU. Une capture du bureau complet utilise Windows. Le modèle reste dans DLSS5IT.
+Pour un **jeu DirectX 11, DirectX 12 ou Vulkan x64 en SDR** qui autorise les extensions, suivre le [guide ReShade](FLUX-GPU.md#jeux). Ouvrir **Fenêtre suivie**, choisir le jeu et lancer le suivi. En plein écran sans bordure, la zone cliente peut couvrir tout l’écran. Avec **Bureau à distance**, une fenêtre flottante contenue dans cette zone peut lire le même flux GPU. Une capture du bureau complet utilise Windows. Le modèle reste dans DLSS5IT.
 
 Ouvrir **DLSS5IT-Source.exe** à côté de **DLSS5IT.exe**, puis choisir **Fenêtre suivie → DLSS5IT Source → Suivre la fenêtre**. La case **Priorité au GPU direct** est cochée à chaque démarrage. La décocher pour forcer la capture Windows pendant cette session. La barre d’état indique la voie utilisée lorsque le panneau est visible. **Ctrl + Alt + L** rappelle le panneau s’il est réduit.
 

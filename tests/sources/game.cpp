@@ -1,4 +1,4 @@
-// Gate Run. Standalone D3D11 game and deterministic --test flight.
+// Gate Run. Same scene and timing markers on three standalone renderers.
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -11,6 +11,12 @@
 #include <cmath>
 #include <string>
 #include <string_view>
+#if defined(GATE_DX12)
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#elif defined(GATE_VULKAN)
+#include "game_vk_includes.hpp"
+#endif
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -27,10 +33,15 @@ static_assert(sizeof(Frame)==64);
 // Benchmark-only time codes use the same scanline as the marked video.
 // The game knows only its own Present timestamps, never the capture path.
 bool measuring=false;
-ID3D11Device* benchmarkDevice=nullptr;
+bool automatic=false;
+#ifdef GATE_VULKAN
+bool mailbox=false;
+UINT mailboxFps=60;
+#endif
 LONGLONG presented[65536]{};
 UINT sequence=0;
 
+#if !defined(GATE_VULKAN)
 constexpr char shader[]=R"(
 cbuffer Scene : register(b0) {
     float2 resolution; float travel; float pilot;
@@ -156,6 +167,23 @@ ComPtr<ID3DBlob> compile(const char* entry,const char* profile) {
     check(hr);
     return code;
 }
+#endif
+#if defined(GATE_DX12)
+#include "game_dx12.hpp"
+constexpr auto apiLabel=L"DX12";
+#elif defined(GATE_VULKAN)
+#include "game_vk.hpp"
+constexpr auto apiLabel=L"Vulkan";
+#else
+constexpr auto apiLabel=L"DX11";
+ID3D11Device* benchmarkDevice=nullptr;
+UINT gameQueueLength() {
+    ComPtr<IDXGIDevice1> dxgi;
+    UINT latency=0;
+    if (benchmarkDevice && SUCCEEDED(benchmarkDevice->QueryInterface(IID_PPV_ARGS(&dxgi))) &&
+        SUCCEEDED(dxgi->GetMaximumFrameLatency(&latency))) return latency;
+    return 0;
+}
 class Display {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
@@ -222,16 +250,17 @@ public:
     }
 };
 
+#endif
 float route(float x) { return 270+103*std::sin(x*.0039f)+43*std::sin(x*.0086f); }
 struct Flight {
     bool up=false,down=false,started=false,paused=false;
     Frame f{};
     Flight() { f.y=route(175); step(0,false); }
-    void step(float dt,bool automatic) {
+    void step(float dt,bool autopilot) {
         if (paused || f.lost) return;
-        if (!automatic && !started) dt=0;
+        if (!autopilot && !started) dt=0;
         f.travel+=dt*std::min(300.f,205.f+f.travel*.012f);
-        if (automatic) {
+        if (autopilot) {
             f.y=route(f.travel+175);
             f.velocity=130*std::cos((f.travel+175)*.0039f);
         } else {
@@ -249,7 +278,6 @@ struct Flight {
         }
     }
 } game;
-bool automatic=false;
 void fullscreen(HWND win) {
     static WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
     const auto style=GetWindowLongPtrW(win,GWL_STYLE);
@@ -268,13 +296,7 @@ void fullscreen(HWND win) {
 }
 LRESULT CALLBACK events(HWND win,UINT msg,WPARAM key,LPARAM data) {
     if (msg==WM_APP+124 && measuring && key<65536) return LRESULT(presented[key]);
-    if (msg==WM_APP+125 && benchmarkDevice) {
-        ComPtr<IDXGIDevice1> dxgi;
-        UINT latency=0;
-        if (SUCCEEDED(benchmarkDevice->QueryInterface(IID_PPV_ARGS(&dxgi))) &&
-            SUCCEEDED(dxgi->GetMaximumFrameLatency(&latency))) return latency;
-        return 0;
-    }
+    if (msg==WM_APP+125 && measuring) return gameQueueLength();
     if (msg==WM_DESTROY) { PostQuitMessage(0); return 0; }
     if (msg==WM_DPICHANGED && (GetWindowLongPtrW(win,GWL_STYLE)&WS_OVERLAPPEDWINDOW)) {
         const auto& r=*reinterpret_cast<const RECT*>(data);
@@ -302,6 +324,18 @@ LRESULT CALLBACK events(HWND win,UINT msg,WPARAM key,LPARAM data) {
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int) try {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     measuring=std::wstring_view(args)==L"--benchmark";
+#ifdef GATE_VULKAN
+    mailbox=std::wstring_view(args)==L"--mailbox" || GetEnvironmentVariableW(L"DLSS5IT_TEST_MAILBOX",nullptr,0)>0;
+    wchar_t cap[16]{};
+    const auto length=GetEnvironmentVariableW(L"DLSS5IT_TEST_MAILBOX_FPS",cap,16);
+    if (mailbox && length) {
+        if (length>=16) throw std::runtime_error("Invalid Mailbox frame rate");
+        wchar_t* end=nullptr;
+        const auto fps=wcstoul(cap,&end,10);
+        if (*end || fps<30 || fps>240) throw std::runtime_error("Invalid Mailbox frame rate");
+        mailboxFps=UINT(fps);
+    }
+#endif
     automatic=measuring || std::wstring_view(args)==L"--test";
     WNDCLASSW cls{};
     cls.hInstance=instance;
@@ -326,13 +360,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int) try {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+#ifdef GATE_VULKAN
+        if (mailbox) display.pace();
+#endif
         const auto now=Clock::now();
         game.step(std::min(.05f,std::chrono::duration<float>(now-previous).count()),automatic);
         previous=now;
         const auto& f=game.f;
         const auto mode=f.lost ? L"Crashed - R to retry" : game.paused ? L"Paused" :
                         automatic ? L"Autopilot" : L"Up / Down or W / S";
-        const auto title=L"Gate Run  |  "+std::to_wstring(int(f.score))+L"  |  "+mode+
+        const auto title=std::wstring(L"Gate Run ")+apiLabel+L"  |  "+std::to_wstring(int(f.score))+L"  |  "+mode+
                          L"  |  Space pause   R restart   F11 fullscreen";
         if (last!=title) { SetWindowTextW(win,title.c_str()); last=title; }
         RECT r{};

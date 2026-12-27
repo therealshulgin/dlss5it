@@ -13,7 +13,10 @@ param(
     [switch] $WindowsFirst,
     [switch] $Check,
     [string] $CompareApp,
-    [string] $GameDirectory
+    [string] $GameDirectory,
+    [ValidateSet('DX11','DX12','Vulkan')] [string] $GameApi='DX11',
+    [switch] $VulkanMailbox,
+    [ValidateRange(30,240)] [int] $VulkanFps=60
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -27,6 +30,8 @@ $playerHash = 'C843D906C1FA1FEFA672E99CFD218041D229EF7598BCE720465FE7A0905F3A4B'
 $null = New-Item -ItemType Directory -Force $cache
 $shortFloating = $Argument -cin @('--benchmark-float-latency-quick','--benchmark-float-latency-single-quick')
 if ($DirectGpu -and ($Source.Count -ne 1 -or $Source[0] -ne 'video')) { throw 'DirectGpu nécessite -Source video.' }
+if ($VulkanMailbox -and ($Source -notcontains 'game' -or $GameApi -ne 'Vulkan')) { throw 'VulkanMailbox nécessite -Source game -GameApi Vulkan.' }
+if ($PSBoundParameters.ContainsKey('VulkanFps') -and !$VulkanMailbox) { throw 'VulkanFps nécessite -VulkanMailbox.' }
 if ($WindowsFirst -and !($CompareApp -and $DirectGpu)) { throw 'WindowsFirst nécessite -CompareApp et -DirectGpu.' }
 if ('gpu' -in $Source -and ($Check -or $Argument -ne '--gpu-source-test')) { throw 'Utiliser -Source gpu -Argument --gpu-source-test.' }
 if ('game' -in $Source -and ($Check -or $Source.Count -ne 1 -or $Argument -notin '--game-capture-test','--game-benchmark' -or !$GameDirectory)) {
@@ -206,8 +211,9 @@ function Invoke-LensSource([string]$Kind,[string]$Folder) {
         $arguments=@(('"{0}"' -f (Join-Path $root 'docs/images/live.png')))
     }
     if ($Kind -eq 'game') {
-        $binary=(Resolve-Path -LiteralPath (Join-Path $GameDirectory 'GateRun.exe')).Path
-        foreach ($name in 'GateRun.exe','DLSS5IT-Game.addon64') {
+        $gameExe=switch ($GameApi) { DX11 {'GateRun.exe'} DX12 {'GateRun12.exe'} Vulkan {'GateRunVk.exe'} }
+        $binary=(Resolve-Path -LiteralPath (Join-Path $GameDirectory $gameExe)).Path
+        foreach ($name in $gameExe,'DLSS5IT-Game.addon64') {
             $expected=Get-FileHash -LiteralPath (Join-Path (Split-Path $App) $name)
             if ((Get-FileHash -LiteralPath (Join-Path $GameDirectory $name)).Hash -ne $expected.Hash) {
                 throw "Version de test différente de la compilation indiquée pour $name"
@@ -216,6 +222,19 @@ function Invoke-LensSource([string]$Kind,[string]$Folder) {
         $arguments=if ($Argument -eq '--game-benchmark') { '--benchmark' } else { '--test' }
     }
     $variables = @{}
+    if ($Kind -eq 'game' -and $GameApi -eq 'Vulkan') {
+        # Restrict the optional layer to this fixture process. Never register
+        # the layer system-wide or change the environment of the reader.
+        foreach ($file in 'ReShade64.json','ReShade64.dll','ReShade.ini') {
+            if (!(Test-Path -LiteralPath (Join-Path $GameDirectory $file) -PathType Leaf)) {
+                throw "Gate Run Vulkan nécessite $file dans $GameDirectory."
+            }
+        }
+        $variables.VK_LAYER_PATH=(Resolve-Path -LiteralPath $GameDirectory).Path
+        $variables.VK_INSTANCE_LAYERS='VK_LAYER_reshade'
+        $variables.DLSS5IT_TEST_MAILBOX=if ($VulkanMailbox) { '1' } else { $null }
+        $variables.DLSS5IT_TEST_MAILBOX_FPS=if ($VulkanMailbox) { "$VulkanFps" } else { $null }
+    }
     if ($DirectGpu) { $variables.DLSS5IT_TEST_SOURCE_GPU='1' }
     if ($FixtureMouse) { $variables.DLSS5IT_FIXTURE_MOUSE='1' }
     if ($Kind -eq 'video' -and !$Check -and $shortFloating) {
@@ -276,7 +295,7 @@ HideMenu = TRUE
         }
         $trace = Join-Path $Folder 'source.log'
         "$Kind pid=$($target.Id) hwnd=$window $([LensTestTarget]::Describe($window))" | Tee-Object -FilePath $trace
-        if ($Kind -eq 'game') { "Gate Run $arguments" | Tee-Object -FilePath $trace -Append }
+        if ($Kind -eq 'game') { "Gate Run $GameApi $arguments" | Tee-Object -FilePath $trace -Append }
         if ($isEmulator -and [LensTestTarget]::Caption($window) -notlike 'grid - Snes9x*') {
             throw 'Snes9x démarré sans la carte de test'
         }

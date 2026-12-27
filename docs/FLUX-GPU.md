@@ -4,9 +4,9 @@ DLSS5IT peut lire une texture D3D11 partagée avant la composition du bureau Win
 
 <a id="jeux"></a>
 
-## Jeux DirectX 11 avec ReShade
+## Jeux DirectX 11, DirectX 12 et Vulkan avec ReShade
 
-Utilisez cette intégration locale avec un jeu **Windows x64, DirectX 11, SDR**, en fenêtre ou en plein écran sans bordure. Le jeu doit autoriser ReShade et les extensions tierces. Ce guide suppose que **ReShade 6.8.0 avec prise en charge complète des extensions** (*full add-on support*) est déjà installé pour ce jeu. Si le jeu utilise un système anti-triche ou si les règles sont incertaines, gardez la capture Windows sans ajouter de fichiers au jeu.
+La même extension locale prend en charge les trois API pour les jeux **Windows x64 en SDR**, en fenêtre ou en plein écran sans bordure. Le jeu doit autoriser ReShade et les extensions tierces. Ce guide suppose que **ReShade 6.8.0 avec prise en charge complète des extensions** (*full add-on support*) est déjà configuré pour ce jeu. Si le jeu utilise un système anti-triche ou si les règles sont incertaines, gardez la capture Windows sans ajouter de fichiers au jeu.
 
 ### Compiler et activer
 
@@ -14,12 +14,12 @@ Utilisez cette intégration locale avec un jeu **Windows x64, DirectX 11, SDR**,
 
    ```powershell
    .\tools\get-ngx.ps1
-   .\tools\build.ps1 -Studio -ReShade -Config Release
+   .\tools\build.ps1 -Studio -ReShade -Vulkan
    ```
 
-   Le [script du SDK ReShade](../tools/get-reshade-sdk.ps1) vérifie les empreintes SHA-256 de huit en-têtes et de la licence de la version 6.8.0. Il récupère les fichiers manquants dans `local\reshade-6.8.0\`. L’option `-Offline` de ce script permet de contrôler le dossier sans téléchargement. La compilation n’installe ni ReShade ni l’extension.
-2. Fermez le jeu. Depuis `build\Release-ON\Release\`, copiez uniquement **`DLSS5IT-Game.addon64`** et **`LICENSE-ReShade.txt`** à côté du module ReShade de ce jeu. N’écrasez aucun fichier d’une autre extension. Conservez `lens-nvngx.dll` à côté de `DLSS5IT.exe` et le [modèle NVIDIA personnel](../README.md#add-your-own-dll) dans `local\model\nvngx_dlssnr.dll` du dépôt. Ne copiez aucune de ces deux DLL dans le jeu.
-3. Lancez le jeu en DirectX 11. Vérifiez que **DLSS5IT** figure dans la liste des extensions actives de ReShade. Fermez le menu ReShade, qui peut apparaître dans l’image partagée.
+   Avec `-ReShade` seul, l’extension gère DirectX 11 et 12. Le [script du SDK ReShade](../tools/get-reshade-sdk.ps1) vérifie les empreintes SHA-256 des en-têtes et de la licence dans `local\reshade-6.8.0\`. L’option `-Vulkan` ajoute la troisième API au même fichier. Le [script Vulkan](../tools/get-vulkan.ps1) prépare les en-têtes et le compilateur de shaders DXC dans `local\vulkan\`. Il nécessite le chargeur `vulkan-1.dll` du pilote graphique. Les deux scripts récupèrent les dépendances manquantes et acceptent individuellement `-Offline`. La compilation n’installe ni ReShade ni l’extension et n’enregistre aucune couche Vulkan dans Windows.
+2. Fermez le jeu. Depuis `build\Release-ON\Release\`, copiez uniquement **`DLSS5IT-Game.addon64`** et **`LICENSE-ReShade.txt`** à côté du module ReShade local ou dans le dossier des extensions configuré pour ce jeu. N’écrasez aucun fichier d’une autre extension. En Vulkan, limitez la couche ReShade au jeu ciblé, sans activation globale ni ajout de `dxgi.dll`. Conservez `lens-nvngx.dll` à côté de `DLSS5IT.exe` et le [modèle NVIDIA personnel](../README.md#add-your-own-dll) dans `local\model\nvngx_dlssnr.dll` du dépôt. Ne copiez aucune de ces deux DLL dans le jeu.
+3. Lancez le jeu avec l’API choisie. Vérifiez que **DLSS5IT** figure dans la liste des extensions actives de ReShade. Fermez le menu ReShade, qui peut apparaître dans l’image partagée.
 4. Lancez `build\Release-ON\Release\DLSS5IT.exe` dans la même session Windows, sous le même compte et sur le même GPU que le jeu. Dans **Direct → Fenêtre suivie**, choisissez la fenêtre qui affiche la partie. Activez **Rendu → Priorité au GPU direct** et cliquez sur **Suivre la fenêtre**.
 5. Laissez le jeu afficher plusieurs images. Rappelez le panneau avec **Ctrl + Alt + L**. La barre d’état indique **GPU direct** si DLSS5IT reçoit la texture ou **Capture Windows** si Windows fournit l’image.
 
@@ -29,14 +29,16 @@ Pour forcer Windows Graphics Capture (WGC), désactivez **Priorité au GPU direc
 
 | Point à contrôler | Vérification |
 |---|---|
-| Jeu et matériel | Vérifiez le moteur graphique réellement utilisé. L’extension gère Direct3D 11. Direct3D 12, Vulkan, OpenGL et les jeux 32 bits restent hors de ce chemin. Sur un portable, vérifiez que les deux applications utilisent la même carte graphique. |
+| Jeu et matériel | Vérifiez l’API réellement utilisée et la présence de l’extension dans ReShade. Les jeux 32 bits et OpenGL restent hors de ce chemin. Les deux applications doivent utiliser la même carte graphique. |
+| DirectX 12 | ReShade doit exposer la chaîne DXGI de la fenêtre, sa file de commandes et une liste de commandes immédiate. Le pilote doit permettre le partage de textures et de primitives de synchronisation entre D3D12 et D3D11.4. |
+| Vulkan | Vérifiez que la compilation inclut `-Vulkan`. La chaîne de présentation doit autoriser la copie en lecture et utiliser l’espace sRGB. Le GPU doit exposer une seule famille de files graphiques. La file de présentation doit appartenir à cette famille. Le périphérique Vulkan doit prendre en charge `VK_KHR_external_memory_win32`, l’import de textures D3D12 et les sémaphores de chronologie (*timeline semaphores*). |
 | Taille et format | Le tampon présenté doit correspondre à la zone cliente en pixels physiques. L’extension accepte RGBA8 et BGRA8 UNORM, y compris leurs variantes sRGB, sans multisampling sur le tampon final. Les formats HDR, les surfaces protégées et les tailles dépassant 8 192 pixels par axe ou 16 777 216 pixels au total sont exclus. |
 | Zone capturée | Préférez **Fenêtre suivie**. Avec **Fenêtre flottante** ou **Plein écran**, laissez **Bureau à distance** activé pour cibler une seule fenêtre. La zone doit tenir dans le contenu du jeu, sans bordure ni barre de titre. Une capture du moniteur entier passe par Windows. |
-| Démarrage ou reprise | Revenez au jeu s’il est réduit ou en arrière-plan. Laissez la scène avancer. Après une erreur, l’extension attend deux secondes avant un nouvel essai. Le journal de ReShade indique le début du partage par `DLSS5IT sharing D3D11 frames on demand.` |
+| Démarrage ou reprise | Revenez au jeu s’il est réduit ou en arrière-plan. Laissez la scène avancer. Après une erreur, l’extension attend deux secondes avant un nouvel essai. Cherchez `DLSS5IT sharing` dans le journal ReShade. La suite du message précise `D3D11`, `D3D12` ou `Vulkan`. |
 
 <a id="file-dxgi"></a>
 
-### Limiter la file de rendu du jeu
+### Limiter la file de rendu du jeu en DirectX 11 uniquement
 
 Cette option expérimentale est désactivée par défaut. Elle agit sur la [file DXGI du périphérique D3D11](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgidevice1-setmaximumframelatency) du jeu. Elle peut donc aussi affecter les autres fenêtres qui utilisent ce périphérique. Essayez-la sur un jeu à fenêtre unique si le débit chute ou si des images s’accumulent en GPU direct. Mesurez les deux configurations avec la même scène.
 
@@ -51,23 +53,42 @@ Au premier partage réussi, l’extension demande une file d’une image si la v
 
 ### Ce que partage le jeu
 
-L’[extension](../src/reshade_game.cpp) reçoit l’événement `reshade_present` après le dessin du menu ReShade. L’image peut donc contenir les effets, l’interface et les messages affichés en jeu. DLSS5IT ne reçoit ni la profondeur de la scène ni les vecteurs de mouvement du moteur.
+L’[extension](../src/reshade_game.cpp) partage la couleur de l’image présentée. En DirectX 11 et 12, l’événement `reshade_present` intervient après le dessin du menu ReShade. L’image peut donc contenir les effets, l’interface et les messages affichés en jeu. En Vulkan, `present` enregistre la copie avant les effets ReShade et `finish_present` permet d’en confirmer la fin sur la file du jeu. DLSS5IT ne reçoit ni la profondeur de la scène ni les vecteurs de mouvement du moteur.
 
 Le [lecteur](../src/capture.cpp) garde WGC disponible jusqu’à la première image partagée valide. Il revient à WGC si le flux disparaît ou devient incompatible. L’extension vérifie la [demande de capture](../src/game_request.hpp) environ toutes les 150 ms pendant les présentations. Elle ne commence à convertir les images que si la fenêtre, l’adaptateur et les dimensions correspondent. Elle cesse de publier quand elle constate la disparition de la demande. Si le jeu ne présente plus d’images, cette vérification attend la reprise. Les précautions de [partage entre processus](#fonctionnement-du-transport) restent applicables.
 
 L’[adaptateur D3D11](../src/game_frame.hpp) fournit directement le tampon BGRA8 UNORM au producteur. Pour BGRA8 sRGB, il copie les valeurs déjà codées. Pour RGBA8, il utilise une copie et un shader qui réordonne les canaux sans seconde correction gamma. Ce chemin nécessite le niveau de fonctionnalités 10.0 ou supérieur et un périphérique autorisant les contextes différés. La publication et la lecture utilisent toujours des copies GPU.
 
-### Essai avec Gate Run
+En [DirectX 12](../src/game_dx12.hpp), l’extension copie le tampon dans une texture partagée et signale la fin de la copie par une clôture GPU (*fence*). En [Vulkan](../src/game_vulkan.hpp), elle [importe une texture D3D12](../src/game_vk_import.hpp) sur le même GPU, y copie l’image et attend le signal de fin sur un fil de travail. Les deux chemins passent par un [périphérique D3D11.4 dédié](../src/game_bridge.hpp) qui publie le même format que le chemin DirectX 11. Si toutes les textures d’échange sont occupées, l’extension saute une image.
 
-[Gate Run](../tests/sources/game.cpp) est un petit jeu D3D11 du dépôt. Une compilation avec `BUILD_TESTING=ON` produit `GateRun.exe`. Pour isoler l’essai, placez une copie du jeu dans un dossier dédié, par exemple `local\GateRun\`, avec sa propre installation de ReShade compatible et les deux fichiers de l’étape 2. Sélectionnez **Gate Run** dans **Fenêtre suivie**. Utilisez **↑ / ↓** pour piloter, **Espace** pour la pause, **R** pour recommencer et **F11** pour basculer entre fenêtre et plein écran sans bordure.
+<a id="gate-run"></a>
 
-Pour reproduire le [parcours automatisé](../tests/game_capture_test.hpp) sur un bureau disponible, fermez les instances manuelles du jeu et de DLSS5IT, puis lancez cette commande depuis la racine avec PowerShell 7.4 ou supérieur.
+### Essais avec Gate Run
+
+[Gate Run](../tests/sources/game.cpp) est un petit jeu du dépôt. Avec `BUILD_TESTING=ON`, la compilation ci-dessus produit trois exécutables dans `build\Release-ON\Release\`. Préparez un dossier par API. Dans chaque dossier d’essai, copiez l’exécutable correspondant, `DLSS5IT-Game.addon64` et `LICENSE-ReShade.txt` de la même compilation.
+
+| API | Dossier d’essai | Exécutable | Configuration ReShade locale |
+|---|---|---|---|
+| DirectX 11 | `local\GateRun\` | `GateRun.exe` | ReShade 6.8.0 pour DirectX avec prise en charge complète des extensions |
+| DirectX 12 | `local\GateRun12\` | `GateRun12.exe` | Même configuration DirectX dans ce dossier distinct |
+| Vulkan | `local\GateRunVk\` | `GateRunVk.exe` | `ReShade64.json`, `ReShade64.dll` et `ReShade.ini`, sans `dxgi.dll` |
+
+Pour [Gate Run Vulkan](../tests/sources/game_vk.hpp), utilisez un GPU NVIDIA compatible Vulkan 1.2. Placez le manifeste et la DLL issus de la même distribution officielle ReShade 6.8.0 avec extensions complètes à côté de `GateRunVk.exe`. Pour ce test, un `ReShade.ini` contenant uniquement la ligne `[GENERAL]` suffit. Le [script de test](../tools/sources.ps1) définit `VK_LAYER_PATH` et `VK_INSTANCE_LAYERS=VK_LAYER_reshade` pour ce seul processus. N’enregistrez pas la couche au niveau du système.
+
+Pour un essai manuel en DirectX, lancez le jeu dans son dossier et sélectionnez **Gate Run** dans **Fenêtre suivie**. Utilisez **↑ / ↓** pour piloter, **Espace** pour la pause, **R** pour recommencer et **F11** pour basculer entre fenêtre et plein écran sans bordure. En Vulkan, copiez aussi [Play-Vulkan.cmd](../tests/sources/Play-Vulkan.cmd) dans le dossier du jeu de test et double-cliquez sur ce fichier. Il active la couche uniquement pour Gate Run et choisit Mailbox à 58 images/s pour un écran de 60 Hz. Pour essayer FIFO, lancez le test automatisé sans option supplémentaire.
+
+Pour reproduire le [parcours automatisé](../tests/game_capture_test.hpp) sur un bureau disponible, fermez les instances manuelles du jeu et de DLSS5IT. Depuis la racine sous PowerShell 7.4 ou supérieur, définissez `$app` puis lancez la ligne de l’API voulue.
 
 ```powershell
-.\tools\sources.ps1 -App .\build\Release-ON\Release\DLSS5IT.exe -Source game -GameDirectory .\local\GateRun -Argument '--game-capture-test'
+$app = '.\build\Release-ON\Release\DLSS5IT.exe'
+.\tools\sources.ps1 -App $app -Source game -GameApi DX11   -GameDirectory .\local\GateRun   -Argument '--game-capture-test'
+.\tools\sources.ps1 -App $app -Source game -GameApi DX12   -GameDirectory .\local\GateRun12 -Argument '--game-capture-test'
+.\tools\sources.ps1 -App $app -Source game -GameApi Vulkan -GameDirectory .\local\GateRunVk -Argument '--game-capture-test'
 ```
 
-Le script vérifie que le jeu et l’extension proviennent de la compilation indiquée. Il lance le vol automatique et consigne les observations dans `local\ui-test.log`. Pour chronométrer le suivi 1080p et le plein écran sans bordure, remplacez `--game-capture-test` par `--game-benchmark`. Voir le [rapport de validation](VALIDATION.md#jeu-d3d11) et les [mesures entre présentations](LATENCE.md#gate-run). La compatibilité d’un autre jeu demande un essai sur sa propre fenêtre.
+Pour comparer les modes Vulkan, ajoutez `-VulkanMailbox` pour 60 images/s ou `-VulkanMailbox -VulkanFps 58` pour 58 images/s. Le jeu de test cadence lui-même les images avant la simulation. L’extension ne change jamais le mode de présentation du jeu.
+
+Le script vérifie que le jeu et l’extension proviennent de la compilation indiquée. Il lance le vol automatique et consigne les observations dans `local\ui-test.log`. Pour chronométrer le suivi et le plein écran sans bordure, remplacez `--game-capture-test` par `--game-benchmark`. Voir les contrôles de [DirectX 11](VALIDATION.md#jeu-d3d11) et [DirectX 12 et Vulkan](VALIDATION.md#jeux-explicites) et les notes de mesure pour [DirectX 11](LATENCE.md#gate-run) et [DirectX 12 et Vulkan](LATENCE.md#jeux-explicites). La compatibilité d’un autre jeu demande un essai sur sa propre fenêtre.
 
 ## Essayer la source autonome
 
