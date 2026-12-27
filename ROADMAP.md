@@ -1,28 +1,34 @@
-# DLSS5IT 1.1 · Feuille de route
+# DLSS5IT 1.2 · Feuille de route
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.2 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.2/DLSS5IT-1.2-windows-x64.zip) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
 
-**La fenêtre flottante reste au premier plan quand on déplace le panneau de réglages.** La version 1.1 conserve les trois modes de capture et s’ouvre sur **Direct**. Les essais ont été réalisés sur une GeForce RTX 4090, sous Windows 11 avec un moniteur SDR. [Compatibilité GPU](docs/COMPATIBILITE.md#gpu) · [Compiler et lancer l’application](README.md#build) · [Régler les trois effets](docs/STUDIO.md#effets) · [Validation du direct](docs/VALIDATION.md#effets-direct) · [Mesures de latence](docs/LATENCE.md).
+**La version 1.2 permet de comparer les passes sans quitter Direct et de recevoir les images d’une application compatible directement sur le GPU.** La fenêtre flottante, le suivi et le plein écran fonctionnent aussi avec la capture Windows. [Guide d’utilisation](docs/STUDIO.md) · [Compatibilité GPU](docs/COMPATIBILITE.md#gpu) · [Régler les trois effets](docs/STUDIO.md#effets) · [Mesures de latence](docs/LATENCE.md).
+
+<a id="version-1-2"></a>
+
+## Version 1.2 · Capture et comparaison dans Direct
+
+L’archive Windows de la [version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) contient `DLSS5IT.exe`, son adaptateur `lens-nvngx.dll` et la [source autonome](docs/FLUX-GPU.md#essayer-la-source-autonome) `DLSS5IT-Source.exe`. Le dossier `ReShade` contient l’extension facultative `DLSS5IT-Game.addon64` et sa licence `LICENSE-ReShade.txt`. Le [modèle à fournir](README.md#add-your-own-dll) et ReShade lui-même restent séparés.
+
+- **[Entrée GPU directe](docs/FLUX-GPU.md#jeux)**. L’extension pour ReShade 6.8.0 partage les images des jeux DirectX 11, DirectX 12 et Vulkan x64 en SDR qui autorisent son utilisation. Sur [Gate Run](docs/VALIDATION.md#jeux-explicites), les 129 600 pixels RVB du recadrage sont identiques à la capture Windows pour les trois API. Le partage à la demande, le retour vers Windows, la reprise et le plein écran sans bordure ont été contrôlés. Il reste à qualifier des jeux tiers autorisant les extensions et des configurations Vulkan supplémentaires.
+- **[Comparaison des passes dans Direct](docs/STUDIO.md#comparer)**. Le zoom, le rideau, les vues côte à côte, les écarts amplifiés et l’enregistrement PNG restent dans la même fenêtre. Le [gel et la reprise](docs/VALIDATION.md#comparaison-live) sont revalidés dans les trois modes, avec contrôle du retour à la cible suivie après le plein écran 4K. Les [observations sur Canal](docs/DERIVES.md) servent de référence visuelle.
+
+**Mesures sur RTX 4090.** Sur [Gate Run à 1080p et une passe](docs/LATENCE.md#jeux-explicites), le délai entre les appels à `Present` du jeu et de DLSS5IT atteint 6,34 ms en médiane et 8,12 ms au p95 en DirectX 12, avec une file limitée à une image à 60 images/s. Vulkan Mailbox à 58 images/s donne 6,44 et 8,48 ms. Dans ces deux configurations, 540 images sur 540 passent sous 20 ms. Vulkan FIFO reste à 22,55 ms de médiane et Mailbox à 60 images/s est irrégulier. Ces mesures sur le jeu de test excluent le délai physique de l’écran. Les essais du [lecteur vidéo](docs/LATENCE.md#gpu-direct) et de [DirectX 11](docs/LATENCE.md#gate-run) constituent des séries distinctes.
 
 <a id="v2"></a>
 
-## V2 · Avancement local
+## V2 · Travaux à venir
 
-La 1.1 reste la dernière version publiée. La branche locale réunit les commandes dans **Direct** (*Live*). Les [essais du prototype](docs/VALIDATION.md#direct-gpu) documentent le partage GPU et conservent les résultats de l’ancienne interface.
+La version 1.2 intègre déjà le partage GPU et la comparaison dans Direct. Les étapes ci-dessous précisent ce qui reste à développer ou à vérifier pour la V2.
 
-- **[Entrée GPU directe (2)](docs/FLUX-GPU.md#jeux)**. Une même extension ReShade 6.8.0 prend en charge les jeux DirectX 11, DirectX 12 et Vulkan x64 en SDR. Sur [Gate Run](docs/VALIDATION.md#jeux-explicites), les 129 600 pixels RVB du recadrage sont identiques à la capture Windows pour les trois API. Le partage à la demande, le retour vers Windows, la reprise et le plein écran sans bordure ont été contrôlés. Il reste à qualifier des jeux tiers autorisant les extensions et des configurations Vulkan supplémentaires.
-- **[Comparaison des passes dans Direct (6)](docs/STUDIO.md#comparer)**. Le zoom, le rideau, les vues côte à côte, les écarts amplifiés et l’enregistrement PNG restent dans la même fenêtre. Le [gel et la reprise](docs/VALIDATION.md#comparaison-live) sont revalidés dans les trois modes, avec contrôle du retour à la cible suivie après le plein écran 4K. Les [observations sur Canal](docs/DERIVES.md) servent de référence visuelle.
-
-**Latence (1).** Sur [Gate Run en 1080p à une passe](docs/LATENCE.md#jeux-explicites), DirectX 12 atteint 6,34 ms de médiane et 8,12 ms au p95 à 60 images/s. Vulkan Mailbox à 58 images/s atteint 6,44 et 8,48 ms. Dans les deux cas, 540 images sur 540 passent sous 20 ms entre présentations sur la RTX 4090. Vulkan FIFO reste à 22,55 ms de médiane. Mailbox à 60 images/s est irrégulier. Priorités suivantes, comprendre la file Vulkan à fréquence égale, mesurer plusieurs jeux et écrans, puis comparer à une mesure physique. Les essais du [lecteur vidéo](docs/LATENCE.md) et de [DirectX 11](docs/LATENCE.md#gate-run) restent des séries distinctes.
-
-| Ordre | Amélioration | Comment la vérifier |
+| Ordre | Travail prévu | Comment le vérifier |
 |---|---|---|
-| 1 | **Mesurer la latence en jeu.** Distinguer capture, calcul et attente de présentation. Le [rapport local](tools/game-report.ps1) calcule les percentiles à partir des CSV de Gate Run. Ajouter un graphique intégré. | Mesurer à 1080p et une passe sur une source marquée, un ancien jeu et un émulateur. Viser une médiane sous 20 ms entre présentations sur les sources compatibles. Publier aussi le p95, la proportion sous 20 ms et le débit réel. Mesurer séparément le délai à l’écran avec une caméra rapide. |
-| 2 | **Entrée GPU directe pour les applications compatibles.** Proposer un exemple de sortie par texture partagée pour un émulateur ou un lecteur vidéo volontaire. Conserver la capture Windows pour les autres sources. | Faire tourner les deux chemins sur la même séquence. Comparer les pixels, le décalage et la charge GPU. Vérifier la déconnexion et la reprise sans injection dans le jeu. |
+| 1 | **Étendre les mesures de latence.** Étudier les variations de Vulkan Mailbox à 60 images/s. Compléter le [rapport Gate Run](tools/game-report.ps1) par un graphique intégré qui distingue capture, calcul et attente de présentation. | Mesurer à 1080p et une passe sur une source marquée, un ancien jeu et un émulateur. Viser une médiane sous 20 ms entre présentations sur les sources compatibles. Publier aussi le p95, la proportion sous 20 ms et le débit réel. Mesurer séparément le délai à l’écran avec une caméra rapide. |
+| 2 | **Élargir les intégrations GPU.** Tester d’autres jeux autorisant les extensions et d’autres configurations Vulkan. Intégrer le [producteur de texture](docs/FLUX-GPU.md) à un émulateur ou à un lecteur vidéo volontaire. | Faire tourner les deux chemins sur la même séquence. Comparer les pixels, le décalage et la charge GPU. Vérifier la déconnexion et la reprise sans injection dans le jeu. |
 | 3 | **Débit cible facultatif.** Ajuster progressivement la résolution interne pour viser 30, 60 ou 120 images/s. Conserver un plancher d’échelle et le nombre de passes choisi. | Alterner scènes simples et chargées. Éviter les oscillations, signaler une cible inaccessible et conserver le mode manuel pour les séries expérimentales. |
 | 4 | **Profils par application.** Mémoriser l’échelle, les effets, les zones du HUD et les raccourcis par jeu. Permettre l’import et l’export locaux. | Alterner deux jeux, redimensionner leurs fenêtres et relancer DLSS5IT. Retrouver les bons réglages sans démarrer de capture à l’insu de l’utilisateur. |
 | 5 | **HUD et sous-titres adaptatifs.** Suggérer des masques à partir des éléments fixes et du texte, avec validation et retouche manuelles. | Tester un HUD animé, des barres noires et des sous-titres intermittents. Contrôler que les pixels protégés restent intacts et que les masques disparaissent lors d’un changement de scène. |
-| 6 | **Examiner la dérive dans Direct.** Régler les passes et la réinjection sans quitter la source. | Sur les trois modes, comparer 1, 3, 10, 20 puis 100 passes, figer une image et reprendre la capture. Vérifier le cadrage commun, les zones protégées sur les deux vues et le contenu du PNG. |
+| 6 | **Étendre les essais de dérive.** Rejouer les cinq réglages de passes sur une même scène dans chaque mode. | Sur les trois modes, comparer 1, 3, 10, 20 puis 100 passes, figer une image et reprendre la capture. Vérifier le cadrage commun, les zones protégées sur les deux vues et le contenu du PNG. |
 | 7 | **Plusieurs écrans et HDR.** Gérer le passage entre moniteurs de DPI et de fréquence différents, puis qualifier une chaîne HDR séparée. | Déplacer la fenêtre en cours de traitement entre deux écrans. Contrôler le cadrage, les noirs et les hautes lumières sur des mires SDR et HDR. |
 | 8 | **Compatibilité et diagnostic local.** Étendre la matrice aux RTX 30, 40 et 50, portables compris. Expliquer les erreurs du pilote ou du modèle dès le démarrage. | Vérifier les trois modes et la reprise après perte de périphérique sur chaque configuration annoncée. Exporter un bilan sans image, chemin personnel ni DLL. |
 
@@ -33,7 +39,7 @@ Les deux premières priorités vont de pair. Le [banc de capture Windows](docs/L
 ## Archives 1.1 · Fenêtre flottante et inspection d’images
 
 - **Fenêtre flottante.** En mode **Bureau à distance**, la lentille reste au-dessus du panneau et conserve sa source quand le panneau glisse dessous. Une vidéo peut se déplacer sous une zone de taille constante sans interruption du rendu. Placer la lentille sur le panneau sans source active suspend le rendu pour éviter l’autocapture. Le verrouillage et les clics traversants restent inchangés. [Fonctionnement](docs/TECHNIQUE.md#capture).
-- **Inspection.** La version 1.1 s’ouvrait sur **Direct** et nommait le profil 2 **Image fixe**. **Figer l’image** (**Ctrl + Alt + C**) ouvrait une vue distincte. **Retour au direct** reprenait la capture. La [version locale](docs/STUDIO.md#comparer) conserve le panneau et la fenêtre de sortie pendant le gel.
+- **Inspection.** La version 1.1 s’ouvrait sur **Direct** et nommait le profil 2 **Image fixe**. **Figer l’image** (**Ctrl + Alt + C**) ouvrait une vue distincte. **Retour au direct** reprenait la capture. La [version 1.2](docs/STUDIO.md#comparer) conserve le panneau et la fenêtre de sortie pendant le gel.
 - **Vérification.** [Tests de superposition et de restauration des profils](docs/VALIDATION.md#version-1-1) sur Windows 11 et RTX 4090.
 
 ## Archives 1.0 · Vue d’ensemble

@@ -4,9 +4,9 @@
 
 <a id="comparaison-live"></a>
 
-## Comparaison et gel dans Direct
+## Version 1.2 · Comparaison et gel dans Direct
 
-Essais locaux du 27 décembre 2026 sous Windows 11 x64, RTX 4090, écran SDR à 60 Hz. Le panneau ne comporte plus de page séparée pour les images fixes. Les captures du [README](../README.md) proviennent du test de l’interface en anglais.
+Essais de développement du 27 décembre 2026 sous Windows 11 x64, RTX 4090, écran SDR à 60 Hz. Les parcours automatisés utilisent des compilations instrumentées. Le panneau ne comporte plus de page séparée pour les images fixes. Les captures du [README](../README.md) proviennent du test de l’interface en anglais.
 
 | Vérification | Résultat et trace locale |
 |---|---|
@@ -71,9 +71,9 @@ Essais du 27 décembre 2026, Windows 11 x64, RTX 4090, écran SDR à 60 Hz. Les 
 | Calcul et relecture | 12 tests CTest réussis, dont le contrôle des recettes invalides et des conflits de fichiers. Le test du moteur compare la galerie et sa relecture aux passes 0, 1, 3, 10, 20, 100 de l’historique classique. Aucun écart RVB sur Canal. Jalons personnalisés, arrêt anticipé, retour au pas à pas et recréation du moteur vérifiés. [Images de référence](DERIVES.md). |
 | Régressions | Les 42 étapes sur les trois modes et les effets réussissent sur le lecteur ordinaire. Les tests de langues, profils et fenêtre flottante réussissent. Un essai de fermeture de la cible est resté bloqué. Après correction de la reconnexion sur fenêtre détruite, deux parcours successifs ont réussi, y compris la fermeture. `local/cache/window-test-60392.log` et `local/cache/window-test-32804.log`. |
 
-### Vérifier l’entrée GPU sur la branche locale
+### Vérifier l’entrée GPU avec les tests de la version 1.2
 
-Après [installation des dépendances](../README.md#build), utiliser une compilation avec `BUILD_TESTING=ON`. Exécuter les essais graphiques successivement sur un bureau disponible.
+Pour un essai manuel avec le ZIP, suivre le [guide de la source autonome](FLUX-GPU.md#essayer-la-source-autonome). Pour les contrôles automatisés ci-dessous, [installer les dépendances](../README.md#build) et compiler avec `BUILD_TESTING=ON`. Exécuter les essais graphiques successivement sur un bureau disponible.
 
 ```powershell
 .\tools\build.ps1 -Studio -Optical -GpuTests
@@ -94,7 +94,7 @@ Le 27 décembre 2026, sous Windows 11 avec la RTX 4090, la compilation avec Opti
 | Superposition et suivi | Les bords de la fenêtre restent accessibles, le panneau réapparaît après le plein écran et la cible suivie est conservée après inspection. `local/cache/free-visibility-test-56908.log` et `local/cache/window-test-69320.log`. |
 | Compilation sans sondes | La démo locale termine ses dix passes et se ferme normalement avec le code 0. Processus 58736. |
 
-## Optimisation locale après la 1.1
+## Archives · Optimisation de la fenêtre flottante entre les versions 1.1 et 1.2
 
 Essais du 27 décembre 2026 sur la RTX 4090, sous Windows 11. Le [rapport de latence](LATENCE.md#flottante) détaille les comparaisons avec la 1.1 et leurs limites.
 

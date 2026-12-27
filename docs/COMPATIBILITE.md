@@ -1,4 +1,4 @@
-# DLSS5IT 1.0 · Compatibilité des trois modes
+# DLSS5IT 1.2 · Compatibilité des trois modes
 
 [Guide](STUDIO.md) · [Validation](VALIDATION.md) · [Performances](PERFORMANCES.md) · [Sources](SOURCES.md)
 
@@ -6,7 +6,13 @@
 
 ## Cartes graphiques
 
-Sous Windows 11 x64, DLSS5IT 1.0 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont la compatibilité avec le [modèle requis](../README.md#add-your-own-dll) est probable. Les tests matériels ont porté sur la **GeForce RTX 4090**. Il reste à confirmer le rendu et les performances sur les autres cartes.
+Sous Windows 11 x64, DLSS5IT 1.2 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont la compatibilité avec le [modèle requis](../README.md#add-your-own-dll) est probable. Les tests matériels ont porté sur la **GeForce RTX 4090**. Il reste à confirmer le rendu et les performances sur les autres cartes.
+
+## Capture Windows et GPU direct en 1.2
+
+La capture Windows fonctionne dans les trois modes sans extension. Pour essayer l’[entrée GPU directe](FLUX-GPU.md#essayer-la-source-autonome), lancer `DLSS5IT-Source.exe` depuis le dossier extrait. Pour les jeux x64 en SDR qui l’autorisent, le sous-dossier `ReShade` contient l’[extension facultative](FLUX-GPU.md#jeux) et sa licence.
+
+Les essais de [comparaison dans Direct](VALIDATION.md#comparaison-live) couvrent les trois modes. Les essais [DirectX 11](VALIDATION.md#jeu-d3d11), [DirectX 12 et Vulkan](VALIDATION.md#jeux-explicites) utilisent le jeu de test Gate Run sur RTX 4090. La compatibilité avec chaque jeu tiers reste à vérifier.
 
 ## Archives 1.0 · Essais des trois modes
 
@@ -85,7 +91,7 @@ Le passage à 20, 50 et 100 dans cette matrice applique une échelle réduite **
 
 ## Limites d’usage
 
-- **Jeux.** Utiliser le mode fenêtré ou plein écran sans bordure. Les menus, le HUD et les textes peuvent être altérés. Certains moteurs recréent la fenêtre en changeant de mode. La sélectionner à nouveau si l’ancienne disparaît. DLSS5IT n’injecte aucun code dans le processus du jeu.
+- **Jeux.** Utiliser le mode fenêtré ou plein écran sans bordure. Les menus, le HUD et les textes peuvent être altérés. Certains moteurs recréent la fenêtre en changeant de mode. La sélectionner à nouveau si l’ancienne disparaît. Ces essais de capture Windows ont été réalisés sans module dans le processus du jeu.
 - **Contenus protégés.** Un écran noir ou une surface absente peut provenir d’une interdiction de capture. Aucun contournement. L’essai vidéo concerne un fichier local non protégé.
 - **Bureau.** En capture locale, les fenêtres visibles font partie de la scène en A et en C. Avec **Bureau à distance**, ces modes ciblent une seule fenêtre. Les overlays tiers, le plein écran exclusif, les bureaux sécurisés, le HDR, les configurations multi-écrans ou multi-GPU et les écrans distants sont hors de la validation de ce poste.
 - **Qualité.** Une sortie RGB modifiée prouve le traitement de l’image dans ce scénario. La netteté, la fidélité et l’agrément des déformations dépendent du contenu. Éviter la réinjection sur du texte dont la lecture exacte est nécessaire.

@@ -1,16 +1,20 @@
-# DLSS5IT · Guide d’utilisation
+# DLSS5IT 1.2 · Guide d’utilisation
 
 [Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#j4)
 
-## Utiliser la version locale
+## Installer la version 1.2
 
-La [compilation de développement](../README.md#build) regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran. La version 1.1 publiée conserve son interface d’origine.
+1. Télécharger [DLSS5IT-1.2-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.2/DLSS5IT-1.2-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
+2. [Vérifier et ajouter son propre modèle](../README.md#add-your-own-dll) dans `local\model\nvngx_dlssnr.dll` à partir de ce dossier. Le modèle reste à fournir séparément. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`.
+3. Ouvrir **DLSS5IT.exe**. Le [premier essai](#premier-essai-en-une-minute) fonctionne avec la capture Windows, sans modifier le jeu.
+
+La version 1.2 regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran.
 
 ### Choisir l’entrée GPU directe
 
-Pour un **jeu DirectX 11, DirectX 12 ou Vulkan x64 en SDR** qui autorise les extensions, suivre le [guide ReShade](FLUX-GPU.md#jeux). Ouvrir **Fenêtre suivie**, choisir le jeu et lancer le suivi. En plein écran sans bordure, la zone cliente peut couvrir tout l’écran. Avec **Bureau à distance**, une fenêtre flottante contenue dans cette zone peut lire le même flux GPU. Une capture du bureau complet utilise Windows. Le modèle reste dans DLSS5IT.
+Pour un **jeu DirectX 11, DirectX 12 ou Vulkan x64 en SDR** qui autorise les extensions, suivre le [guide ReShade](FLUX-GPU.md#jeux). Le sous-dossier `ReShade` contient l’extension facultative `DLSS5IT-Game.addon64` et sa licence `LICENSE-ReShade.txt`. ReShade lui-même s’installe séparément. Ouvrir **Fenêtre suivie**, choisir le jeu et lancer le suivi. En plein écran sans bordure, la zone cliente peut couvrir tout l’écran. Avec **Bureau à distance**, une fenêtre flottante contenue dans cette zone peut lire le même flux GPU. Une capture du bureau complet utilise Windows. Le modèle reste dans DLSS5IT.
 
-Ouvrir **DLSS5IT-Source.exe** à côté de **DLSS5IT.exe**, puis choisir **Fenêtre suivie → DLSS5IT Source → Suivre la fenêtre**. La case **Priorité au GPU direct** est cochée à chaque démarrage. La décocher pour forcer la capture Windows pendant cette session. La barre d’état indique la voie utilisée lorsque le panneau est visible. **Ctrl + Alt + L** rappelle le panneau s’il est réduit.
+Pour essayer le partage GPU sans jeu ni extension, ouvrir **DLSS5IT-Source.exe** dans le dossier extrait. Dans DLSS5IT, choisir **Fenêtre suivie → DLSS5IT Source → Suivre la fenêtre**. La case **Priorité au GPU direct** est cochée à chaque démarrage. La décocher pour forcer la capture Windows pendant cette session. La barre d’état indique la voie utilisée lorsque le panneau est visible. **Ctrl + Alt + L** rappelle le panneau s’il est réduit.
 
 Dans la fenêtre source, **G** coupe et rétablit le partage. **Espace** suspend l’animation. Déposer un PNG dans cette fenêtre pour afficher une image fixe et **R** pour revenir à la planète. Avec **Bureau à distance**, la fenêtre flottante peut lire la texture lorsqu’elle tient dans l’image de la source. Une zone qui inclut la barre de titre utilise la capture Windows. Les jeux sans intégration continuent à fonctionner comme avant. [Guide du flux D3D11](FLUX-GPU.md).
 
@@ -33,7 +37,7 @@ Choisir **Reprendre** (*Resume*) ou appuyer de nouveau sur **Ctrl + Alt + C** po
 
 ## Premier essai en une minute
 
-Après [compilation depuis les sources](../README.md#build), [ajouter le modèle local](../README.md#add-your-own-dll) et ouvrir `build/Release-ON/Release/DLSS5IT.exe`. Pour essayer la [version 1.1 publiée](https://github.com/therealshulgin/dlss5it/releases/download/v1.1/DLSS5IT-1.1-windows-x64.zip), extraire l’archive dans un dossier accessible en écriture, ajouter le modèle et ouvrir `DLSS5IT.exe`. Les trois premières étapes sont communes aux deux versions.
+Après [compilation depuis les sources](../README.md#build), ouvrir `build/Release-ON/Release/DLSS5IT.exe`. Avec le ZIP, ouvrir `DLSS5IT.exe` dans le dossier extrait.
 
 L’interface s’ouvre en anglais par défaut. Choisir **FR** en haut à droite pour retrouver les libellés de ce guide. **EN** rétablit l’anglais. La langue change immédiatement, même pendant une capture. DLSS5IT mémorise ce choix pour tous les profils. Les commandes natives des boîtes de dialogue suivent la langue de Windows.
 
@@ -42,7 +46,7 @@ L’application s’ouvre sur **Live** (**Direct**) et restaure les réglages sa
 1. Ouvrir une photo bien détaillée. Dans **Direct → Fenêtre flottante**, choisir **1×** et une échelle de **100 %**.
 2. Cliquer sur **Ouvrir la fenêtre**. Le panneau reste ouvert. Faire glisser la barre de titre de la nouvelle fenêtre pour couvrir la moitié de la photo. Tirer sur un bord pour ajuster ses dimensions. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
 3. Appuyer sur **Ctrl + Alt + E** pour voir la source, puis une seconde fois pour réactiver l’effet. Essayer **Ctrl + Alt + Page haut**. En mode verrouillé, le nouveau nombre de passes s’affiche brièvement après le calcul.
-4. Sur la branche locale, appuyer sur **Ctrl + Alt + C** pour maintenir la photo pendant les réglages. Choisir dix passes. Activer **Comparer** et essayer le **Rideau**. Appuyer à nouveau sur **Ctrl + Alt + C** et déplacer la photo pour voir le résultat suivre le mouvement.
+4. Appuyer sur **Ctrl + Alt + C** pour maintenir la photo pendant les réglages. Choisir dix passes. Activer **Comparer** et essayer le **Rideau**. Appuyer à nouveau sur **Ctrl + Alt + C** et déplacer la photo pour voir le résultat suivre le mouvement.
 
 **Ctrl + Alt + X arrête immédiatement la capture et rappelle le panneau.** Les commandes de traitement s’interrompent entre deux évaluations GPU. L’arrêt de la surcouche est indépendant du temps de calcul.
 
@@ -77,7 +81,7 @@ Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. 
 | **Ctrl + Alt + F** | Étendre au moniteur ou revenir au mode précédent |
 | **Ctrl + Alt + E** | Désactiver ou réactiver le traitement sans perdre les réglages |
 | **Ctrl + Alt + Page haut / Page bas** | Quand l’effet est actif, ajouter ou retirer une passe dans les limites de 1 à 100 |
-| **Ctrl + Alt + C** | Figer la source en place ou reprendre la capture. Dans la 1.1 publiée, ce raccourci ouvrait une vue distincte. |
+| **Ctrl + Alt + C** | Figer la source en place ou reprendre la capture. |
 
 Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si E ou les touches de pages sont indisponibles, utiliser **Traitement neuronal** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
 
@@ -139,7 +143,7 @@ Le [gain externe](BANC.md#gain) dans **Modèle → Sortie** agit sur l’afficha
 
 Consulter la [compatibilité GPU](COMPATIBILITE.md#gpu) pour distinguer les cartes visées et la configuration testée.
 
-Le modèle reçoit une profondeur constante de 0,5. Les mouvements estimés proviennent des deux dernières images et restent approximatifs. Le suivi se suspend sous 64 pixels par côté. Le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé. Le logiciel n’intervient pas dans le processus du jeu.
+Le modèle reçoit une profondeur constante de 0,5. Les mouvements estimés proviennent des deux dernières images et restent approximatifs. Le suivi se suspend sous 64 pixels par côté. Le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé. La capture Windows fonctionne sans module dans le jeu. Si elle est installée, l’extension ReShade partage les images depuis le jeu et le calcul neuronal reste dans DLSS5IT.
 
 Les images du bureau restent en mémoire, sauf export volontaire. Les journaux du processus restent sous `local/cache/`.
 
@@ -152,7 +156,7 @@ Les images du bureau restent en mémoire, sauf export volontaire. Les journaux d
 
 ## Compiler et vérifier
 
-Le [rapport de validation](VALIDATION.md#version-1-1) décrit les contrôles de la version 1.1. Les commandes ci-dessous créent la version de développement et les exécutables de test dans un dossier distinct.
+Le [rapport de validation](VALIDATION.md#comparaison-live) détaille les essais de comparaison, de gel et de partage GPU. Les commandes ci-dessous créent une compilation de test de la version 1.2. Pour reconstruire également l’extension, consulter le [guide de compilation ReShade](FLUX-GPU.md#jeux).
 
 Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit CUDA. L’option `-Optical` prépare également les en-têtes NVIDIA. Sans cette option, seul l’interrupteur matériel devient indisponible. Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
 
@@ -162,7 +166,7 @@ Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit C
 .\build\Release-ON\Release\DLSS5IT.exe
 ```
 
-Le build interactif utilise Dear ImGui 1.91.9b. Le script vérifie le SHA-256 de l’archive et conserve ses sources sous `local/`. Le modèle communautaire reste dans `local/model/nvngx_dlssnr.dll`. Seule [l’empreinte retenue localement](TECHNIQUE.md#inventaire) est admise. Cette DLL modifiée signale `HashMismatch` au contrôle Authenticode. Aucun téléchargement de modèle, aucune injection dans le jeu. Les tests CTest du build ne chargent pas cette DLL.
+Le build interactif utilise Dear ImGui 1.91.9b. Le script vérifie le SHA-256 de l’archive et conserve ses sources sous `local/`. Le modèle communautaire reste dans `local/model/nvngx_dlssnr.dll`. Seule [l’empreinte retenue localement](TECHNIQUE.md#inventaire) est admise. Cette DLL modifiée signale `HashMismatch` au contrôle Authenticode. Les scripts ne téléchargent pas le modèle et n’installent rien dans le jeu. Les tests CTest du build ne chargent pas cette DLL.
 
 Pour exercer aussi l’inférence locale et les fenêtres de test, fermer toute autre lentille et laisser le bureau disponible. Les tests graphiques font apparaître brièvement des fenêtres. Lancer les commandes séparément pour lire le journal de chacun.
 

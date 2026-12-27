@@ -2,14 +2,14 @@
   <img src="assets/dlss5it.svg" width="82" height="82" alt="">
 </p>
 
-<h1 align="center">DLSS5IT 1.1</h1>
+<h1 align="center">DLSS5IT</h1>
 
 <p align="center">
   <strong>Drag a transparent window over a game, photo or video to apply DLSS 5 Neural Rendering in real time.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.1/DLSS5IT-1.1-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
+  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.2/DLSS5IT-1.2-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
   <a href="#live">Live</a> ·
   <a href="#build">Build</a> ·
   <a href="#add-your-own-dll">Bring your own DLL</a> ·
@@ -18,9 +18,9 @@
   <a href="docs/STUDIO.md">Guide en français</a>
 </p>
 
-[![Live with Floating window selected, the Open window button and live rendering controls](docs/images/live.png)](docs/images/live.png)
+[![DLSS5IT Live in English with Floating window selected, direct GPU input enabled and the Open window button](docs/images/live.png)](docs/images/live.png)
 
-*These screenshots show the development build. The [1.1 download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) uses the previous theme. The two features below require a [local build](#build).*
+## New in 1.2
 
 - **Direct GPU input** reads a shared texture from a compatible app or the optional [ReShade add-on for DirectX 11, DirectX 12 and Vulkan games](#game-capture). To try it without modifying a game, run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. Watch the status bar switch between **Direct GPU** and **Windows capture**.
 - **Compare passes in Live.** Turn on **Compare** to see how the picture changes between passes. Try the split view on a moving scene or freeze a frame to inspect a small detail. The [same controls](docs/STUDIO.md#comparer) work in the floating window, tracked window and full screen.
@@ -33,15 +33,17 @@ On **Windows 11 x64**, DLSS5IT should work with **GeForce RTX 40 Series and newe
 
 ## Get started on Windows
 
-1. Download **DLSS5IT-1.1-windows-x64.zip** from the [1.1 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) and extract it to a writable folder. Optical Flow is built in.
+1. Download **DLSS5IT-1.2-windows-x64.zip** from the [1.2 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) and extract it to a writable folder. The ZIP includes Optical Flow, a sample GPU source and an optional ReShade add-on.
 2. [Verify your model](#add-your-own-dll) and place it in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
 3. Open **DLSS5IT.exe** and try the [floating window](#floating-window). If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+**Upgrading from 1.1?** Close DLSS5IT and keep your `local` folder. If you extract the ZIP to a new folder, copy your private model and `local\preferences-v3.txt` to the same locations there. Version 1.2 reads those profiles and saves changes in `preferences-v4.txt`.
 
 ## Live
 
 ### Floating window
 
-Move the window by its title bar and resize it by the edges. In **1.1**, the floating result stays above the controls even when you drag the panel underneath it. The overlay keeps showing the current source and leaves keyboard focus with the active app.
+Move the window by its title bar and resize it by the edges. The floating result stays above the controls even when you drag the panel underneath it. The overlay keeps showing the current source and leaves keyboard focus with the active app.
 
 Use **Opacity** to blend the processed image with the original, or press **Ctrl + Alt + E** to switch between them. Once the window is in place, press **Ctrl + Alt + L** to lock it, hide the title bar and send clicks to the app underneath. Press the shortcut again to move or resize it.
 
@@ -51,9 +53,9 @@ To follow a moving or resizable game, select **Track window**, choose the **Sour
 
 In all three modes, you can adjust **Passes** from **1 to 100** while capture is running. By default, each extra pass feeds the result back through the model, which can invent details and reduce the frame rate. Open **Model** to adjust intensity, tone and structure.
 
-Toggle **NVIDIA Optical Flow** (optional build), **Temporal stabilization** and **HUD protection** independently. In the HUD editor, draw up to four regions to keep text, health bars or subtitles unchanged.
+Toggle **NVIDIA Optical Flow**, **Temporal stabilization** and **HUD protection** independently. In the HUD editor, draw up to four regions to keep text, health bars or subtitles unchanged.
 
-[![Live HUD editor with a protected area in the lower left and all three motion and HUD controls enabled](docs/images/hud-editor.png)](docs/images/hud-editor.png)
+[![Live HUD editor with a protected area in the lower left, Optical Flow and temporal stabilization enabled](docs/images/hud-editor.png)](docs/images/hud-editor.png)
 
 ### Local and remote displays
 
@@ -63,7 +65,7 @@ For the whole desktop on a local monitor, stop capture and turn **Remote desktop
 
 ## Build
 
-The [1.1 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) is ready to use with Windows capture. Build the current source for the optional game add-on and the new Live controls.
+The [Windows download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) includes the app and the optional game add-on. Follow the steps below if you want to compile them yourself.
 
 Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK. The tested SDK is `10.0.26100.0`.
 
@@ -86,18 +88,18 @@ Set-Location dlss5it
 
 ### Direct GPU capture for games
 
-The local build includes one optional add-on for **64-bit DirectX 11, DirectX 12 and Vulkan games**. Use it only with games that explicitly allow ReShade and third-party add-ons. Start with a windowed or borderless SDR game that already has **ReShade 6.8.0 with full add-on support** configured for that game. For games with anti-cheat or restrictions on add-ons, keep using Windows capture.
+The Windows ZIP includes an optional add-on in `ReShade\` for **64-bit DirectX 11, DirectX 12 and Vulkan games**. Use it only with games that explicitly allow ReShade and third-party add-ons. ReShade itself is a separate installation. Start with a windowed or borderless SDR game that already has **ReShade 6.8.0 with full add-on support** configured for that game. For games with anti-cheat or restrictions on add-ons, keep using Windows capture.
 
-After the NGX setup above, run this from the source directory.
+If you downloaded the ZIP, skip the build command. To compile the add-on from source, run this after the NGX setup above.
 
 ```powershell
-.\tools\build.ps1 -Studio -ReShade -Vulkan
+.\tools\build.ps1 -Studio -ReShade -Vulkan -Optical
 ```
 
-Omit `-Vulkan` for DirectX 11 and 12 only. The scripts verify the [ReShade SDK files](tools/get-reshade-sdk.ps1) and optional [Vulkan headers and shader compiler](tools/get-vulkan.ps1) locally. The Vulkan build requires the Windows Vulkan loader from the GPU driver. The build leaves game files and system settings untouched.
+Without the CUDA Toolkit, leave out `-Optical`. For DirectX 11 and 12 only, leave out `-Vulkan`. The scripts verify the [ReShade SDK files](tools/get-reshade-sdk.ps1) and optional [Vulkan headers and shader compiler](tools/get-vulkan.ps1) locally. The Vulkan build requires the Windows Vulkan loader from the GPU driver. The build leaves game files and system settings untouched.
 
-1. Close the game. From `build\Release-ON\Release\`, copy **only** `DLSS5IT-Game.addon64` and `LICENSE-ReShade.txt` next to the game's local ReShade runtime or into its game-specific add-on directory. For Vulkan, keep the layer scoped to this game and leave `dxgi.dll` out of the setup. Keep `lens-nvngx.dll` beside DLSS5IT and `nvngx_dlssnr.dll` in [its private folder](#add-your-own-dll). Never copy either DLL into the game.
-2. Launch the game and check that **DLSS5IT** appears in ReShade's add-on list. Close the ReShade overlay because it can appear in the captured image. Run the freshly built **DLSS5IT.exe** on the same GPU, under the same Windows account and session.
+1. Close the game. From the extracted `ReShade\` folder or the source build’s `build\Release-ON\Release\` folder, copy **only** `DLSS5IT-Game.addon64` and `LICENSE-ReShade.txt` next to the game's local ReShade runtime or into its game-specific add-on directory. For Vulkan, keep the layer scoped to this game and leave `dxgi.dll` out of the setup. Keep `lens-nvngx.dll` beside DLSS5IT and `nvngx_dlssnr.dll` in [its private folder](#add-your-own-dll). Never copy either DLL into the game.
+2. Launch the game and check that **DLSS5IT** appears in ReShade's add-on list. Close the ReShade overlay because it can appear in the captured image. Run **DLSS5IT.exe** on the same GPU, under the same Windows account and session.
 3. In **Live → Track window**, select the game's rendering window, turn on **Rendering → Prefer direct GPU input** and click **Start tracking**. Let the game draw several frames. **Ctrl + Alt + L** brings the panel back. Check the status bar for **Direct GPU**.
 
 The add-on shares frames on demand. DirectX capture includes the ReShade overlay, while Vulkan records its copy before ReShade effects. It accepts an unprotected, single-sample SDR RGBA8 or BGRA8 back buffer matching the client size. DirectX 12 and Vulkan also need GPU texture sharing with Direct3D 11 on the same adapter. Vulkan requires a copyable swap chain in the sRGB color space, Win32 external memory and timeline semaphores. See the [API requirements and troubleshooting guide](docs/FLUX-GPU.md#jeux) in French.
@@ -167,11 +169,11 @@ Open **DLSS5IT.exe** in the extracted folder. Opening the panel does not start d
 | **Ctrl + Alt + Page Up / Page Down** | Add or remove one pass, from 1 to 100 |
 | **Ctrl + Alt + L** | Lock or unlock the floating window, or toggle the panel in the other modes |
 | **Ctrl + Alt + F** | Switch to full screen or return to the previous mode |
-| **Ctrl + Alt + C** | Freeze the source in place or resume live capture (local build). In 1.1, this opens still image review. |
+| **Ctrl + Alt + C** | Freeze the source in place or resume live capture |
 
 ## Compare passes in Live
 
-In a [local build](#build), open the floating window over a game, photo or video. You can also drop a PNG onto **DLSS5IT-Source.exe** and track its [window](docs/FLUX-GPU.md).
+Open the floating window over a game, photo or video. You can also drop a PNG onto **DLSS5IT-Source.exe** and track its [window](docs/FLUX-GPU.md).
 
 1. In **Rendering**, set **Passes** to **10**. Scroll to **Display and loop** and turn on **Compare**. Set **Reference** to **0** for the original or **9** to see what the last pass changes. Protected HUD regions stay intact in both views. Editing those regions temporarily hides the comparison.
 2. Choose **Wipe** and adjust **Split**, or use **Side by side**. Switch to **Difference** and use **Amplify** to reveal subtle changes. Use the wheel over the preview to zoom up to **16×**. Click to center both views on the same detail or drag with the right mouse button to pan. **Fit image** restores the full frame.
