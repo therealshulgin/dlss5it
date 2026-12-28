@@ -9,8 +9,10 @@ La branche de développement garde les trois modes dans **Direct**. Conserver l�
 - **Rendu → Performances → Durées par image** affiche les [durées et les débits](PIPELINE.md). Figer la courbe permet d’exporter les valeurs sans interrompre le traitement.
 - **Profil par application** se trouve en bas du panneau de droite. Sélectionner une fenêtre et [lier les réglages](PROFILS.md) pour les rappeler à la prochaine sélection.
 - Les interrupteurs **GPU asynchrone** et [**Profondeur estimée**](PROFONDEUR.md) sont indépendants. Ils sont éteints à la première utilisation. Pour une comparaison, changer une seule option à la fois.
+- Dans **Rendu**, essayer **Rendu découplé** avec la génération coupée. Sur une scène en mouvement, comparer les i/s de la source, du modèle et des envois. **Source brute** indique une image sans correction utilisable. Le nombre de millisecondes après **Correction** indique l’écart entre les deux captures utilisées.
+- Pour interpoler, sélectionner **Auto** ou un maximum de **2× à 6×**, puis activer **Budget MFG**. La limite initiale de 20 ms se règle entre 8 et 100 ms. Les [deux options](CADENCE.md#rendu-decouple) fonctionnent dans les trois modes et sont désactivées par défaut.
 
-La 1.4 lit d’abord `local/preferences-v7.txt`, puis les formats 6 à 1 si ce fichier manque. Elle écrit dans le format 7 et préserve le fichier de la 1.3. Les associations d’applications restent séparées dans `local/app-profiles/`. Revenir à la version publique en lançant sa propre paire exécutable et adaptateur.
+La 1.4 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce fichier manque. Elle écrit dans le format 8 et préserve les anciens fichiers. Les associations d’applications restent séparées dans `local/app-profiles/`. Revenir à la version publique en lançant sa propre paire exécutable et adaptateur.
 
 ## Installer la version 1.3
 

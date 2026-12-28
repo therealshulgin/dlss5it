@@ -18,11 +18,14 @@ struct Cadence {
     double fraction=.5;
     int extra=0;
 
+    // A positive budget includes processingMs and the wait before submitting
+    // the real frame. Zero leaves only the producer and refresh limits.
     Plan next(int setting,double nowMs,double sourceIntervalMs,double refreshHz,
-              double missed=0,double processingMs=0) {
+              double missed=0,double processingMs=0,double latencyBudgetMs=0) {
         if (setting==1 || sourceIntervalMs<=0 || sourceIntervalMs>150 ||
             !std::isfinite(sourceIntervalMs) || !std::isfinite(nowMs) ||
             !std::isfinite(missed) || missed<0 || !std::isfinite(processingMs) || processingMs<0 ||
+            !std::isfinite(latencyBudgetMs) || latencyBudgetMs<0 ||
             (period>0 && sourceIntervalMs>std::max(50.,3*period))) {
             *this={};
             return {};
@@ -50,7 +53,10 @@ struct Cadence {
         // A carried fraction must not cause a burst on a faster source.
         // Reserve at least half a refresh for the next input, and account
         // for the estimated GPU work before pacing the intermediate frames.
-        const double room=std::max(0.,std::min(horizon-.5*tick,base-processingMs));
+        // Drop whole slots that no longer fit. Banking them would turn a
+        // transient GPU stall into a burst on a later pair.
+        const double deadline=latencyBudgetMs>0 ? std::min(base,latencyBudgetMs) : base;
+        const double room=std::max(0.,std::min(horizon-.5*tick,deadline-processingMs));
         const int generated=std::min({extra,slots,int(std::floor(room/tick+1e-9))});
         if (!generated) return {};
         const int frames=1+generated;

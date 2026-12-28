@@ -23,6 +23,8 @@ using Texture = Microsoft::WRL::ComPtr<ID3D12Resource>;
 class Gpu {
 public:
     explicit Gpu(bool debug);
+    struct SeparateQueue {};
+    Gpu(const Gpu& owner, SeparateQueue);
     ~Gpu();
     Gpu(const Gpu&) = delete;
     Gpu& operator=(const Gpu&) = delete;
@@ -80,6 +82,7 @@ public:
     std::string info() const;
 
 private:
+    void createQueue();
     DXGI_QUERY_VIDEO_MEMORY_INFO memory() const;
     HRESULT waitFence() noexcept;
     double retire();

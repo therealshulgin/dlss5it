@@ -19,6 +19,10 @@ using Pixels=std::vector<uint8_t>;
 std::atomic<std::shared_ptr<const Pixels>> displayed;
 std::atomic<int> allowed{1}, engines{0}, restarts{0};
 std::atomic<int> depthFrames{0}, submissions{0};
+std::atomic<int> started{0}, permitted{0};
+std::atomic<bool> controlled{false};
+std::atomic<int> failAt{0}, period{166667};
+std::atomic<bool> pairedStamps{false};
 struct ProbeContext {
     Gpu& gpu;
     bool managedReads;
@@ -34,16 +38,21 @@ struct ProbeInput {
         const bool moved=!EqualRect(&last,&rect);
         last=rect;
         if (number>=allowed) return moved;
-        const unsigned value=++number==1 ? 64 : 192;
+        ++number;
+        const unsigned value=controlled ? 63+number : number==1 ? 64 : 192;
         gpu.upload(t.Get(),std::vector<uint8_t>(4*testWidth*testHeight,uint8_t(value)));
         return true;
     }
     ID3D12Resource* texture(){return t.Get();}
     uint64_t contentSerial() const { return number; }
-    int64_t time100ns(){return duplicate ? 10000000 : 10000000 + (number-1)*166667;}
+    int64_t time100ns(){
+        const auto index=(number-1)/(pairedStamps ? 2 : 1);
+        return duplicate ? 10000000 : 10000000+index*period;
+    }
     uint64_t dropped(){return 0;}
     bool directGpu(){return false;}
     void waitForFrame(DWORD ms){Sleep(ms);}
+    bool framePending(){return number<allowed;}
     void refreshPending(){}
 };
 struct ProbeFile {
@@ -51,17 +60,25 @@ struct ProbeFile {
     const char* info(){return "identity";}
 };
 struct ProbeEngine {
-    Gpu& gpu;
-    Blend& mixer;
+    Gpu* context;
+    Blend* blend_;
     Texture prior;
+    Texture corrected;
     ID3D12Resource* boundDepth=nullptr;
-    template<class... A> ProbeEngine(Gpu& device,Blend& blend,A&&...) : gpu(device),mixer(blend){ ++engines; }
+    template<class... A> ProbeEngine(Gpu& device,Blend& blend,A&&...) : context(&device),blend_(&blend){ ++engines; }
+    void bindQueue(Gpu& next,Blend& nextBlend) {
+        if (context->device()!=next.device() || !context->retired() || !next.retired())
+            throw std::runtime_error("Invalid model handoff");
+        context=&next;
+        blend_=&nextBlend;
+        boundDepth=nullptr;
+    }
     void resize(unsigned w,unsigned h){ resizeWithin(w,h,w,h); }
     void resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capacityH){
         if ((w==64 && h==64) || (capacityW==64 && capacityH==64))
             throw std::runtime_error("Worker submitted quarantined NR dimensions");
         if (!prior || prior->GetDesc().Width!=w || prior->GetDesc().Height!=h)
-            prior=gpu.make(w,h,colorFormat,true);
+            prior=context->make(w,h,colorFormat,true);
     }
     ID3D12Resource* output(){return prior.Get();}
     void setDepth(ID3D12Resource* map) {
@@ -74,13 +91,24 @@ struct ProbeEngine {
     }
     double step(ID3D12Resource* src,const Experiment&,float,bool,bool restart,ID3D12Resource*,bool,bool,
                 ID3D12GraphicsCommandList** deferred,DepthEstimator* estimator){
+        auto& gpu=*context;
         if (restart) ++restarts;
+        if (controlled) {
+            const int ticket=++started;
+            const auto deadline=GetTickCount64()+6000;
+            while (ticket>permitted && GetTickCount64()<deadline) Sleep(1);
+            if (ticket>permitted) throw std::runtime_error("Neural gate timeout");
+            if (ticket==failAt) throw std::runtime_error("Injected neural failure");
+            corrected=gpu.make(testWidth,testHeight,testFormat);
+            gpu.upload(corrected.Get(),Pixels(4*testWidth*testHeight,uint8_t(90+ticket)));
+        }
         auto* list=gpu.begin();
         if (estimator) {
             estimator->record(list,src,boundDepth);
             gpu.endPreparation();
         }
-        mixer.recordMix(list,src,src,prior.Get(),0.f);
+        auto* input=controlled ? corrected.Get() : src;
+        blend_->recordMix(list,input,input,prior.Get(),0.f);
         if (deferred) *deferred=list;
         else gpu.finish();
         return 0.;
@@ -275,6 +303,134 @@ void experiments(const fs::path& root) {
             "Waiting for a new target leaked or consumed the previous session");
     std::cout<<"Async and depth Live switches, three passes, frozen baseline, diagnostic series OK\n";
 }
+void detachedFrames(const fs::path& root) {
+    allowed=1;
+    duplicate=false;
+    controlled=true;
+    started=permitted=0;
+    Studio s(root,{});
+    struct Release { ~Release(){permitted=1000;} } release;
+    Settings c;
+    c.decoupled=c.halfRate=c.estimatedDepth=c.asyncGpu=true;
+    auto v=viewport();
+    s.update(c,v);
+    s.send(Task::Live);
+    wait(s,[](auto x){return x.firstFrame && started==1;});
+    allowed=4;
+    auto raw=wait(s,[](auto x){return x.distinct==4;});
+    require(raw.decoupled && !raw.corrected && !raw.inferences && color==67 && started==1,
+            "Display blocked behind a held inference or queued old captures");
+    permitted=1;
+    auto warped=wait(s,[](auto x){return x.corrected && started==2;});
+    require(warped.reused && warped.inferences==1 && warped.correctionAgeMs>49 &&
+            warped.correctionAgeMs<51 && color==94,"Wrong raw/NR pair or correction age");
+    allowed=14;
+    auto stale=wait(s,[](auto x){return x.distinct==14;});
+    require(!stale.corrected && !stale.reused && color==77 && started==2,
+            "Stale correction survived the age limit");
+    // Discard the second result after a source switch. Even if serial
+    // and stamp repeat, the old image must never become the new anchor.
+    ++v.generation;
+    allowed=1;
+    s.update(c,v);
+    wait(s,[&](auto x){return x.generation==v.generation && !x.corrected;});
+    failAt=2;
+    permitted=2;
+    wait(s,[](auto){return started==3;});
+    failAt=0;
+    require(color==64 && s.state().inferences==1,"Old NR result crossed sources");
+    permitted=3;
+    auto still=wait(s,[](auto x){return x.corrected;});
+    require(!still.reused && still.inferences==2 && color==93 && still.correctionAgeMs==0,
+            "Still image never received its exact result");
+    const auto f=s.recentMeasurements().back();
+    require(f.decoupled && f.corrected && !f.fresh && f.depthMs>0 && f.evaluations==1,
+            "Incorrect idle completion or missing depth");
+    c.livePasses=100;
+    s.update(c,v);
+    wait(s,[](auto x){return started==4 && !x.corrected;});
+    c.effect=false;
+    s.update(c,v);
+    auto off=wait(s,[](auto x){return x.livePasses==0;});
+    require(!off.decoupled && !off.corrected && color==64,"Bypass waited for the held chain");
+    permitted=1000;
+    c.effect=true;
+    c.livePasses=2;
+    s.update(c,v);
+    auto on=wait(s,[](auto x){return x.corrected;});
+    require(on.inferences==4 && started==6 && color==96,"Cancelled passes leaked or stale state on resume");
+    const int warmEngines=engines;
+    s.send(Task::Freeze);
+    auto frozen=wait(s,[](auto x){return x.frozen && !x.decoupled && !x.busy;});
+    require(frozen.inferences==6 && color==98 && engines==warmEngines,"Freeze lost the exact source or reloaded NR");
+    s.send(Task::Freeze);
+    wait(s,[](auto x){return !x.frozen && x.decoupled && x.corrected;});
+    require(engines==warmEngines && color==100,"Resume failed to reuse the warm session");
+    s.send(Task::CloseLive);
+    wait(s,[](auto x){return !x.live;});
+    controlled=false;
+    std::cout<<"Decoupled delayed model, raw progress, 50 ms pixel correction, expiry, generation, "
+                "idle, 100-pass cancel, depth and freeze OK\n";
+}
+void detachedReplacements(const fs::path& root) {
+    allowed=1;
+    controlled=pairedStamps=true;
+    started=permitted=0;
+    Studio s(root,{});
+    struct Release { ~Release(){permitted=1000;} } release;
+    Settings c;
+    c.decoupled=true;
+    s.update(c,viewport());
+    s.send(Task::Live);
+    wait(s,[](auto x){return x.firstFrame && started==1;});
+    allowed=6;
+    wait(s,[](auto x){return x.frames==6;});
+    permitted=1;
+    // The second job starts before the display worker publishes the
+    // correction. Observe the completed presentation, not just the gate.
+    auto active=wait(s,[](auto x){return x.frames>6 && started==2;});
+    require(active.corrected && active.reused && active.inferences==1 && active.distinct==3,
+            "Repeated stamps starved a valid correction");
+    failAt=2;
+    permitted=2;
+    wait(s,[](auto x){return !x.live && x.error=="Injected neural failure";});
+    failAt=0;
+    controlled=pairedStamps=false;
+    std::cout<<"Repeated stamps across a held pass and propagation of active model errors OK\n";
+}
+void preemptGeneration(const fs::path& root) {
+    allowed=4;
+    period=666667;
+    controlled=true;
+    started=0;
+    permitted=1000;
+    Studio s(root,{});
+    Settings c;
+    c.mfg=6;
+    c.generationBudgetMs=60;
+    s.update(c,viewport());
+    s.send(Task::Live);
+    auto active=wait(s,[](auto x){return x.distinct==4;});
+    auto samples=s.recentMeasurements();
+    for (auto& f:samples)
+        std::cout<<"preempt "<<f.frame<<" generated="<<f.generated<<" cancelled="<<f.cancelledGenerated
+                 <<" after="<<f.afterAcquireMs<<" ms\n";
+    require(samples.size()==4 && samples[1].cancelledGenerated && !samples[1].generated &&
+            samples[2].cancelledGenerated && !samples[2].generated &&
+            active.cancelledGenerated==uint64_t(samples[1].cancelledGenerated+samples[2].cancelledGenerated+
+                                                 samples[3].cancelledGenerated) && color==94,
+            "Pending input did not preempt interpolation or real endpoint lost");
+    // The first unopposed pair can spend its whole budget compiling the
+    // interpolation shader. Verify the following pair with a warm pipeline.
+    allowed=5;
+    wait(s,[](auto x){return x.distinct==5;});
+    require(s.recentMeasurements().back().generated && color==95,"No warm interpolation after preemption");
+    s.send(Task::CloseLive);
+    wait(s,[](auto x){return !x.live;});
+    period=166667;
+    controlled=false;
+    std::cout<<"New captures cancel planned interpolations and preserve real endpoints OK\n";
+}
 void saveFailure(const fs::path& root) {
     allowed=1;
     duplicate=false;
@@ -338,6 +494,9 @@ int main() try {
     require(fs::create_directory(root),"Test directory exists");
     quarantine(root);
     experiments(root);
+    detachedFrames(root);
+    detachedReplacements(root);
+    preemptGeneration(root);
     publications(root,false);
     publications(root,true);
     pausedLoop(root,false,1,0);

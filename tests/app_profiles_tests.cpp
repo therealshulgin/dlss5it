@@ -39,6 +39,8 @@ void exercise(const fs::path& local) {
     settings.autoScale=settings.halfRate=settings.optical=settings.stabilize=true;
     settings.mfg=6;
     settings.asyncGpu=settings.estimatedDepth=true;
+    settings.decoupled=true;
+    settings.generationBudgetMs=20;
     settings.protectHud=true;
     settings.hudCount=2;
     settings.hud[1]={.4f,.3f,.6f,.7f};
@@ -72,7 +74,8 @@ void exercise(const fs::path& local) {
     const auto& s=first->current.settings;
     require(s.livePasses==4 && s.hudCount==2 && s.hud==settings.hud && s.protectHud &&
             s.autoScale && s.targetFps==60 && s.mfg==6 && s.optical && s.stabilize && s.halfRate &&
-            s.asyncGpu && s.estimatedDepth && s.scale==.5f,"Lost a per-app rendering setting");
+            s.asyncGpu && s.estimatedDepth && s.decoupled && s.generationBudgetMs==20 &&
+            s.scale==.5f,"Lost a per-app rendering setting");
     first->apply(prefs);
     require(!prefs.english && prefs.manual.left==20 && prefs.mode==ViewMode::Monitor &&
             prefs.slot==2 && prefs.profiles[2].settings.livePasses==27,"App changed global controls");

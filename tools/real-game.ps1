@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$GamePid,
-    [ValidateSet('off','33','50','67','100','depth','half')][string[]]$Phases=@('off','50','67','100'),
+    [ValidateSet('off','33','50','67','100','depth','half','decoupled','budget')][string[]]$Phases=@('off','50','67','100'),
     [ValidateRange(5,120)][int]$Seconds=15,
     [string]$App="$PSScriptRoot/../build/1.4-Tests/Release/DLSS5IT.exe"
 )

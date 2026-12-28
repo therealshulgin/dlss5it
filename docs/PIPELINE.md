@@ -13,7 +13,7 @@
 
 La fenêtre conserve au plus 1 024 itérations, y compris les rafraîchissements sans nouvelle image. Elle lit le tampon deux fois par seconde au maximum pendant l’affichage du graphique. Une nouvelle cible, une reprise après interruption, une nouvelle taille de source, le gel ou le changement d’une option expérimentale isolent les séries. Après fermeture de la capture, la dernière série reste disponible jusqu’à la prochaine session. Un graphique volontairement figé reste sur son instantané.
 
-Les débits **Source**, **Modèle** et **Envois** comptent respectivement les images distinctes reçues, les images qui ont demandé au moins une évaluation neuronale et les présentations acceptées par DXGI, intermédiaires compris. Les débits utilisent le temps écoulé entre la première et la dernière fin d’itération présentée, en excluant les événements de la première ligne. Les pertes signalées par le lecteur ne recensent pas toutes les images que le jeu ou le compositeur a pu écarter.
+Les débits **Source**, **Modèle** et **Envois** comptent respectivement les images distinctes reçues, les résultats neuronaux terminés et récupérés, et les présentations acceptées par DXGI, intermédiaires compris. Un calcul de cinq passes produit un seul résultat. Les débits utilisent le temps écoulé entre la première et la dernière fin d’itération présentée, en excluant les événements de la première ligne. Les pertes signalées par le lecteur ne recensent pas toutes les images que le jeu ou le compositeur a pu écarter.
 
 ## Ce que contient le CSV
 
@@ -24,12 +24,14 @@ Une ligne décrit une itération qui atteint le dernier appel à `Present`. Les 
 | `row`, `elapsed_ms`, `input` | Index à partir de 1, temps depuis la fin du premier appel et chemin effectif `windows` ou `shared`. |
 | `source_w/h`, `render_w/h`, `passes` | Taille capturée, taille interne et nombre de passes choisi pour cette image. Les suffixes `_w` et `_h` ont chacun leur colonne. |
 | `distinct`, `frozen`, `loop`, `async`, `estimated_depth` | État du traitement. `async` reflète la voie empruntée. La profondeur peut rester sélectionnée pendant une réutilisation sans évaluation. |
-| `presented`, `evaluations`, `reused`, `generated`, `dropped`, `submissions` | Envoi final accepté, évaluations, réutilisation Half Rate, intermédiaires envoyés, pertes depuis la dernière image distincte et lots D3D12 du moteur. |
+| `presented`, `evaluations`, `reused`, `generated`, `dropped`, `submissions` | Envoi final accepté, passes des calculs terminés et récupérés, correction reprojetée, intermédiaires envoyés, pertes depuis la dernière image distincte et lots de la file d’affichage. |
+| `decoupled`, `corrected`, `correction_age_ms` | Mode découplé, correction disponible dans ce mode et écart des horodatages source en ms. La cellule d’âge reste vide hors mode découplé ou si l’image reste brute. Le décalage vaut zéro pour le résultat exact sur image fixe. |
+| `neural_queue_ms`, `cancelled_generated` | Durée GPU du calcul récupéré sur la file séparée, puis nombre de créneaux planifiés abandonnés avant envoi. Les créneaux écartés dès la planification ne sont pas comptés. |
 | `capture_ms` | Du début du cycle de lecture à l’acquisition. Exclut l’attente du réveil Windows en amont et le temps déjà passé dans la source. |
 | `prepare_ms`, `final_batch_ms` | De l’acquisition à l’envoi du lot final, puis de cet envoi au début de `Present`. La préparation peut inclure plusieurs passes ou l’envoi d’intermédiaires. |
 | `after_acquire_ms`, `present_ms`, `iteration_ms` | Somme des deux phases précédentes, durée du dernier appel, puis total du cycle incluant la lecture et ce dernier appel. |
 | `preview_ms` | Lecture de l’aperçu après présentation, hors du cycle chronométré. La vue ne calcule ses percentiles que sur les lectures effectuées. |
-| `gpu_ms`, `nr_ms`, `motion_ms`, `depth_ms`, `stability_ms`, `synthesis_ms` | Durées GPU et sous-étapes. Un cycle sans évaluation indique zéro pour le rendu neuronal. Les percentiles neuronaux excluent ces cycles. |
+| `gpu_ms`, `nr_ms`, `motion_ms`, `depth_ms`, `stability_ms`, `synthesis_ms` | Durée GPU sur la file d’affichage et sous-étapes. En découplé, le modèle et la profondeur appartiennent à la file neuronale et concernent la capture précédente traitée. Les deux files peuvent se recouvrir. Ne pas additionner ces durées pour déduire une latence. Les percentiles neuronaux excluent les cycles sans résultat. |
 | `cpu_fence_ms`, `cpu_in_flight_ms` | Attente CPU des clôtures GPU et travail CPU tenté pendant la soumission différée. Ces intervalles recouvrent le travail GPU. |
 | `shared_age_at_acquire_ms`, `shared_age_before_present_ms` | Depuis l’horodatage du producteur compatible. Cellules vides pour Windows et les horodatages absents, invalides ou incohérents. |
 | `vram_mib`, `ram_mib` | Dernier relevé mémoire disponible en Mio. |
@@ -40,7 +42,9 @@ Les temps CPU et GPU se recouvrent. Les additionner surestime le délai. L’exp
 
 [Le moteur](../src/studio.cpp) publie les mesures sous verrou après présentation. [Le lecteur](../src/diagnostics.hpp) travaille sur une copie de la dernière série, sans vider la file du banc. [Le panneau](../src/diagnostic_controls.hpp) calcule les percentiles à l’ouverture puis au plus toutes les 500 ms.
 
-[Gpu::submit](../src/gpu.cpp) remet un objet qui conserve les références de la copie finale jusqu’au signal de la file. Un seul lot peut rester en vol. La voie synchrone enchaîne soumission et attente. La voie asynchrone vérifie les demandes d’interruption et peut préparer une capture Windows en attente dans un emplacement séparé. Le partage direct ne bénéficie pas de cette préparation. Le moteur attend toujours la clôture avant de réutiliser les ressources ou de présenter. Si le lot sort de portée pendant une exception, le moteur termine l’attente. La boucle, le gel et les paires interpolées empruntent la voie synchrone.
+[Gpu::submit](../src/gpu.cpp) remet un objet qui conserve les références de la copie finale jusqu’au signal de la file. Un seul lot par contexte peut rester en vol. **GPU asynchrone** permet de vérifier les demandes d’interruption et de préparer une capture Windows dans un emplacement séparé pendant ce lot. Le partage direct ne bénéficie pas de cette préparation. Le moteur attend toujours la clôture de la copie avant de réutiliser les ressources ou de présenter. Si le lot sort de portée pendant une exception, le moteur termine l’attente. La boucle, le gel et les paires interpolées attendent chaque copie immédiatement.
+
+**Rendu découplé** donne au modèle son propre contexte. La clôture de la file d’affichage suffit pour présenter la capture courante. Une correction peut être utilisée après la clôture de la file neuronale. Cette distinction permet de garder le calcul neuronal en parallèle même quand une paire interpolée demande des copies synchrones. Voir le [cycle de vie des deux files](CADENCE.md#rendu-decouple).
 
 <a id="essai"></a>
 
@@ -148,6 +152,23 @@ Dans les essais suivants, chaque ligne regroupe 540 images à profondeur constan
 
 À 60 images/s, près de 20 ms s’écoulent avant la fin de l’acquisition Windows. Le cycle de lecture lui-même ne dure qu’environ 0,14 ms. Les mesures ne distinguent pas encore le délai du compositeur, la livraison de l’image et le réveil du lecteur. À 30 images/s, les trois blocs Windows donnent des médianes de 24,487, 11,860 et 9,551 ms. Seules 26, puis 101, puis 150 images sur 180 passent sous 20 ms. La forte dispersion écarte une recommandation de limiter le jeu à 30 images/s sur la base de cet essai. Aucun marqueur n’a été perdu dans les six séries.
 
+<a id="orbit-decouple"></a>
+
+### Comparer l’affichage synchrone et découplé
+
+Essai du 28 décembre 2026 sur RTX 4090, Orbit à 1 920 × 1 080 et 60 Hz. Une passe à pleine résolution, sans génération, profondeur estimée, stabilisation ni Optical Flow matériel. Chaque ligne regroupe trois blocs de 180 marqueurs distincts après chauffe. Le premier marqueur chronométré en découplé arrive après le premier résultat du modèle. Aucun saut de marqueur dans les quatre séries.
+
+| Capture et mode | Entre les deux appels à `Present`, médiane / p95 | Sous 20 ms | Après acquisition, médiane | Âge médian de la correction |
+|---|---:|---:|---:|---:|
+| GPU direct, synchrone | 5,899 / 7,617 ms | 540/540 | 5,595 ms | Même capture |
+| GPU direct, découplé | 1,577 / 2,849 ms | 540/540 | 1,303 ms | 16,637 ms |
+| Windows, synchrone | 25,115 / 30,329 ms | 0/540 | 4,594 ms | Même capture |
+| Windows, découplé | 21,324 / 26,804 ms | 151/540 | 0,985 ms | 16,667 ms |
+
+Le marqueur suit la **capture courante** jusqu’à l’appel de présentation de DLSS5IT. Chacune des 540 images de chaque série découplée a utilisé une correction issue d’une capture antérieure. Le délai jusqu’à l’acquisition Windows atteint déjà 20,23 ms en médiane sur la série découplée. Le seuil de 20 ms entre présentations reste hors d’atteinte au p95 sur ce chemin. Le banc ne mesure ni le délai de la souris à l’écran, ni la qualité visuelle d’une correction en mouvement, ni le balayage physique. Pour les essais à cinq passes et le coût de l’interpolation, voir le [banc de cadence](CADENCE.md#validation-14).
+
+Traces locales sous `local/cache/`, dans l’ordre du tableau, `orbit-67076-603725593.csv`, `orbit-59360-603744312.csv`, `orbit-37196-603763218.csv` et `orbit-48204-603781187.csv`. Les fichiers mesurés contiennent le nombre de calculs récupérés, la disponibilité de la correction et son âge par marqueur.
+
 ### Reproduire les mesures marquées
 
 Utiliser PowerShell 7.4 ou plus récent et une compilation de test avec la source autonome. La commande de référence extrait depuis le Git local le code nécessaire de la 1.3 sous `build/Ref-1.3/` et ajoute uniquement le scénario de test au panneau. Elle utilise les dépendances locales et la source autonome de test 1.4. Le modèle privé reste dans le dossier du projet. Les essais se déroulent séparément.
@@ -162,6 +183,8 @@ $test = @{Source='gpu'; Argument='--orbit-latency-test'}
 .\tools\sources.ps1 @test -App $app -LongOrbit
 .\tools\sources.ps1 @test -App $app -OrbitInput Async -LongOrbit
 .\tools\sources.ps1 @test -App $app -OrbitInput Windows
+.\tools\sources.ps1 @test -App $app -OrbitInput Decoupled
+.\tools\sources.ps1 @test -App $app -OrbitInput DecoupledWindows
 .\tools\sources.ps1 @test -App $app -OrbitInput Depth
 .\tools\sources.ps1 @test -App $app -OrbitInput Windows -OrbitSync 2
 .\tools\sources.ps1 @test -App $app -OrbitInput Direct -OrbitSync 2

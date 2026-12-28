@@ -78,35 +78,108 @@ bool touchesHud(float2 p) {
     return false;
 }
 
+// A backward field only describes the second endpoint. A moving foreground
+// may cross a pixel whose own vector is zero. Probe for motion towards this
+// pixel, measured in grid texels, not output pixels.
+float2 nearby(int2 cell, int radius, int2 end) {
+    float2 left=motion.Load(int3(max(cell-int2(radius,0),0),0));
+    float2 right=motion.Load(int3(min(cell+int2(radius,0),end),0));
+    float2 up=motion.Load(int3(max(cell-int2(0,radius),0),0));
+    float2 down=motion.Load(int3(min(cell+int2(0,radius),end),0));
+    float2 v=0;
+    float speed=0;
+    if (left.x>speed) { v=left; speed=left.x; }
+    if (-right.x>speed) { v=right; speed=-right.x; }
+    if (up.y>speed) { v=up; speed=up.y; }
+    if (-down.y>speed) v=down;
+    return v;
+}
+
+float2 corners(int2 cell, int2 end) {
+    float2 v=motion.Load(int3(max(cell-8,0),0));
+    if (all(v>0)) return v;
+    v=motion.Load(int3(min(cell+8,end),0));
+    if (all(v<0)) return v;
+    v=motion.Load(int3(clamp(cell+int2(-8,8),0,end),0));
+    if (v.x>0 && v.y<0) return v;
+    v=motion.Load(int3(clamp(cell+int2(8,-8),0,end),0));
+    return v.x<0 && v.y>0 ? v : 0;
+}
+
 float3 interpolate(float2 p, float2 uv) {
     float3 a=previous.Load(int3(p,0)).rgb;
     [branch] if (count && touchesHud(p)) return a;
     float3 b=current.Load(int3(p,0)).rgb;
+    float fixedError=errorRGB(a,b);
+    float3 nearest=t<.5 ? a : b;
+    float3 still=lerp(a,b,t);
+    float3 fallback=lerp(still,nearest,smoothstep(.08,.30,fixedError));
     uint2 grid;
     motion.GetDimensions(grid.x,grid.y);
     float2 scale=float2(size)/grid;
 
-    // The field lives at the second endpoint. Approximate its inverse at
-    // the intermediate pixel, then sample both endpoints along that track.
-    float2 initial=motion.SampleLevel(bilinear,uv,0)*scale;
-    float2 v=motion.SampleLevel(bilinear,uv-(1-t)*initial/size,0)*scale;
+    // Keep subpixel precision in smooth fields. At discontinuities the
+    // bilinear average may describe neither surface, so use the cell itself.
+    int2 cell=int2(uv*grid);
+    float2 center=motion.Load(int3(cell,0));
+    float2 seed=motion.SampleLevel(bilinear,uv,0);
+    if (all(center==0) || any(abs(seed-center)>.5)) seed=center;
+    bool probe=all(seed==0);
+    [branch] if (probe) {
+        seed=nearby(cell,4,int2(grid)-1);
+        [branch] if (all(seed==0)) seed=nearby(cell,8,int2(grid)-1);
+        [branch] if (all(seed==0) && fixedError>.04) seed=corners(cell,int2(grid)-1);
+        if (all(seed==0)) return fallback;
+    }
+    if (!all(abs(seed)<float2(grid))) return fallback;
+    float2 projected=uv-(1-t)*seed/grid;
+    float2 refined=motion.SampleLevel(bilinear,projected,0);
+    [branch] if (probe || any(abs(refined-seed)>.5)) {
+        int2 at=clamp(int2(projected*grid),0,int2(grid)-1);
+        float2 support=motion.Load(int3(at,0));
+        if (!all(abs(support-seed)<=.5)) {
+            // The foreground does not cover this point at t. Verify the
+            // full displacement before preferring the exposed background
+            // over the nearest frame. Never read a protected footprint.
+            float2 mate=p+(probe ? -seed : seed)*scale;
+            if (!valid(mate) || (count && touchesHud(mate))) return fallback;
+            float2 atMate=(mate+.5)/size;
+            if (probe) {
+                float2 back=motion.Load(int3(int2(atMate*grid),0));
+                if (all(abs(back-seed)<=.5) && errorRGB(current.SampleLevel(bilinear,atMate,0).rgb,a)<.05)
+                    return b;
+            } else if (errorRGB(previous.SampleLevel(bilinear,atMate,0).rgb,b)<.05) return a;
+            return fallback;
+        }
+        refined=seed;
+    }
+    if (!all(abs(refined)<float2(grid))) return fallback;
+    float2 v=refined*scale;
     float2 first=p+t*v, last=p-(1-t)*v;
-    float3 still=lerp(a,b,t);
-    [branch] if (count && (touchesHud(first) || touchesHud(last))) return still;
-    if (!valid(first) && !valid(last)) return still;
-    float3 old=previous.SampleLevel(bilinear,(first+.5)/size,0).rgb;
-    float3 fresh=current.SampleLevel(bilinear,(last+.5)/size,0).rgb;
+    [branch] if (count && (touchesHud(first) || touchesHud(last))) return fallback;
+    if (!valid(first) && !valid(last)) return fallback;
+    if ((!valid(first) || !valid(last)) && (probe || fixedError==0)) return fallback;
+    float2 from=(first+.5)/size, to=(last+.5)/size;
+    float3 old=previous.SampleLevel(bilinear,from,0).rgb;
+    float3 fresh=current.SampleLevel(bilinear,to,0).rgb;
     if (!valid(first)) return fresh;
     if (!valid(last)) return old;
+
+    // Preserve a static line even if both warped samples accidentally
+    // agree on the same background. A real crossing changes the endpoints
+    // at its origin and destination, even when a and b themselves match.
+    [branch] if (fixedError==0) {
+        float departure=errorRGB(old,current.SampleLevel(bilinear,from,0).rgb);
+        float arrival=errorRGB(fresh,previous.SampleLevel(bilinear,to,0).rgb);
+        if (max(departure,arrival)<.012) return a;
+    }
 
     // Compare the moving and stationary hypotheses. In disocclusions a
     // large disagreement is safer to resolve from the nearer endpoint.
     float warpedError=errorRGB(old,fresh);
-    float fixedError=errorRGB(a,b);
     float trust=1-smoothstep(.015,.09,warpedError-fixedError);
     float3 warped=lerp(old,fresh,t);
     float uncertain=smoothstep(.08,.30,min(warpedError,fixedError));
-    float3 nearest=t<.5 ? a : b;
     return lerp(lerp(still,warped,trust),nearest,uncertain);
 }
 

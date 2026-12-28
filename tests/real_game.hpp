@@ -30,8 +30,8 @@ struct RealGame {
         std::wstring part;
         while (std::getline(plan,part,L',')) {
             if (part!=L"off" && part!=L"33" && part!=L"50" && part!=L"67" && part!=L"100" &&
-                part!=L"depth" && part!=L"half")
-                throw std::runtime_error("Expected off,33,50,67,100,depth or half");
+                part!=L"depth" && part!=L"half" && part!=L"decoupled" && part!=L"budget")
+                throw std::runtime_error("Expected off,33,50,67,100,depth,half,decoupled or budget");
             std::string name;
             for (const auto digit:part) name+=static_cast<char>(digit);
             phases.push_back(name);
@@ -58,8 +58,13 @@ struct RealGame {
         p.settings.effect=mode!="off";
         p.settings.estimatedDepth=mode=="depth";
         p.settings.halfRate=mode=="half";
+        p.settings.decoupled=mode=="decoupled" || mode=="budget";
+        if (mode=="budget") {
+            p.settings.mfg=0;
+            p.settings.generationBudgetMs=20;
+        }
         p.settings.scale=mode=="33" ? 1.f/3 : mode=="67" ? 2.f/3 :
-            mode=="50" || mode=="depth" || mode=="half" ? .5f : 1.f;
+            mode=="50" || mode=="depth" || mode=="half" || p.settings.decoupled ? .5f : 1.f;
         log<<"warmup phase="<<phase+1<<" mode="<<mode<<'\n';
     }
 
@@ -89,14 +94,18 @@ struct RealGame {
         const auto size=workingSize(width,height,p.settings.scale);
         for (const auto& f:pending) {
             const int passes=p.settings.effect ? 1 : 0;
-            if (f.directGpu || f.frozen || f.loop || f.generated || f.asyncGpu ||
+            if (f.directGpu || f.frozen || f.loop || (f.generated && p.settings.mfg==1) || f.asyncGpu ||
                 f.sourceWidth!=width || f.sourceHeight!=height || f.width!=size.width || f.height!=size.height ||
-                f.passes!=passes || f.evaluations!=(f.reused ? 0 : passes) ||
-                (f.reused && !p.settings.halfRate) || f.estimatedDepth!=p.settings.estimatedDepth) {
+                f.passes!=passes || f.decoupled!=p.settings.decoupled || f.estimatedDepth!=p.settings.estimatedDepth ||
+                (f.decoupled ? (f.evaluations<0 || f.evaluations>1 || (f.reused && !f.corrected)) :
+                (f.evaluations!=(f.reused ? 0 : passes) || (f.reused && !p.settings.halfRate)))) {
                 if (warm) throw std::runtime_error("Capture configuration changed");
                 continue;
             }
-            if (!warm) {warm=now; continue;}
+            if (!warm) {
+                if (!f.decoupled || f.corrected) warm=now;
+                continue;
+            }
             if (now-warm<(seconds>=60 ? 10000 : 5000)) continue;
             if (!frames.empty() && (frames.back().frame+1!=f.frame || frames.back().series!=f.series))
                 throw std::runtime_error("Discontinuous measurement series");
@@ -105,6 +114,9 @@ struct RealGame {
             timing::Report stats(frames);
             const auto post=stats.values[0];
             if (!post.count || (passes && !stats.values[8].count)) throw std::runtime_error("No presented samples");
+            if (p.settings.decoupled && std::none_of(frames.begin(),frames.end(),[](const auto& frame){
+                return frame.corrected && frame.presented && frame.fresh;
+            })) throw std::runtime_error("No corrected frames during measurement");
             if (p.settings.halfRate && std::none_of(frames.begin(),frames.end(),[](const auto& frame){return frame.reused;}))
                 throw std::runtime_error("Half Rate never reused an image");
             const auto file=timing::save(p.root,frames);

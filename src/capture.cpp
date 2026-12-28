@@ -728,6 +728,16 @@ catch (const winrt::hresult_error& e) {
 
 Capture::~Capture() = default;
 
+bool Capture::framePending() try {
+    if (impl_->reader) return impl_->reader->framePending();
+    if (impl_->closed->load()) return true;
+    if (!impl_->pending && impl_->pool) impl_->pending=impl_->pool.TryGetNextFrame();
+    return bool(impl_->pending);
+} catch (const winrt::hresult_error&) {
+    // Yield to poll(), which handles capture loss on the normal retry path.
+    return true;
+}
+
 void Capture::refreshPending() try {
     if (!impl_->pool) return; // The producer already retains the latest frame.
     if (impl_->closed->load()) throw std::runtime_error("Capture target closed");

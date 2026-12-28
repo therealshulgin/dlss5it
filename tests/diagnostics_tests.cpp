@@ -28,6 +28,10 @@ int main() try {
     f[2].presented=false;
     f[2].lossDelta=2;
     f[3].generated=2;
+    f[3].decoupled=f[3].corrected=true;
+    f[3].correctionAgeMs=33;
+    f[3].neuralQueueMs=9;
+    f[3].cancelledGenerated=1;
     f[3].acquireMs=-2;
     f[4].directGpu=false;
     f[4].evaluations=0;
@@ -39,6 +43,9 @@ int main() try {
     std::ostringstream csv;
     writeCsv(csv,f);
     const auto text=csv.str();
+    require(text.find("decoupled,corrected,correction_age_ms,neural_queue_ms,cancelled_generated")!=std::string::npos &&
+            text.find(",1,1,33.00000,9.00000,1\n")!=std::string::npos &&
+            text.find(",0,0,,,0\n")!=std::string::npos,"detached diagnostic columns");
     require(text.find("123456789012")==std::string::npos && text.find("9876543210")==std::string::npos &&
         text.find("100.00000,windows")!=std::string::npos,"raw clock leak or relative time error");
     std::istringstream input(text);

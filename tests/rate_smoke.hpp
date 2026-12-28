@@ -5,11 +5,13 @@ struct RateSmoke {
     std::ofstream log;
     enum Phase { open, connect, reference, adaptive, half, pressure, fixed2, fixed3, fixed4, fixed5, fixed6,
                  combined, bypass, enabled, freeze, held, comparison, resumed, automatic,
-                 windows, crop, fullStream, manual, closed } phase=open;
+                 windows, crop, fullStream, manual, slow, fast, lowRate, budgeted, detachedWgc,
+                 detachedCrop, detachedFull, restore, closed } phase=open;
     static constexpr const char* names[]={
         "open","connect","reference","adaptive","half","pressure","2x","3x","4x","5x","6x",
         "combined","bypass","enabled","freeze","held","comparison","resumed","auto",
-        "windows","crop","full-stream","manual","closed"};
+        "windows","crop","full-stream","manual","slow","fast","low-rate","budgeted","detached-wgc",
+        "detached-crop","detached-full","restore","closed"};
     ULONGLONG since=GetTickCount64();
     uint64_t frozenInput=0, generated=0, inferences=0;
     unsigned width=0, height=0;
@@ -17,6 +19,7 @@ struct RateSmoke {
     Viewport view{};
 
     bool pipeline=false;
+    bool primed=false;
     unsigned trial=0;
     explicit RateSmoke(Panel& p,bool comparePipeline=false) : log(p.root/"local/ui-test.log"),pipeline(comparePipeline) {
         if (source.kind!=L"gpu") throw std::runtime_error("Run with the standalone GPU example");
@@ -50,11 +53,12 @@ struct RateSmoke {
         phase=next;
         since=GetTickCount64();
         samples.clear();
+        primed=false;
         generated=p.state.generated;
         inferences=p.state.inferences;
         auto& c=p.settings;
         switch (phase) {
-        case reference: case half: case manual:
+        case reference: case half: case manual: case restore:
             c=Settings{};
             c.halfRate=phase==half;
             break;
@@ -110,10 +114,27 @@ struct RateSmoke {
             c.mfg=2;
             c.livePasses=2;
             break;
+        case slow: case fast:
+            c=Settings{};
+            c.livePasses=5;
+            c.decoupled=phase==fast;
+            break;
+        case lowRate: case budgeted: case detachedWgc: case detachedCrop: case detachedFull:
+            c=Settings{};
+            c.halfRate=c.decoupled=c.protectHud=true;
+            c.mfg=phase==lowRate ? 1 : 6;
+            c.generationBudgetMs=20;
+            if (phase>=detachedWgc) {
+                c.estimatedDepth=c.stabilize=c.asyncGpu=true;
+#ifdef LENS_OPTICAL
+                c.optical=true;
+#endif
+            }
+            break;
         case closed: p.studio.send(Task::CloseLive); return;
         default: break;
         }
-        view.preferDirect=phase!=windows;
+        view.preferDirect=phase!=windows && phase!=detachedWgc;
         if (pipeline && phase==reference) {
             // Alternating AB/BA/AB for each input path. Never sample other
             // windows or change the foreground application.
@@ -122,16 +143,17 @@ struct RateSmoke {
         }
         // Simulate the worker viewports for a floating subregion and the
         // complete shared client. Do not cover the desktop or test Z-order.
-        if (phase==crop || phase==fullStream || phase==manual) {
+        if (phase==crop || phase==fullStream || phase==manual || phase>=detachedCrop) {
             ++view.generation;
             view.rect=source.client();
-            view.display=phase==manual ? nullptr : MonitorFromWindow(source.win,MONITOR_DEFAULTTONEAREST);
-            view.full=phase==fullStream;
-            if (phase==crop) InflateRect(&view.rect,-64,-36);
+            view.display=phase==manual || phase==restore ? nullptr : MonitorFromWindow(source.win,MONITOR_DEFAULTTONEAREST);
+            view.full=phase==fullStream || phase==detachedFull;
+            if (phase==crop || phase==detachedCrop) InflateRect(&view.rect,-64,-36);
         }
         width=unsigned(view.rect.right-view.rect.left);
         height=unsigned(view.rect.bottom-view.rect.top);
-        const auto divisor=phase==automatic || phase==crop || phase==fullStream ? 2 :
+        const auto divisor=phase==automatic || phase==crop || phase==fullStream ||
+                           (phase>=lowRate && phase<=detachedFull) ? 2 :
                            phase>=fixed2 && phase<=resumed ? c.mfg : 1;
         DWORD_PTR reply{};
         if (!SendMessageTimeoutW(source.win,WM_APP+135,divisor,0,SMTO_ABORTIFHUNG,2000,&reply) || reply!=1)
@@ -142,7 +164,7 @@ struct RateSmoke {
 
     void report(const Settings& c,const Status& s) {
         const bool active=c.effect && !c.compareLive;
-        const bool reuse=active && c.halfRate;
+        const bool reuse=active && c.halfRate && !c.decoupled;
         const int factor=active ? (c.mfg ? c.mfg : 6) : 1;
         const int passes=c.effect ? c.livePasses : 0;
         const float ceiling=c.effect ? c.scale : 1.f;
@@ -158,6 +180,7 @@ struct RateSmoke {
               s.height==axis(height,s.effectiveScale),"invalid effective resolution");
         unsigned kept=0, gens=0, evals=0, cycles=0, minWidth=width, maxWidth=0;
         bool priorReuse=false;
+        unsigned corrected=0, cancelled=0;
         double sumGpu=0,sumSynthesis=0;
         for (const auto& f:samples) {
             check(f.directGpu==view.preferDirect && f.passes==passes,"wrong source or pass count");
@@ -166,8 +189,19 @@ struct RateSmoke {
                   "model dimensions outside expected range");
             minWidth=std::min(minWidth,f.width);
             maxWidth=std::max(maxWidth,f.width);
-            check(!f.reused || (reuse && !priorReuse && !f.cut),"stale Half Rate history");
-            check(f.evaluations==(f.reused ? 0 : passes),"wrong inference count");
+            check(f.decoupled==c.decoupled,"wrong neural mode");
+            if (c.decoupled) {
+                check(f.fresh && f.presented && (!f.evaluations || f.evaluations==passes) &&
+                      (!f.reused || (f.corrected && f.correctionAgeMs>0 && f.correctionAgeMs<=150 && !f.cut)),
+                      "invalid detached output");
+                check(!f.evaluations || (f.neuralQueueMs>0 && (!c.estimatedDepth || f.depthMs>0)),
+                      "missing neural timing or depth map");
+                corrected+=f.corrected;
+                cancelled+=f.cancelledGenerated;
+            } else {
+                check(!f.reused || (reuse && !priorReuse && !f.cut),"stale Half Rate history");
+                check(f.evaluations==(f.reused ? 0 : passes),"wrong inference count");
+            }
             check(f.generated>=0 && f.generated<factor && !(f.cut && f.generated),"wrong generation count");
             check(std::isfinite(f.gpuMs) && std::isfinite(f.age) && f.synthesisMs>=0 &&
                   f.synthesisMs<=f.gpuMs+.001,"invalid GPU timings");
@@ -199,7 +233,14 @@ struct RateSmoke {
             percentile(&FrameSample::gpuMs,50),percentile(&FrameSample::gpuMs,95),sumSynthesis/double(n),
             percentile(&FrameSample::age,50),percentile(&FrameSample::age,95));
         check(!reuse || kept*3>=n,"not enough Half Rate reuse");
-        if (phase==automatic)
+        if (phase==slow || c.decoupled)
+            log<<std::format("   corrected={} cancelled={} correctionAgeP50={:.3f} afterAcquire={:.3f}/{:.3f}\n",
+                corrected,cancelled,percentile(&FrameSample::correctionAgeMs,50),
+                percentile(&FrameSample::afterAcquireMs,50),percentile(&FrameSample::afterAcquireMs,95));
+        if (c.decoupled) {
+            check(corrected && kept && evals,"no correction or reprojection");
+            if (phase==budgeted) check(gens>0,"budget allowed no interpolation");
+        } else if (phase==automatic)
             check(gens>n/3,"Auto never generated enough frames for half-refresh input");
         else if (phase==pressure || phase==windows)
             check(gens<n,"generated above the monitor ceiling");
@@ -215,7 +256,7 @@ struct RateSmoke {
         if (!p.warning.empty()) throw std::runtime_error(p.warning);
         if (!s.error.empty()) throw std::runtime_error(s.error);
         const auto elapsed=GetTickCount64()-since;
-        if (elapsed>(phase==connect ? 22000u : 10000u))
+        if (elapsed>(phase==connect || phase==fast || phase==restore ? 25000u : 10000u))
             throw std::runtime_error(std::format("Rate {} timed out at frame {} with {} samples",
                                                  names[phase],s.frames,samples.size()));
         auto pending=p.studio.takeMeasurements();
@@ -265,12 +306,19 @@ struct RateSmoke {
         // Discard transition/compilation frames, including a queued sample
         // from the previous settings and redraws of the same capture.
         if (s.frozen || elapsed<650 || s.livePasses!=(p.settings.effect ? p.settings.livePasses : 0)) return;
+        if (p.settings.decoupled && !primed) {
+            if (!s.decoupled || !s.corrected || s.inferences==inferences) return;
+            log<<"   first verified correction after warmup at "<<elapsed<<" ms\n";
+            primed=true;
+            return;
+        }
         for (const auto& f:pending) {
             if (!samples.empty() && f.stamp==samples.back().stamp) continue;
-            if (f.passes && !f.evaluations && !f.reused) continue;
+            if (f.decoupled ? !f.fresh : (f.passes && !f.evaluations && !f.reused)) continue;
             samples.push_back(f);
         }
-        const size_t goal=phase==reference || phase==half ? 100 :
+        const size_t goal=phase==reference || phase==half || phase==slow || phase==fast ? 100 :
+                          phase==lowRate || phase==budgeted ? 60 :
                           phase==adaptive || phase==combined || phase==fixed2 ? 36 : 16;
         if (samples.size()<goal || (phase==adaptive && elapsed<4200) ||
             (phase==automatic && elapsed<3000)) return;

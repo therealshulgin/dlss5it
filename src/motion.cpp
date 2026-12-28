@@ -47,9 +47,20 @@ void detect(uint3 id : SV_GroupThreadID, uint index : SV_GroupIndex) {
 
 // All candidates read the same cache, independent of the capture resolution.
 // Work in the model's grid, so no additional MVecScale is needed at half size.
-groupshared float past[32 * 32];
+// Anchors can lag by several frames. Cover [-15,15] instead of [-7,7]
+// with four candidates per lane, keeping the same 64 comparisons per lane.
+#ifdef ANCHOR
+static const uint span = 2;
+#else
+static const uint span = 1;
+#endif
+static const uint extent = 16 + 16 * span;
+static const uint pitch = 2 * span;
+static const uint taps = 256 / (pitch * pitch);
+groupshared float past[extent * extent];
 groupshared float tile[256];
 groupshared uint packed[256];
+groupshared uint stationary;
 
 float luma(Texture2D<float4> tex, float2 uv) {
     return dot(tex.SampleLevel(linearClamp, uv, 0).rgb, float3(0.2126,0.7152,0.0722));
@@ -60,37 +71,40 @@ void matchBlock(uint3 group : SV_GroupID, uint3 id : SV_GroupThreadID, uint inde
     vectors.GetDimensions(size.x, size.y);
     uint2 pixel = group.xy * 16 + id.xy;
     tile[index] = luma(current, (pixel + 0.5) / size);
-    [unroll] for (uint n = 0; n < 4; ++n) {
+    [unroll] for (uint n = 0; n < extent * extent / 256; ++n) {
         uint p = index + 256 * n;
-        float2 pos = group.xy * 16 + uint2(p % 32, p / 32);
-        past[p] = luma(previous, (pos - 7.5) / size);
+        float2 pos = group.xy * 16 + uint2(p % extent, p / extent);
+        past[p] = luma(previous, (pos + 0.5 - 8 * span) / size);
     }
     GroupMemoryBarrierWithGroupSync();
 
-    // One thread per displacement. 64 staggered samples, distance penalty
-    // and a deterministic tie break biased toward the stationary candidate.
-    int2 mv = int2(id.xy) - 8;
-    float sad = 0;
-    [unroll] for (uint j = 0; j < 16; j += 2) {
-        [unroll] for (uint i = 0; i < 16; i += 2) {
-            uint x = i + ((j / 2) & 1);
-            uint y = j + ((i / 2) & 1);
-            sad += abs(tile[y * 16 + x] - past[(y + id.y) * 32 + x + id.x]);
+    // Staggered samples, distance penalty and a deterministic tie break.
+    uint minimum = 0xffffffffu;
+    [unroll] for (uint k = 0; k < span * span; ++k) {
+        uint2 q = id.xy + 16 * uint2(k % span, k / span);
+        int2 mv = int2(q) - int(8 * span);
+        float sad = 0;
+        [unroll] for (uint j = 0; j < 16; j += pitch) {
+            [unroll] for (uint i = 0; i < 16; i += pitch) {
+                uint x = i + ((j / pitch) % pitch);
+                uint y = j + ((i / pitch) % pitch);
+                sad += abs(tile[y * 16 + x] - past[(y + q.y) * extent + x + q.x]);
+            }
         }
+        uint cost = uint(sad * 4096) + (taps / 2) * (abs(mv.x) + abs(mv.y));
+        if (all(mv == 0)) stationary = cost;
+        if (all(q > 0)) minimum = min(minimum,(cost << 10) | (q.y << 5) | q.x);
     }
-    uint cost = uint(sad * 4096) + 32 * (abs(mv.x) + abs(mv.y));
-    // Keep symmetric offsets [-7,7]. Lane 136 holds the zero-motion cost,
-    // untouched by the reduction which only writes lanes 0 through 127.
-    packed[index] = any(id.xy == 0) ? 0xffffffffu : (cost << 8) | index;
+    packed[index] = minimum;
     [unroll] for (uint stride = 128; stride; stride /= 2) {
         GroupMemoryBarrierWithGroupSync();
         if (index < stride) packed[index] = min(packed[index], packed[index + stride]);
     }
     GroupMemoryBarrierWithGroupSync();
-    uint best = packed[0] & 255;
-    float error = (packed[0] >> 8) / (64.0 * 4096.0);
-    float still = (packed[136] >> 8) / (64.0 * 4096.0);
-    int2 offset = int2(best % 16, best / 16) - 8;
+    uint best = packed[0] & 1023;
+    float error = (packed[0] >> 10) / (taps * 4096.0);
+    float still = stationary / (taps * 4096.0);
+    int2 offset = int2(best % 32, best / 32) - int(8 * span);
     // Suppress poor matches, textureless blocks and uncovered borders.
     if (error > 0.08 || error >= still * 0.8 ||
         any(int2(pixel) + offset < 0) || any(int2(pixel) + offset >= int2(size))) offset = 0;
@@ -103,6 +117,16 @@ void check(HRESULT hr, const char* stage, ID3DBlob* errors = nullptr) {
         const auto* detail = errors ? static_cast<const char*>(errors->GetBufferPointer()) : "";
         throw std::runtime_error(std::format("Motion {} (0x{:08X}) {}", stage, unsigned(hr), detail));
     }
+}
+
+void validate(ID3D12Resource* raw, unsigned width, unsigned height) {
+    if (!raw || !width || !height || width > 8192 || height > 8192)
+        throw std::invalid_argument("Invalid motion input");
+    const auto d = raw->GetDesc();
+    if (d.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || d.DepthOrArraySize != 1 || d.MipLevels != 1 ||
+        d.SampleDesc.Count != 1 || (d.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) ||
+        (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM && d.Format != DXGI_FORMAT_R8G8B8A8_UNORM))
+        throw std::invalid_argument("Motion requires single-sample SDR RGBA8 or BGRA8");
 }
 
 // One scalar crosses to the CPU before choosing the DLSSNR.Reset flag.
@@ -126,13 +150,15 @@ Texture scalar(ID3D12Device* device, bool cpu) {
 
 struct Motion::Impl {
     Gpu& gpu;
+    const bool paired;
     ComPtr<ID3D12DescriptorHeap> slots;
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> detect, match;
     Texture previous, vectors, score, readback;
     unsigned width = 0, height = 0;
 
-    explicit Impl(Gpu& g) : gpu(g), score(scalar(g.device(), false)), readback(scalar(g.device(), true)) {
+    Impl(Gpu& g, bool pair) : gpu(g), paired(pair),
+        score(scalar(g.device(), false)), readback(scalar(g.device(), true)) {
         auto* device = gpu.device();
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -164,7 +190,8 @@ struct Motion::Impl {
         check(device->CreateRootSignature(0, bytes->GetBufferPointer(), bytes->GetBufferSize(),
                                           IID_PPV_ARGS(&root)), "create root");
         const auto compile = [&](const char* entry, ID3D12PipelineState** pipeline) {
-            hr = D3DCompile(shader, sizeof(shader)-1, "motion.hlsl", nullptr, nullptr, entry, "cs_5_1",
+            const D3D_SHADER_MACRO wide[] = {{"ANCHOR","1"}, {nullptr,nullptr}};
+            hr = D3DCompile(shader, sizeof(shader)-1, "motion.hlsl", paired ? wide : nullptr, nullptr, entry, "cs_5_1",
                             D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
                             bytes.ReleaseAndGetAddressOf(), errors.ReleaseAndGetAddressOf());
             check(hr, entry, errors.Get());
@@ -177,15 +204,16 @@ struct Motion::Impl {
         compile("matchBlock", match.GetAddressOf());
     }
 
-    MotionResult analyze(ID3D12Resource* raw, unsigned w, unsigned h, bool reset, bool estimate) {
+    MotionResult analyze(ID3D12Resource* raw, unsigned w, unsigned h, bool reset, bool estimate,
+                         ID3D12Resource* anchor = nullptr) {
         const auto d = raw->GetDesc();
-        if (!previous || previous->GetDesc().Width != d.Width || previous->GetDesc().Height != d.Height ||
-            previous->GetDesc().Format != d.Format) {
+        if (!anchor && (!previous || previous->GetDesc().Width != d.Width || previous->GetDesc().Height != d.Height ||
+            previous->GetDesc().Format != d.Format)) {
             previous = gpu.make(UINT(d.Width), d.Height, d.Format);
             reset = true;
         }
         if (w != width || h != height) {
-            reset = true;
+            reset = !anchor;
             vectors.Reset();
             width = w;
             height = h;
@@ -194,7 +222,8 @@ struct Motion::Impl {
         auto* device = gpu.device();
         const auto stride = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         auto slot = slots->GetCPUDescriptorHandleForHeapStart();
-        for (auto* tex : {raw, previous.Get()}) {
+        auto* reference = anchor ? anchor : previous.Get();
+        for (auto* tex : {raw, reference}) {
             device->CreateShaderResourceView(tex, nullptr, slot);
             slot.ptr += stride;
         }
@@ -211,7 +240,7 @@ struct Motion::Impl {
             cmd->SetComputeRootDescriptorTable(0, slots->GetGPUDescriptorHandleForHeapStart());
             cmd->SetComputeRootUnorderedAccessView(1, score->GetGPUVirtualAddress());
             transition(cmd, raw, idle, read);
-            transition(cmd, previous.Get(), idle, read);
+            if (reference != raw) transition(cmd, reference, idle, read);
             transition(cmd, score.Get(), idle, write);
             cmd->SetPipelineState(detect.Get());
             cmd->Dispatch(1, 1, 1);
@@ -225,11 +254,16 @@ struct Motion::Impl {
             cmd->CopyBufferRegion(readback.Get(), 0, score.Get(), 0, sizeof(float));
             transition(cmd, score.Get(), from, idle);
         }
-        transition(cmd, raw, reset ? idle : read, from);
-        transition(cmd, previous.Get(), reset ? idle : read, to);
-        cmd->CopyResource(previous.Get(), raw);
-        transition(cmd, previous.Get(), to, idle);
-        transition(cmd, raw, from, idle);
+        if (anchor) {
+            if (anchor != raw) transition(cmd, anchor, read, idle);
+            transition(cmd, raw, read, idle);
+        } else {
+            transition(cmd, raw, reset ? idle : read, from);
+            transition(cmd, previous.Get(), reset ? idle : read, to);
+            cmd->CopyResource(previous.Get(), raw);
+            transition(cmd, previous.Get(), to, idle);
+            transition(cmd, raw, from, idle);
+        }
         MotionResult result;
         result.ms = gpu.finish();
         if (!reset) {
@@ -249,15 +283,18 @@ Motion::Motion(Gpu& gpu) : gpu_(gpu) {}
 Motion::~Motion() = default;
 
 MotionResult Motion::analyze(ID3D12Resource* raw, unsigned width, unsigned height, bool reset, bool estimate) {
-    if (!raw || !width || !height || width > 8192 || height > 8192)
-        throw std::invalid_argument("Invalid motion input");
-    const auto d = raw->GetDesc();
-    if (d.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || d.DepthOrArraySize != 1 || d.MipLevels != 1 ||
-        d.SampleDesc.Count != 1 || (d.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) ||
-        (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM && d.Format != DXGI_FORMAT_R8G8B8A8_UNORM))
-        throw std::invalid_argument("Motion requires single-sample SDR RGBA8 or BGRA8");
-    if (!impl_) impl_ = std::make_unique<Impl>(gpu_);
+    validate(raw,width,height);
+    if (!impl_ || impl_->paired) impl_ = std::make_unique<Impl>(gpu_,false);
     return impl_->analyze(raw, width, height, reset, estimate);
+}
+
+MotionResult Motion::analyzePair(ID3D12Resource* anchor, ID3D12Resource* raw, unsigned width, unsigned height) {
+    validate(anchor,width,height);
+    validate(raw,width,height);
+    if (anchor->GetDesc().Width != raw->GetDesc().Width || anchor->GetDesc().Height != raw->GetDesc().Height)
+        throw std::invalid_argument("Motion endpoints have different sizes");
+    if (!impl_ || !impl_->paired) impl_ = std::make_unique<Impl>(gpu_,true);
+    return impl_->analyze(raw,width,height,false,true,anchor);
 }
 
 void Motion::clear() {

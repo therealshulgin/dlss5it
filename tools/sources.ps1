@@ -12,7 +12,7 @@ param(
     [switch] $DirectGpu,
     [switch] $WindowsFirst,
     [switch] $LegacyGpuSource,
-    [ValidateSet('Direct','Async','Depth','Windows')] [string] $OrbitInput='Direct',
+    [ValidateSet('Direct','Async','Depth','Windows','Decoupled','DecoupledWindows')] [string] $OrbitInput='Direct',
     [ValidateSet(1,2)] [int] $OrbitSync=1,
     [ValidateSet(0,30)] [int] $OrbitFps=0,
     [switch] $LongOrbit,

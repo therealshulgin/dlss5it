@@ -75,7 +75,8 @@ int main() try {
             config.shortcut==Shortcut{} && config.indicator==Indicator::Right && !config.showEffect && !config.metrics &&
             config.profiles[1].settings.livePasses==10 && config.profiles[2].extended,"Factory settings");
     const auto defaultPerformance=[](const Settings& s) {
-        return !s.autoScale && s.targetFps==60 && !s.halfRate && s.mfg==1;
+        return !s.autoScale && s.targetFps==60 && !s.halfRate && s.mfg==1 &&
+               !s.decoupled && s.generationBudgetMs==0;
     };
     require(defaultPerformance(config.current.settings),"Performance controls default off");
     config.save(path);
@@ -103,6 +104,8 @@ int main() try {
     s.targetFps=120;
     s.mfg=6;
     s.asyncGpu=s.estimatedDepth=true;
+    s.decoupled=true;
+    s.generationBudgetMs=20;
     s.comparison.view=CompareView::Difference;
     s.comparison.amplify=16.f;
     s.comparison.zoom=16.f;
@@ -118,6 +121,8 @@ int main() try {
     config.profiles[1].settings.targetFps = 30;
     config.profiles[1].settings.halfRate = true;
     config.profiles[1].settings.mfg = 0;
+    config.profiles[1].settings.generationBudgetMs = 8;
+    config.profiles[2].settings.generationBudgetMs = 100;
     config.profiles[1].settings.comparison.view=CompareView::Pair;
     config.profiles[1].settings.comparison.amplify=1.f;
     config.profiles[1].settings.comparison.zoom=2.125f;
@@ -129,8 +134,11 @@ int main() try {
     require(!loaded.english && loaded.encode()==expected && loaded.current.settings.scale==s.scale &&
             loaded.current.settings.autoScale && loaded.current.settings.halfRate &&
             loaded.current.settings.asyncGpu && loaded.current.settings.estimatedDepth &&
+            loaded.current.settings.decoupled && loaded.current.settings.generationBudgetMs==20 &&
             loaded.current.settings.targetFps==120 && loaded.current.settings.mfg==6 &&
             defaultPerformance(loaded.profiles[0].settings) &&
+            loaded.profiles[2].settings.decoupled && loaded.profiles[2].settings.generationBudgetMs==100 &&
+            !loaded.profiles[1].settings.decoupled && loaded.profiles[1].settings.generationBudgetMs==8 &&
             loaded.profiles[1].settings.targetFps==30 && loaded.profiles[1].settings.halfRate &&
             !loaded.profiles[1].settings.autoScale && loaded.profiles[1].settings.mfg==0 &&
             loaded.current.settings.comparison==s.comparison && loaded.current.settings.referencePass==99 &&
@@ -174,8 +182,8 @@ int main() try {
     reject([&]{ loaded.save(path); });
     reject([&]{ Preferences::decode(expected + " x"); });
     reject([&]{ Preferences::decode(expected.substr(0,expected.size()-3)); });
-    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"8")); });
-    const std::string header="DLSS5IT 7\n2 1 0 0 2 ";
+    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"9")); });
+    const std::string header="DLSS5IT 8\n2 1 0 0 2 ";
     require(expected.starts_with(header+"0\n"),"French language marker");
     for (const char* value : {"2","-1","fr",""})
         reject([&]{ Preferences::decode(std::string(expected).replace(header.size(),1,value)); });
@@ -186,14 +194,31 @@ int main() try {
                                 "69 0 -1 1 0", "69 0 0 1 0", "69 0 3 1 0", "123 0 2 1 0", "69 0 2 1",
                                 "69 0 2 2 0", "69 0 2 1 -1", "text", "4294967365 0 2 1 0"})
         reject([&]{ Preferences::decode(std::string(expected).replace(lineAt,shortcutLine.size()-1,invalid)); });
-    const std::string controls=" 1 120 1 6 1 1\n";
+    const std::string controls=" 1 120 1 6 1 1 ";
     const auto offset=expected.find(controls);
     require(offset!=std::string::npos,"Performance settings");
     for (const char* invalid : {"-1 120 1 6 1 1","1 0 1 6 1 1","1 90 1 6 1 1","1 60 2 6 1 1","1 60 1 -1 1 1",
                                 "1 60 1 7 1 1","1 60 1","1 60 1 1 2 0","1 60 1 1 0 -1"})
         reject([&]{ Preferences::decode(std::string(expected).replace(offset+1,controls.size()-2,invalid)); });
+    const auto newFields=offset+controls.size();
+    require(expected.substr(newFields,5)=="1 20\n","Decoupling and generation budget");
+    for (const char* invalid : {"2 20","-1 20","1 -1","1 1","1 7","1 101","1 2147483648","1 bad","1"})
+        reject([&]{ Preferences::decode(std::string(expected).replace(newFields,4,invalid)); });
+    for (int bad : {-1,1,7,101}) {
+        loaded=config;
+        loaded.profiles[1].settings.generationBudgetMs=bad;
+        reject([&]{ loaded.save(path); });
+    }
     auto oldFile=expected;
     auto defaults=config;
+    for (const std::string tail : {" 1 20\n"," 0 0\n"," 0 8\n"," 1 100\n"})
+        oldFile.erase(oldFile.find(tail),tail.size()-1);
+    for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
+        p->settings.decoupled=false;
+        p->settings.generationBudgetMs=0;
+    }
+    const auto v7=Preferences::decode(std::string(oldFile).replace(8,1,"7"));
+    require(v7.encode()==defaults.encode(),"Legacy v7 profiles keep original scheduling");
     size_t cursor=oldFile.find(shortcutLine)+shortcutLine.size();
     for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
         const auto end=oldFile.find('\n',cursor);
@@ -274,7 +299,7 @@ int main() try {
     std::ofstream(path,std::ios::binary) << expected << std::string(8192,' ');
     reject([&]{ Preferences::load(path); });
     require(fs::remove(path) && fs::remove(root),"Temporary file cleanup");
-    std::cout << "Preferences OK: v1-v5 migration, performance controls, shortcut, indicator, Live comparisons, geometry, malformed data, atomic writes\n";
+    std::cout << "Preferences OK: v1-v7 migration, decoupled rendering, generation budget, shortcut, indicator, Live comparisons, geometry, malformed data, atomic writes\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr << "FAIL " << e.what() << '\n';

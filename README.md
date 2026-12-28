@@ -22,12 +22,14 @@
 
 ## Local 1.4 development
 
-The download above is **1.3**. Building this branch produces **1.4**. Keep the executable and `lens-nvngx.dll` from the same build. Your existing model stays in `local/model/`. Settings migrate to `local/preferences-v7.txt` on save, leaving earlier files intact.
+The download above is **1.3**. Building this branch produces **1.4**. Keep the executable and `lens-nvngx.dll` from the same build. Your existing model stays in `local/model/`. Settings migrate to `local/preferences-v8.txt` on save, leaving earlier files intact.
 
 - **Live → Rendering → Performance → Frame timings** shows a rolling graph, median and p95. Hold the graph or export a CSV to `local/diagnostics/` without pausing capture. [Timing definitions and 1080p results](docs/PIPELINE.md)
 - **Application profile** lets you link settings to a selected executable, recall them when selecting it again and unlink them. Whole-monitor capture has no app identity. [Profile guide](docs/PROFILS.md)
 - **DLSS5IT Source** now waits for a DXGI frame slot before drawing. The [marked Orbit benchmark](docs/PIPELINE.md#orbit) measures latency between presentation calls. This change only controls the standalone producer. Games still manage their own presentation queues.
 - **Async GPU** and **Estimated depth** are independent experiments, both off by default. The [depth test](docs/PROFONDEUR.md) found identical output pixels across three sequences with the local model.
+- **Decoupled rendering** in **Live → Rendering** keeps presenting the latest capture while the model runs on its own GPU queue. Motion estimation moves the last usable neural correction onto the current image. Check the correction age next to the neural and submission rates. Raw frames can appear during startup, after cuts or when the model falls too far behind.
+- **MFG budget** limits the time reserved for D3D12 interpolation after capture. Select Auto or a maximum from 2× to 6×, then try 20 ms. Frame generation can skip slots for newer input. This setting cannot guarantee end-to-end latency. [How to test both options](docs/CADENCE.md#rendu-decouple)
 
 [1.4 status](ROADMAP.md#version-1-4) · [Roadmap to 2.0](ROADMAP.md#v2) · [Local test results](docs/VALIDATION.md#version-1-4)
 

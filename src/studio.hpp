@@ -45,6 +45,8 @@ struct Settings {
     float stability = .6f;
     unsigned hudCount = 1;
     std::array<HudRegion,maxHudRegions> hud{{{0.f,0.f,1.f,.12f}}};
+    bool decoupled = false;
+    int generationBudgetMs = 0;
     std::span<const HudRegion> regions() const {
         return protectHud && effect && hudCount<=hud.size()
             ? std::span<const HudRegion>(hud.data(),hudCount) : std::span<const HudRegion>{};
@@ -100,6 +102,9 @@ struct FrameSample {
     uint64_t lossDelta=0;
     double completedMs=0;
     bool frozen=false, loop=false;
+    bool decoupled=false, corrected=false;
+    double correctionAgeMs=0, neuralQueueMs=0;
+    int cancelledGenerated=0;
 };
 #ifdef LENS_STUDIO_PROBES
 struct TestProbe {
@@ -122,7 +127,7 @@ struct Status {
     bool sizeBlocked = false;
     bool live = false, running = false, loop = false, busy = false, firstFrame = false;
     int step = 0, oldest = 0, latest = 0, goal = 0;
-    int livePasses = 0; // Completed passes of the last presented frame, 0 for bypass.
+    int livePasses = 0; // Passes per chain, 0 for bypass. See corrected for detached output.
     int passesDone = 0, passesTarget = 0; // Progress within a slow frame.
     unsigned width = 0, height = 0;
     double ms = 0, fps = 0, age = 0, postAcquireMs = 0;
@@ -143,6 +148,9 @@ struct Status {
     bool deviceLost = false;
     uint64_t generation = 0;
     bool paused = false;
+    bool decoupled = false, corrected = false;
+    double correctionAgeMs = 0;
+    uint64_t cancelledGenerated = 0;
 };
 
 class Studio {

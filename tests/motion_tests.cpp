@@ -1,4 +1,5 @@
-#include "motion.hpp"
+#include "anchor_motion.hpp"
+#include "synthesis.hpp"
 #include "nr.hpp"
 #include "blend.hpp"
 #ifdef LENS_FLOW_TEST
@@ -44,6 +45,78 @@ void upload(Gpu& gpu, const Texture& tex, Image image) {
     gpu.upload(tex.Get(),image.rgba);
 }
 
+void anchorTests(Gpu& gpu, const Image& base, bool optical, bool quality) {
+    AnchorMotion motion(gpu);
+    Synthesis synthesis(gpu);
+    auto anchor = gpu.make(base.width,base.height,bgra);
+    auto raw = gpu.make(base.width,base.height,bgra);
+    upload(gpu,anchor,base);
+    const auto original = gpu.read(anchor.Get());
+    const auto match = [&](int dx,int dy,unsigned scale) {
+        const auto width = base.width/scale, height = base.height/scale;
+        upload(gpu,raw,shifted(base,dx*int(scale),dy*int(scale)));
+        const auto before = gpu.submissions();
+        const auto result = motion.analyze(anchor.Get(),raw.Get(),width,height,optical,quality);
+        require(result.vectors && !result.cut,"Anchor pair lost after init, resize or cut");
+        require(gpu.submissions()-before==(optical ? 2u : 1u),"Extra anchor submission");
+        const auto desc = result.vectors->GetDesc();
+        require(desc.Width==width && desc.Height==height && desc.Format==DXGI_FORMAT_R16G16_FLOAT,
+                "Anchor field layout differs from model");
+        const auto data = gpu.read(result.vectors);
+        unsigned good=0, total=0;
+        for (unsigned y=24; y+24<height; ++y) {
+            for (unsigned x=24; x+24<width; ++x) {
+                HALF v[2];
+                std::memcpy(v,&data[4*(y*width+x)],sizeof(v));
+                const float deviation = std::hypot(XMConvertHalfToFloat(v[0])+dx,XMConvertHalfToFloat(v[1])+dy);
+                good += optical ? deviation<.5f : deviation==0;
+                ++total;
+            }
+        }
+        require(good*2>total && (optical || good==total),"Motion drifted from explicit anchor");
+        if (!optical) {
+            // Blue encodes the anchor's original x coordinate. The reused
+            // correction must land at the translated pixel on the model grid.
+            auto prior=gpu.make(width,height,colorFormat), output=gpu.make(width,height,colorFormat,true);
+            std::vector<uint8_t> pixels(8*width*height);
+            for (unsigned i=0; i<width*height; ++i) {
+                const auto x=XMConvertFloatToHalf(float(i%width)/width);
+                std::memcpy(&pixels[i*8+4],&x,sizeof(x));
+            }
+            gpu.upload(prior.Get(),pixels);
+            synthesis.reuse(anchor.Get(),prior.Get(),raw.Get(),result.vectors,output.Get());
+            const auto reused=gpu.read(output.Get());
+            HALF blue;
+            std::memcpy(&blue,&reused[8*((height/2)*width+width/2)+4],sizeof(blue));
+            require(std::abs(XMConvertHalfToFloat(blue)-float(int(width/2)-dx)/width)<.001f,
+                    "Reprojected correction sampled the wrong anchor coordinate");
+        }
+    };
+    match(4,1,1);
+    match(13,-3,1); // Same anchor. The adjacent-frame delta would be (9,-4).
+    if (!optical) match(-15,15,1);
+    match(-5,3,2);
+    upload(gpu,raw,{base.width,base.height,std::vector<uint8_t>(original.size(),255)});
+    const auto cut=motion.analyze(anchor.Get(),raw.Get(),base.width,base.height,optical,quality);
+    require(cut.cut && !cut.vectors,"Anchor scene cut leaked motion");
+    match(4,1,1);
+    motion.clear();
+    match(0,0,1);
+    const auto still=motion.analyze(anchor.Get(),anchor.Get(),base.width,base.height,optical,quality);
+    require(still.vectors && !still.cut && still.score==0,"Invalid aliasing of identical endpoints");
+    const auto resized=gpu.make(base.width-1,base.height,bgra);
+    const auto before=gpu.submissions();
+    for (auto* bad : {resized.Get(),static_cast<ID3D12Resource*>(nullptr)}) {
+        try {
+            motion.analyze(bad,raw.Get(),base.width,base.height,optical,quality);
+            throw std::runtime_error("Invalid anchor accepted");
+        } catch (const std::invalid_argument&) {}
+    }
+    require(gpu.submissions()==before,"Invalid endpoints submitted work");
+    require(gpu.read(anchor.Get())==original,"Anchor capture was overwritten");
+    std::cout << std::format("Anchor motion, cut, resize and reset OK (optical={}, quality={})\n",optical,quality);
+}
+
 void vectorTests(Gpu& gpu, Motion& motion) {
     constexpr unsigned w = 322, h = 194;
     auto raw = gpu.make(w,h,bgra);
@@ -81,6 +154,10 @@ void vectorTests(Gpu& gpu, Motion& motion) {
     test(1,-2,1);
     test(7,-7,1);
     test(-5,3,2);
+    anchorTests(gpu,base,false,false);
+#ifdef LENS_OPTICAL
+    for (bool quality : {false,true}) anchorTests(gpu,makeScene(512,384,2),true,quality);
+#endif
     // Cut detection is also needed by feedback with zero vectors.
     upload(gpu,raw,{w,h,std::vector<uint8_t>(4*w*h,255)});
     const auto cut = motion.analyze(raw.Get(),w/2,h/2,false,false);

@@ -107,6 +107,15 @@ Gpu::Gpu(bool debug) : debug_(debug) {
     adapter_ = selectAdapter();
     check(D3D12CreateDevice(adapter_.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device_)),
           "D3D12CreateDevice");
+    createQueue();
+}
+
+Gpu::Gpu(const Gpu& owner, SeparateQueue)
+    : adapter_(owner.adapter_), device_(owner.device_), debug_(owner.debug_) {
+    createQueue();
+}
+
+void Gpu::createQueue() {
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     check(device_->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue_)), "CreateCommandQueue");

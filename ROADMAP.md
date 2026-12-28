@@ -6,11 +6,13 @@
 
 ## 1.4 · En cours de validation locale
 
-La [1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) reste la version publique et la référence de comparaison (`3730237`). Sur la branche locale `dev/1.4`, le travail en cours porte exclusivement sur **la latence et l’estimation de profondeur**. Les trois modes restent dans **Direct**, avec des commandes FR/EN et un arrêt d’urgence par Ctrl + Alt + X.
+La [1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) reste la version publique et la référence de comparaison (`3730237`). La branche locale `dev/1.4` ajoute le **rendu découplé** au chantier latence et anticipe la partie D3D12 du jalon **génération avancée**. Les trois modes restent dans **Direct**, avec des commandes FR/EN et un arrêt d’urgence par Ctrl + Alt + X.
 
 **Bilan sur RTX 4090.** Avec la nouvelle source [Orbit marquée](docs/PIPELINE.md#orbit), les 21 606 images des deux essais longs de la 1.4 restent sous 20 ms entre les appels à `Present` en GPU direct à 1080p. Le p95 atteint 7,47 ms en synchrone et 7,43 ms en asynchrone. La 1.3 avec la même source obtient 7,41 ms. Le gain vient essentiellement du moment où Orbit commence le dessin. En capture Windows à 60 images/s, les quatre essais courts de la 1.4 donnent des médianes de 24,50 à 25,95 ms. Aucune des 2 160 images ne passe sous 20 ms. À 30 images/s, 277 images sur 540 passent sous le seuil, avec de fortes variations entre les blocs.
 
 **Premier jeu réel.** Sur [THE FINALS](docs/LATENCE.md#jeux-reels) en capture Windows à 4K, le débit du suivi passe de 59,45 à 46,28 images/s avec une passe à 1080p interne. Sur trois minutes par réglage, le délai après acquisition atteint 18,96 ms en médiane et 26,56 ms au p95 avec effet. Le seuil de 20 ms au p95 reste à atteindre. Le banc ne mesure pas le délai antérieur à la réception de l’image du jeu.
+
+**Dernier essai, après découplage.** Sur [Orbit à 1080p et 60 Hz](docs/PIPELINE.md#orbit-decouple), la médiane entre les deux appels à `Present` passe de 25,115 à 21,324 ms en capture Windows et de 5,899 à 1,577 ms en GPU direct. La correction utilisée date en général d’une capture. À revalider en jeu.
 
 ### Ce que contient la 1.4
 
@@ -27,14 +29,23 @@ Les [tests automatisés et les contrôles de démarrage](docs/VALIDATION.md#vers
 
 1. **Latence.** Comparaison 1.3 et 1.4 terminée sur Orbit en direct. À 60 images/s, environ 20 ms s’écoulent entre le début de la présentation de la source et la fin de l’acquisition Windows, dont environ 0,14 ms dans le cycle de lecture. Horodater ensuite la notification de Windows et le réveil du lecteur. Tester plusieurs décalages du dessin par rapport au rafraîchissement pour expliquer la dispersion à 30 images/s.
 2. **Profondeur.** Quatre échelles et trois scènes contrôlées testées. La carte et la première passe partagent désormais un seul lot GPU. Exiger une réaction reproductible à une carte connue avant de complexifier l’estimation.
-3. **Vérifier en jeu.** Ralentissement reproduit sur le [terrain d’entraînement de THE FINALS](docs/LATENCE.md#jeux-reels) en capture Windows. En sortie 4K, environ 21 images/s à 100 % et 46 images/s à 50 % sur la même scène. Tester ensuite mouvements rapides et scènes chargées, puis mesurer l’effet d’une réserve de temps GPU. Comparer les deux captures sur un titre hors ligne autorisant le partage GPU.
+3. **Vérifier en jeu.** Ralentissement reproduit sur le [terrain d’entraînement de THE FINALS](docs/LATENCE.md#jeux-reels) en capture Windows. En sortie 4K, environ 21 images/s à 100 % et 46 images/s à 50 % sur la même scène. Tester ensuite les mouvements rapides et les scènes chargées avec et sans découplage à 50 %, sans modifier les réglages du jeu. Comparer les deux captures sur un titre hors ligne autorisant le partage GPU.
 4. **Décider des réglages par défaut.** Garder le mode synchrone tant qu’un gain de délai reproductible manque. Conserver la profondeur constante tant qu’une scène à géométrie connue ne révèle aucun bénéfice. Les essais de reconstruction avancée se poursuivent en 1.8.
+
+### Découplage et génération avancée
+
+| Étape | État local | Critère suivant |
+|---|---|---|
+| 1 · Découpler le rendu neuronal de l’affichage | [Deux files D3D12](docs/CADENCE.md#rendu-decouple), un calcul en cours, affichage brut ou reprojection sur la capture récente. Sur Orbit à cinq passes, 42,20 → 60,15 captures/s. Les 100 images du dernier essai ont reçu une correction issue de 50 calculs. | Confirmer sur le même trajet en jeu la couverture des corrections, leur âge, le p95 après acquisition et la stabilité visuelle. |
+| 2 · Génération d’images avancée | Interpolation locale avec traitement des bords et des zones révélées, HUD, Auto et 2× à 6× sous budget optionnel. À 30 entrées/s, 58,98 envois/s avec 20 ms de budget sur le banc. | Mesurer les images effectivement visibles, qualifier 120 à 240 Hz et les mouvements rapides. Comparer un moteur externe lorsque ses dépendances et son interface sont disponibles. |
+
+Les [résultats du banc](docs/CADENCE.md#validation-14) distinguent les entrées, les calculs, les envois et l’âge de la correction. Les deux options restent désactivées par défaut.
 
 <a id="v2"></a>
 
 ## Jalons vers la 2.0
 
-Après la 1.4, passer directement à la **1.6**, puis à la **1.7** et à la **1.8**. Le lot 1.5 est écarté du programme. Les associations par application déjà intégrées restent disponibles telles quelles. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
+Le lot 1.5 reste écarté. L’interpolation D3D12 de la 1.7 avance en local dès la 1.4. Les essais comparatifs de la 1.7, la 1.6 et la 1.8 restent ouverts. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
 
 | Jalon | Périmètre | Condition pour la suite |
 |---|---|---|

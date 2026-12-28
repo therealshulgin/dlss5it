@@ -31,6 +31,8 @@ foreach ($file in $Path) {
     $rows=@(Import-Csv -LiteralPath $file)
     if ($rows.Count -lt 2) {throw "Need two or more frames in $file"}
     $first=$rows[0]
+    $hasDetached=$null -ne $first.PSObject.Properties['decoupled']
+    $detached=$hasDetached -and $first.decoupled -eq '1'
     foreach ($key in 'source_w','source_h','render_w','render_h') {
         if ($first.$key -notmatch '^[1-9][0-9]*$') {throw "Invalid $key in $file"}
     }
@@ -39,6 +41,11 @@ foreach ($file in $Path) {
     $elapsed=0.0
     $eligible=@(foreach ($row in $rows) {
         ++$index
+        if ($hasDetached -and ($row.decoupled -ne $first.decoupled -or $row.decoupled -notin '0','1' -or
+            $row.corrected -notin '0','1' -or $row.cancelled_generated -notmatch '^\d+$' -or
+            ($row.corrected -eq '1' -and (!$detached -or [string]::IsNullOrWhiteSpace($row.correction_age_ms))))) {
+            throw "Inconsistent neural mode at row $index"
+        }
         if ($row.input -ne 'windows' -or $row.source_w -ne $first.source_w -or
             $row.source_h -ne $first.source_h -or $row.render_w -ne $first.render_w -or
             $row.render_h -ne $first.render_h -or $row.passes -ne $first.passes -or
@@ -70,6 +77,9 @@ foreach ($file in $Path) {
     $present=Get-FrameTiming $eligible present_ms
     $freshTimes=Get-FrameTiming @($eligible | Where-Object evaluations -gt 0) after_acquire_ms
     $reuseTimes=Get-FrameTiming @($eligible | Where-Object reused -eq 1) after_acquire_ms
+    if ($detached) {
+        $ages=Get-FrameTiming @($eligible | Where-Object corrected -eq 1) correction_age_ms
+    }
     [pscustomobject]@{
         File=Split-Path -Leaf $file
         Input=$first.input
@@ -79,6 +89,12 @@ foreach ($file in $Path) {
         ScalePct=if ($first.passes -ne '0') {[Math]::Round(100.0*$first.render_w/$first.source_w,2)}
         Async=$first.async -eq '1'
         Depth=$first.estimated_depth -eq '1'
+        Decoupled=$detached
+        Corrected=if ($detached) {$ages.N}
+        CorrectionAgeP50=if ($detached) {$ages.P50}
+        CorrectionAgeP95=if ($detached) {$ages.P95}
+        Generated=($rows | Measure-Object generated -Sum).Sum
+        Cancelled=if ($hasDetached) {($rows | Measure-Object cancelled_generated -Sum).Sum}
         Frames=$rows.Count
         Samples=$after.N
         Seconds=[Math]::Round($elapsed/1000,3)

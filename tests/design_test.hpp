@@ -72,6 +72,11 @@ struct DesignTest {
             const auto offset=frame-102;
             move(p.timingPoints[offset/4]);
             io.AddMouseButtonEvent(0,offset%4==1);
+        } else if (frame>=127 && frame<143) {
+            const ImVec2 controls[]{p.decouplePoint,p.budgetPoint,p.rateToggles[1],p.budgetPoint};
+            const auto offset=frame-127;
+            move(controls[offset/4]);
+            io.AddMouseButtonEvent(0,offset%4==1);
         }
         else move({1,1});
     }
@@ -82,6 +87,11 @@ struct DesignTest {
             p.renderer.screenshot(p.root/"local"/std::format("{}-{}.png",
                 frame==4 ? "rendu" : "hud",GetCurrentProcessId()));
         }
+        // Expanding stabilization can push HUD protection below the fold.
+        if (frame==11) p.reveal=Panel::Reveal::Advanced;
+        if (frame==13) p.reveal=Panel::Reveal::None;
+        if (frame==36) p.reveal=Panel::Reveal::Top;
+        if (frame==38) p.reveal=Panel::Reveal::None;
         if (frame==23) {
             const auto& b=s.hud[0];
             if (!s.optical || !s.stabilize || !s.protectHud || !p.editHud || p.drawing ||
@@ -138,6 +148,8 @@ struct DesignTest {
             p.settings.autoScale=p.settings.halfRate=true;
             p.settings.targetFps=120;
             p.settings.mfg=6;
+            p.settings.decoupled=true;
+            p.settings.generationBudgetMs=8;
             p.hudIndex=1;
             p.editHud=true;
             p.streaming=false;
@@ -153,7 +165,7 @@ struct DesignTest {
             if (saved.encode()!=expected.encode() || p.prefs.english || !p.modelPage || p.streaming ||
                 p.extreme || p.editHud || p.hudIndex || !s.effect || s.livePasses!=1 || !p.showStats ||
                 s.compareLive || s.referencePass || s.comparison!=Comparison{} ||
-                s.autoScale || s.halfRate || s.targetFps!=60 || s.mfg!=1)
+                s.autoScale || s.halfRate || s.targetFps!=60 || s.mfg!=1 || s.decoupled || s.generationBudgetMs)
                 throw std::runtime_error("Reset failed to restore defaults or modified profiles or language");
             log<<"French Model reset with effect disabled, profile and capture mode preserved\n";
             p.persistence=false;
@@ -225,6 +237,29 @@ struct DesignTest {
             if (ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel))
                 throw std::runtime_error("Timing modal did not close");
             log<<"Compact async GPU, estimated depth, timing graph, CSV export and close OK\n";
+            p.reveal=Panel::Reveal::Advanced;
+        }
+        if (frame==125) p.reveal=Panel::Reveal::None;
+        if (frame==138) {
+            if (!p.decoupling() || !s.halfRate || s.generationBudgetMs!=20 || s.mfg!=6 ||
+                !s.asyncGpu || !s.estimatedDepth)
+                throw std::runtime_error("Decoupled rendering, retained Half Rate or MFG budget unavailable");
+            p.renderer.screenshot(p.root/"local"/std::format("advanced-fr-{}.png",GetCurrentProcessId()));
+        }
+        if (frame==143) {
+            if (!p.decoupling() || !s.halfRate || s.generationBudgetMs || s.mfg!=6)
+                throw std::runtime_error("Disabling the MFG budget altered another setting");
+            p.settings.compareLive=true;
+            if (p.decoupling()) throw std::runtime_error("Comparison advertised as decoupled");
+            p.settings.compareLive=false;
+            p.settings.liveLoop=true;
+            if (p.decoupling()) throw std::runtime_error("Loop advertised as decoupled");
+            p.settings.liveLoop=false;
+            p.state.live=p.state.frozen=true;
+            if (p.decoupling()) throw std::runtime_error("Frozen input advertised as decoupled");
+            p.state.live=p.state.frozen=false;
+            if (!p.decoupling()) throw std::runtime_error("Decoupling selection lost on resume");
+            log<<"Compact decoupled rendering, Half Rate suspension, MFG budget on/off and sync fallback OK\n";
             log<<"PASS\n";
             p.close=true;
         }

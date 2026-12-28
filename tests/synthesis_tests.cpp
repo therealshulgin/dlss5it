@@ -1,11 +1,13 @@
 #include "synthesis.hpp"
 
 #include <DirectXPackedVector.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string_view>
 
 namespace {
 using namespace lens;
@@ -211,15 +213,153 @@ void motionSequence(Gpu& gpu,Synthesis& synth) {
     reject([&]{synth.interpolate(prev.Get(),current.Get(),field.Get(),prev.Get(),.5f);});
     std::cout<<"2x to 6x, scaled flow, subpixel motion, occlusion and HUD OK\n";
 }
+
+void movingForeground(Gpu& gpu,Synthesis& synth) {
+    // Unlike a camera pan, the current field only covers the moving object.
+    // At halfway the thin bar crosses pixels which are background in BOTH
+    // captures. No crossfade or nearest-endpoint fallback can recreate it.
+    constexpr int side=80,grid=side/2;
+    auto prev=gpu.make(side,side,rgba), current=gpu.make(side,side,rgba);
+    auto field=gpu.make(grid,grid,flow), result=gpu.make(side,side,rgba,true);
+    for (int axis : {0,1,2}) for (int shift : {-12,12}) for (int width : {8,26}) {
+        if (axis==2 && width==8) continue; // Diagonal test uses a square instead of a thin bar.
+        const int dx=axis==1 ? 0 : shift,dy=axis==0 ? 0 : shift;
+        std::vector<uint8_t> a(4*side*side,255),b=a;
+        std::vector<HALF> v(2*grid*grid);
+        const auto color=[&](int x,int y) {
+            return uint8_t((!dx || (x>=26 && x<26+width)) && (!dy || (y>=26 && y<26+width)) ? 236 : 14);
+        };
+        for (int y=0;y<side;++y) for (int x=0;x<side;++x) {
+            const int i=4*(y*side+x);
+            a[i]=color(x,y);
+            b[i]=color(x-dx,y-dy);
+            if (b[i]==236) {
+                const int cell=2*((y/2)*grid+x/2);
+                v[cell]=XMConvertFloatToHalf(-.5f*dx);
+                v[cell+1]=XMConvertFloatToHalf(-.5f*dy);
+            }
+        }
+        gpu.upload(prev.Get(),a);
+        gpu.upload(current.Get(),b);
+        gpu.upload(field.Get(),bytes(v));
+        for (int step=1;step<6;++step) {
+            synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),float(step)/6.f);
+            const auto pixels=gpu.read(result.Get());
+            for (int y=0;y<side;++y) for (int x=0;x<side;++x) {
+                const auto expected=color(x-dx*step/6,y-dy*step/6);
+                require(pixels[4*(y*side+x)]==expected,
+                        "Moving object split, vanished or left a trail on a stationary background");
+            }
+        }
+    }
+    std::cout<<"Discontinuous half-size flow, thin occluders and uncovered background OK\n";
+}
+
+void staticDetails(Gpu& gpu,Synthesis& synth) {
+    constexpr int w=64,h=8;
+    auto prev=gpu.make(w,h,rgba), current=gpu.make(w,h,rgba);
+    auto field=gpu.make(w,h,flow), result=gpu.make(w,h,rgba,true);
+    std::vector<uint8_t> a(4*w*h,255),b=a;
+    std::vector<HALF> v(2*w*h);
+    for (int i=0;i<w*h;++i) {
+        // A bad vector on identical frames must not erase a fine static line.
+        a[4*i]=b[4*i]=uint8_t(i%w==33 ? 253 : 8);
+        v[2*i]=XMConvertFloatToHalf(-7.f);
+    }
+    gpu.upload(prev.Get(),a);
+    gpu.upload(current.Get(),b);
+    gpu.upload(field.Get(),bytes(v));
+    synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),.5f);
+    require(gpu.read(result.Get())==a,"Static detail shimmered under a stale motion field");
+
+    // Both sides of a single-pixel mask intersect the bilinear footprint
+    // at a half pixel. No protected value may escape through a motion sample.
+    for (int i=0;i<w*h;++i) {
+        const bool hud=i%w==33;
+        a[4*i]=hud ? 253 : 8;
+        b[4*i]=hud ? 220 : 135;
+    }
+    gpu.upload(prev.Get(),a);
+    gpu.upload(current.Get(),b);
+    const HudRegion region[]{ {33.f/w,0,34.f/w,1} };
+    synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),.5f,region);
+    const auto pixels=gpu.read(result.Get());
+    for (int y=0;y<h;++y) for (int x : {29,30,33,36,37}) {
+        require(pixels[4*(y*w+x)]==(x==33 ? 253 : 135),"Protected edges bled or double exposed");
+    }
+    for (float invalid : {std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity(),65504.f}) {
+        for (int i=0;i<w*h;++i) v[2*i]=XMConvertFloatToHalf(invalid);
+        gpu.upload(field.Get(),bytes(v));
+        synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),.75f,region);
+        const auto fallback=gpu.read(result.Get());
+        for (int i=0;i<w*h;++i)
+            require(fallback[4*i]==(i%w==33 ? 253 : 135),"Unusable motion smeared a protected pixel");
+    }
+    // Force a false perfect match. At x=29 the old tap at 25.5 and new
+    // tap at 32.5 have identical colors, but the latter crosses the HUD.
+    for (int i=0;i<w*h;++i) {
+        a[4*i]=i%w==33 ? 253 : i%w==26 ? 220 : 8;
+        b[4*i]=i%w==33 ? 220 : i%w==40 ? 253 : 8;
+        v[2*i]=XMConvertFloatToHalf(-7.f);
+    }
+    gpu.upload(prev.Get(),a);
+    gpu.upload(current.Get(),b);
+    gpu.upload(field.Get(),bytes(v));
+    synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),.5f);
+    const auto unmasked=gpu.read(result.Get());
+    require(unmasked[4*29]>100 && unmasked[4*37]>100,"HUD leak fixture does not challenge the mask");
+    synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),.5f,region);
+    const auto masked=gpu.read(result.Get());
+    require(masked[4*29]==8 && masked[4*37]==8,"Matched colors leaked through a HUD boundary");
+    std::cout<<"Static details, single-pixel HUD edges and invalid-vector fallback OK\n";
+}
+
+// Optional microbenchmark. Only the interpolation dispatch and its barriers
+// are timed. The captures, field, model, Present and any pacing are excluded.
+void timing(Gpu& gpu,Synthesis& synth,int w,int h) {
+    auto prev=gpu.make(w,h,rgba), current=gpu.make(w,h,rgba);
+    auto field=gpu.make(w/2,h/2,flow), result=gpu.make(w,h,rgba,true);
+    std::vector<uint8_t> a(4*w*h,255),b=a;
+    std::vector<HALF> v(w*h/2);
+    const auto bar=[](int x) { return x%80<32; };
+    for (int y=0;y<h;++y) for (int x=0;x<w;++x) {
+        const int i=4*(y*w+x);
+        const auto color=[&](int origin) { return uint8_t(bar(origin) ? 128+(origin+y)%128 : (x+y)%128); };
+        a[i]=color(x+12);
+        b[i]=color(x);
+        if (bar(x)) v[2*((y/2)*(w/2)+x/2)]=XMConvertFloatToHalf(-6.f);
+    }
+    gpu.upload(prev.Get(),a);
+    gpu.upload(current.Get(),b);
+    gpu.upload(field.Get(),bytes(v));
+    const HudRegion hud[]{ {0,0,.2f,.15f} };
+    constexpr int warmup=20,n=120;
+    std::vector<double> samples;
+    for (int i=0;i<warmup+n;++i) {
+        const double before=gpu.elapsedMs();
+        synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),float(1+i%5)/6.f,hud);
+        if (i>=warmup) samples.push_back(gpu.elapsedMs()-before);
+    }
+    std::sort(samples.begin(),samples.end());
+    std::cout<<w<<'x'<<h<<" interpolation only, "<<samples.size()<<" frames, GPU ms median "
+             <<(samples[n/2-1]+samples[n/2])*.5<<" p95 "<<samples[n*95/100-1]<<'\n';
+}
 } // namespace
 
-int main() {
+int main(int argc,char** argv) {
     try {
         lens::Gpu gpu(false);
         lens::Synthesis synth(gpu);
         halfRate(gpu,synth);
         halfRateRange(gpu,synth);
         motionSequence(gpu,synth);
+        movingForeground(gpu,synth);
+        staticDetails(gpu,synth);
+        if (argc==2 && std::string_view(argv[1])=="--timing") {
+            std::cout<<gpu.info()<<'\n';
+            timing(gpu,synth,1920,1080);
+            timing(gpu,synth,3840,2160);
+        }
         return 0;
     } catch (const std::exception& e) {
         std::cerr<<e.what()<<'\n';

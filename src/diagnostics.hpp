@@ -47,7 +47,7 @@ inline constexpr Metric metrics[]={
     {&Sample::previewMs,"Preview readback","Lecture de l’aperçu"},
     {&Sample::fenceMs,"CPU waiting on GPU","Attente CPU du GPU"},
     {&Sample::overlapMs,"CPU during submission","CPU pendant l’envoi"},
-    {&Sample::gpuMs,"Total GPU","GPU total"},
+    {&Sample::gpuMs,"Display queue GPU","GPU affichage"},
     {&Sample::ms,"Neural rendering","Rendu neuronal"},
     {&Sample::motionMs,"Motion","Mouvement"},
     {&Sample::depthMs,"Depth","Profondeur"},
@@ -110,7 +110,8 @@ inline void writeCsv(std::ostream& out,std::span<const Sample> frames) {
           "async,estimated_depth,presented,evaluations,reused,generated,dropped,submissions,"
           "capture_ms,prepare_ms,final_batch_ms,after_acquire_ms,present_ms,iteration_ms,preview_ms,"
           "gpu_ms,nr_ms,motion_ms,depth_ms,stability_ms,synthesis_ms,cpu_fence_ms,cpu_in_flight_ms,"
-          "shared_age_at_acquire_ms,shared_age_before_present_ms,vram_mib,ram_mib\n";
+          "shared_age_at_acquire_ms,shared_age_before_present_ms,vram_mib,ram_mib,"
+          "decoupled,corrected,correction_age_ms,neural_queue_ms,cancelled_generated\n";
     size_t row=0;
     out<<std::fixed<<std::setprecision(5);
     for (const auto& s:frames) {
@@ -138,7 +139,12 @@ inline void writeCsv(std::ostream& out,std::span<const Sample> frames) {
         number(s.overlapMs);
         if (hasAge(s)) { number(s.acquireMs); number(s.age); }
         else out<<",,";
-        out<<s.vram<<','<<s.ram<<'\n';
+        out<<s.vram<<','<<s.ram<<','<<s.decoupled<<','<<s.corrected<<',';
+        if (s.decoupled && s.corrected) number(s.correctionAgeMs);
+        else out<<',';
+        if (s.decoupled && s.evaluations) number(s.neuralQueueMs);
+        else out<<',';
+        out<<s.cancelledGenerated<<'\n';
     }
 }
 inline fs::path save(const fs::path& root,std::span<const Sample> frames) {

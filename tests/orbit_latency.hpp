@@ -5,6 +5,9 @@ struct OrbitLatency : RateSmoke {
     std::ofstream trace;
     LARGE_INTEGER hz{};
     bool legacy=false, longTest=false, async=false, depth=false;
+    bool detached=false;
+    unsigned corrected=0, evaluations=0;
+    double ageSum=0;
     unsigned block=1;
     unsigned syncInterval=1;
     unsigned fpsCap=0;
@@ -19,12 +22,22 @@ struct OrbitLatency : RateSmoke {
         return value;
     }
     template<class Config> void setLane(Config& c) {
+        if constexpr (requires { c.decoupled; }) c.decoupled=detached;
+        else if (detached) throw std::runtime_error("Decoupled rendering unavailable");
         if constexpr (requires { c.asyncGpu; }) {
             c.asyncGpu=async;
             c.estimatedDepth=depth;
         } else if (async || depth) throw std::runtime_error("Async and depth require 1.4");
     }
     template<class Sample> void checkLane(const Sample& f) {
+        if constexpr (requires { f.decoupled; }) {
+            if (f.decoupled!=detached || f.correctionAgeMs<0 || f.correctionAgeMs>150 ||
+                (detached && (f.reused!=f.corrected || f.evaluations<0 || f.evaluations>1)))
+                throw std::runtime_error("Unexpected neural correction or evaluation count");
+            corrected+=f.corrected;
+            evaluations+=f.evaluations;
+            ageSum+=f.correctionAgeMs;
+        }
         if constexpr (requires { f.asyncGpu; }) {
             if (f.asyncGpu!=async || !f.presented || !f.fresh)
                 throw std::runtime_error("Unexpected async mode, refused or stale frame");
@@ -52,7 +65,8 @@ struct OrbitLatency : RateSmoke {
         fpsCap=option(L"DLSS5IT_TEST_ORBIT_CAP")==L"30" ? 30 : 0;
         async=lane==L"Async";
         depth=lane==L"Depth";
-        view.preferDirect=lane!=L"Windows";
+        detached=lane==L"Decoupled" || lane==L"DecoupledWindows";
+        view.preferDirect=lane!=L"Windows" && lane!=L"DecoupledWindows";
         setLane(p.settings);
         QueryPerformanceFrequency(&hz);
         const auto folder=p.root/"local/cache";
@@ -60,10 +74,15 @@ struct OrbitLatency : RateSmoke {
         const auto name=std::format("orbit-{}-{}.csv",GetCurrentProcessId(),GetTickCount64());
         trace.open(folder/name);
         if (!trace) throw std::runtime_error("Could not create Orbit trace");
-        trace<<"version,producer,input,block,marker,sourceQpc,lensQpc,frequency,gpuMs,ageMs,acquireMs,flipMs,syncInterval,captureMs,afterAcquireMs,fpsCap\n";
+        trace<<"version,producer,input,block,marker,sourceQpc,lensQpc,frequency,gpuMs,ageMs,acquireMs,flipMs,syncInterval,captureMs,afterAcquireMs,fpsCap,evaluations,corrected,correctionAgeMs\n";
         log<<"Orbit trace "<<name<<" version=" DLSS5IT_VERSION " legacy="<<legacy<<" long="<<longTest<<" sync="<<syncInterval<<" cap="<<fpsCap<<'\n';
     }
 
+    template<class Sample> void logCorrection(const Sample& f) {
+        trace<<','<<f.evaluations;
+        if constexpr (requires { f.decoupled; }) trace<<','<<f.corrected<<','<<f.correctionAgeMs;
+        else trace<<",,";
+    }
     void summarize() {
         source.validate();
         if (query(138)!=previousTimeouts) throw std::runtime_error("Orbit producer timed out");
@@ -83,11 +102,14 @@ struct OrbitLatency : RateSmoke {
             lag.push_back(delta);
             under+=delta<20.;
             trace<<DLSS5IT_VERSION<<','<<(legacy?"legacy":"paced")<<','
-                 <<(async?"async":depth?"depth":view.preferDirect?"direct":"windows")<<','<<block<<','<<f.clip<<','
+                 <<(detached ? (view.preferDirect?"decoupled":"decoupled-windows") :
+                    async?"async":depth?"depth":view.preferDirect?"direct":"windows")<<','<<block<<','<<f.clip<<','
                  <<sent<<','<<f.presentQpc<<','<<hz.QuadPart<<','<<f.gpuMs<<','<<f.age<<','
                  <<f.acquireMs<<','<<f.flipMs<<','<<syncInterval<<',';
             logAcquisition(f);
-            trace<<','<<fpsCap<<'\n';
+            trace<<','<<fpsCap;
+            logCorrection(f);
+            trace<<'\n';
         }
         trace.flush();
         if (!trace) throw std::runtime_error("Could not write Orbit trace");
@@ -97,6 +119,12 @@ struct OrbitLatency : RateSmoke {
         if (n<2 || seconds<=0) throw std::runtime_error("Too few Orbit frames");
         log<<std::format("Orbit block={} n={} seconds={:.2f} fps={:.2f} Present p50={:.3f} p95={:.3f} under20={} skipped={}\n",
             block,n,seconds,double(n-1)/seconds,(lag[(n-1)/2]+lag[n/2])*.5,lag[(n*95-1)/100],under,skipped);
+        if (detached) {
+            if (!evaluations || !corrected) throw std::runtime_error("No corrected frames in this block");
+            log<<"NR="<<evaluations<<" corrected="<<corrected<<" mean correction age="<<ageSum/corrected<<" ms\n";
+            evaluations=corrected=0;
+            ageSum=0;
+        }
     }
     void poll(Panel& p) {
         const auto& s=p.state;
@@ -133,10 +161,15 @@ struct OrbitLatency : RateSmoke {
             if (warm) throw std::runtime_error("Orbit lost the selected capture path");
             return;
         }
-        if (!warm) {warm=now; previousTimeouts=query(138); return;}
+        if (!warm) {
+            if (detached && !s.inferences) return;
+            warm=now;
+            previousTimeouts=query(138);
+            return;
+        }
         if (now-warm<(longTest ? 10000u : 1500u)) return;
         for (const auto& f:pending) {
-            if (f.directGpu!=view.preferDirect || f.passes!=1 || f.evaluations!=1 || f.generated ||
+            if (f.directGpu!=view.preferDirect || f.passes!=1 || (!detached && f.evaluations!=1) || f.generated ||
                 f.width!=1920 || f.height!=1080 || f.clip<=0)
                 throw std::runtime_error("Invalid Orbit frame");
             if (!samples.empty() && f.clip==samples.back().clip) continue;

@@ -42,6 +42,8 @@ public:
     // Keep at most one recent WGC frame pending without replacing the
     // frozen source texture being compared in a paused live loop.
     void refreshPending();
+    // Nonblocking. Preserve the published crop and any arriving frame.
+    bool framePending();
     ID3D12Resource* texture() const;
     int64_t time100ns() const;
     // Per Capture, zero before the first copy. Advances when the visible

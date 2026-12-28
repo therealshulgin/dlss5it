@@ -32,6 +32,9 @@ public:
     LENS_API Engine(Gpu&, Blend&, const ModelFile&, const std::filesystem::path& cache, std::ostream&,
                     AdapterV3 = {});
     LENS_API ~Engine();
+    // Transfer exclusive ownership between retired queues of the same
+    // D3D12 device. Both the new queue and its mixer must outlive use.
+    LENS_API void bindQueue(Gpu&, Blend&);
     LENS_API void resize(unsigned w, unsigned h);
     // Keep an existing feature at the manual ceiling for automatic scale
     // changes. Every actual texture still has the exact working dimensions.

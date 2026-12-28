@@ -24,12 +24,15 @@ foreach($file in $Path) {
     if ($sync -notin 1,2) {throw "Invalid Orbit sync interval $file"}
     if ($cap -notin 0,30) {throw "Invalid Orbit cap $file"}
     if ($hz -le 0 -or $first.producer -notin 'legacy','paced' -or
-        $first.input -notin 'windows','async','direct','depth') {throw "Invalid Orbit configuration $file"}
+        $first.input -notin 'windows','async','direct','depth','decoupled','decoupled-windows') {throw "Invalid Orbit configuration $file"}
     $deltas=[Collections.Generic.List[double]]::new()
     $gpu=[Collections.Generic.List[double]]::new()
     $toAcquire=[Collections.Generic.List[double]]::new()
     $afterAcquire=[Collections.Generic.List[double]]::new()
     $capture=[Collections.Generic.List[double]]::new()
+    $correctionAges=[Collections.Generic.List[double]]::new()
+    $detached=$first.input -in 'decoupled','decoupled-windows'
+    $evaluations=0
     $below=0
     $missed=0
     [long]$sent=0
@@ -62,6 +65,19 @@ foreach($file in $Path) {
         }
         $code=$id
         $counts[$block-1]++
+        if ($detached) {
+            if ($row.evaluations -notin '0','1' -or $row.corrected -notin '0','1') {
+                throw "Invalid neural counters at marker $id in $file"
+            }
+            $evaluations+=[int]$row.evaluations
+            if ($row.corrected -eq '1') {
+                $age=[double]::Parse($row.correctionAgeMs,$invariant)
+                if (![double]::IsFinite($age) -or $age -le 0 -or $age -gt 150) {
+                    throw "Invalid correction age at marker $id in $file"
+                }
+                $correctionAges.Add($age)
+            }
+        }
         $sent=[long]$row.sourceQpc
         $received=[long]$row.lensQpc
         $ms=1000.0*($received-$sent)/$hz
@@ -92,6 +108,7 @@ foreach($file in $Path) {
     }
     $deltas.Sort()
     $n=$rows.Count
+    if ($detached -and (!$correctionAges.Count -or !$evaluations)) {throw "No neural corrections in $file"}
     [pscustomobject]@{
         Version=$first.version
         Producer=$first.producer
@@ -109,5 +126,8 @@ foreach($file in $Path) {
         CaptureMedian=if ($split) {Get-OrbitMedian $capture.ToArray()}
         AfterAcquireMedian=Get-OrbitMedian $afterAcquire.ToArray()
         GpuMedian=Get-OrbitMedian $gpu.ToArray()
+        Evaluations=if ($detached) {$evaluations}
+        Corrected=if ($detached) {$correctionAges.Count}
+        CorrectionAgeMedian=if ($detached) {Get-OrbitMedian $correctionAges.ToArray()}
     }
 }
