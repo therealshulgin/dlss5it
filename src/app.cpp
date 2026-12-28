@@ -1910,6 +1910,7 @@ HWND createPanel(HINSTANCE instance) {
 #include "controlled_source.hpp"
 #include "game_capture_test.hpp"
 #include "game_benchmark.hpp"
+#include "real_game.hpp"
 #include "gpu_source_test.hpp"
 #include "rate_smoke.hpp"
 #include "orbit_latency.hpp"
@@ -1969,6 +1970,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         if (mode==L"--orbit-latency-test") orbitTest=std::make_unique<OrbitLatency>(p);
         std::unique_ptr<GameCaptureTest> gameTest;
         std::unique_ptr<GameBenchmark> gameBenchmark;
+        std::unique_ptr<RealGame> realGame;
+        if (mode==L"--wgc-game-test") realGame=std::make_unique<RealGame>(p);
         if (mode==L"--game-benchmark") gameBenchmark=std::make_unique<GameBenchmark>(p);
         if (mode==L"--game-capture-test") gameTest=std::make_unique<GameCaptureTest>(p);
         if (mode==L"--gpu-source-test") gpuTest=std::make_unique<GpuSourceTest>(p);
@@ -2047,6 +2050,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 if (gpuTest) gpuTest->poll(p);
                 if (gameTest) gameTest->poll(p);
                 if (gameBenchmark) gameBenchmark->poll(p);
+                if (realGame) realGame->poll(p);
                 if (peerTest) peerTest->poll(p);
                 if (bench) bench->poll(p);
                 if (features) features->poll(p);

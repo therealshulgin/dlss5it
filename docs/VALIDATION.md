@@ -30,7 +30,15 @@ ctest --test-dir build/1.4-Tests -C Release --output-on-failure
 .\tests\startup_dlls.ps1 -Bin build/1.4-Local/Release -IncompatibleBin build/dist-1.3/windows-x64
 ```
 
-Le [banc de Direct](PIPELINE.md) et le [protocole de profondeur](PROFONDEUR.md) restent séparés de CTest. Il reste à comparer au binaire 1.3 sur séquence marquée, à qualifier les trois modes dans la durée et à mesurer des jeux tiers. Aucun résultat de cette section ne mesure le délai physique de l’écran ou du bureau distant.
+Le [banc de Direct](PIPELINE.md) et le [protocole de profondeur](PROFONDEUR.md) restent séparés de CTest. La comparaison au lecteur 1.3 sur Orbit et un premier [essai sur THE FINALS](LATENCE.md#jeux-reels) sont disponibles. Il reste à qualifier les trois modes dans la durée et à mesurer les scènes rapides en jeu. Aucun résultat de cette section ne mesure le délai physique de l’écran ou du bureau distant.
+
+### Jeu réel en capture Windows
+
+Le terrain d’entraînement de *THE FINALS* a servi de source au suivi de fenêtre avec sortie visible en 3 840 × 2 160. Le [scénario de test](../tests/real_game.hpp) n’existe que dans la compilation de test. Il laisse les préférences et profils de l’utilisateur de côté. Les essais ont utilisé la DLL privée locale. Les exports contiennent des durées et des compteurs, sans image, titre du jeu, chemin d’exécutable ni identifiant de processus.
+
+Les deux premières séries courtes ont couvert l’effet coupé, les quatre préréglages d’échelle, la profondeur estimée et la demi-cadence. Le [rapport](LATENCE.md#jeux-reels) précise les résolutions et les limites de l’essai. Les journaux locaux `runs/wgc-game-20261228-075703/` et `runs/wgc-game-20261228-075919/` identifient les neuf CSV. Les relevés externes de charge GPU de ces deux séries sont des échantillons espacés d’environ une seconde, regroupés par phase et hors des cinq premiers échantillons. Ils couvrent l’ensemble de la carte, jeu inclus.
+
+La série `runs/wgc-game-20261228-080108-450/` ajoute six blocs de 60 s en alternant le suivi sans effet et une passe à 50 %. Sur ces 19 040 observations, la fenêtre suivie est restée en 4K, sans aperçu, boucle, gel ni génération. Une relecture indépendante des 15 CSV a vérifié la chronologie, les résolutions, les présentations, les pertes, les débits, les médianes et les p95 des journaux. Le [lecteur PowerShell](../tools/report-real-game.ps1) a également rejeté 16 altérations de ces mesures lors de contrôles sur des copies de test.
 
 ## Version 1.3 · Cadence et stabilité
 
@@ -104,7 +112,7 @@ Après intégration de l’extension, les cinq parcours passent à nouveau. Le c
 
 ## Version 1.3 · Panneau, raccourci et indicateurs
 
-Contrôles du 27 décembre 2026 après les retours sur la 1.2, RTX 4090, Windows 11, écran 3 840 × 2 160 à 250 %. Les tests manipulent les fenêtres du banc et ses préférences isolées. Les mesures sur *THE FINALS* restent [à réaliser](LATENCE.md#jeux-reels).
+Contrôles du 27 décembre 2026 après les retours sur la 1.2, RTX 4090, Windows 11, écran 3 840 × 2 160 à 250 %. Les tests manipulent les fenêtres du banc et ses préférences isolées. Les [mesures sur THE FINALS](LATENCE.md#jeux-reels) ont suivi en 1.4.
 
 | Scénario | Contrôle réussi |
 |---|---|

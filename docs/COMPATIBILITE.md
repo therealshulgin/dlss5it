@@ -12,7 +12,9 @@ Sous Windows 11 x64, DLSS5IT 1.3 vise les **GeForce RTX série 40 et les génér
 
 La capture Windows fonctionne dans les trois modes sans extension. Pour essayer l’[entrée GPU directe](FLUX-GPU.md#essayer-la-source-autonome), lancer `DLSS5IT-Source.exe` depuis le dossier extrait. Pour les jeux x64 en SDR qui l’autorisent, le sous-dossier `ReShade` contient l’[extension facultative](FLUX-GPU.md#jeux) et sa licence.
 
-Les essais de [comparaison dans Direct](VALIDATION.md#comparaison-live) couvrent les trois modes. Les essais [DirectX 11](VALIDATION.md#jeu-d3d11), [DirectX 12 et Vulkan](VALIDATION.md#jeux-explicites) utilisent le jeu de test Gate Run sur RTX 4090. La compatibilité avec chaque jeu tiers reste à vérifier.
+Les essais de [comparaison dans Direct](VALIDATION.md#comparaison-live) couvrent les trois modes. Les essais [DirectX 11](VALIDATION.md#jeu-d3d11), [DirectX 12 et Vulkan](VALIDATION.md#jeux-explicites) utilisent le jeu de test Gate Run sur RTX 4090.
+
+**Essai local 1.4.** Le [terrain d’entraînement de THE FINALS](LATENCE.md#jeux-reels) fonctionne en suivi de fenêtre via la capture Windows, en 4K sans bordure sur RTX 4090. Le traitement à 100 % descend à environ 21 images/s sur la scène testée. Commencer à 50 % sur une source 4K. L’essai exclut les extensions dans le jeu, les parties publiques et la capture GPU directe.
 
 Les [réglages de cadence](CADENCE.md) ont été testés sur des sources contrôlées. La génération d’images utilise l’interpolation D3D12 de DLSS5IT, sans DLL supplémentaire. À une taille interne de 64 × 64 exactement, une [protection](VALIDATION.md#stabilite) suspend le traitement neuronal. Augmenter l’échelle ou agrandir la source pour le rétablir.
 
