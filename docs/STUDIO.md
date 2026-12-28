@@ -1,8 +1,12 @@
 # DLSS5IT · Guide d’utilisation
 
-[Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#version-1-4)
+[Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md)
 
-## Nouveautés de la 1.4
+## Nouveautés de la 1.4.1
+
+DLSS5IT accepte les [modèles communautaires compatibles](#changer-de-modèle-communautaire) sans liste de versions autorisées. Le ZIP contient l’adaptateur. Le modèle reste à fournir séparément.
+
+### Réglages de la 1.4
 
 Ces réglages se trouvent dans **Direct** (*Live*) et fonctionnent en fenêtre flottante, en suivi de fenêtre et en plein écran.
 
@@ -12,15 +16,15 @@ Ces réglages se trouvent dans **Direct** (*Live*) et fonctionnent en fenêtre f
 - Dans **Rendu**, essayer **Rendu découplé** avec la génération coupée. Sur une scène en mouvement, comparer les i/s de la source, du modèle et des envois. **Source brute** indique une image sans correction utilisable. Le nombre de millisecondes après **Correction** indique l’écart entre les deux captures utilisées.
 - Pour interpoler, sélectionner **Auto** ou un maximum de **2× à 6×**, puis activer **Budget MFG**. La limite initiale de 20 ms se règle entre 8 et 100 ms. Les [deux options](CADENCE.md#rendu-decouple) fonctionnent dans les trois modes et sont désactivées par défaut.
 
-La 1.4 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce fichier manque. Elle écrit dans le format 8 et préserve les anciens fichiers. Les associations d’applications restent séparées dans `local/app-profiles/`.
+La 1.4.1 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce fichier manque. Elle écrit dans le format 8 et préserve les anciens fichiers. Les associations d’applications restent séparées dans `local/app-profiles/`.
 
-## Installer la version 1.4
+## Installer la version 1.4.1
 
-1. Télécharger [DLSS5IT-1.4-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
-2. [Vérifier l’empreinte exigée par l’archive 1.4](https://github.com/therealshulgin/dlss5it/blob/v1.4/README.md#add-your-own-dll) et placer son propre modèle dans `local\model\nvngx_dlssnr.dll` à partir de ce dossier. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`.
+1. Télécharger [DLSS5IT-1.4.1-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.4.1/DLSS5IT-1.4.1-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
+2. Placer sa propre DLL x64 dans `local\model\nvngx_dlssnr.dll` à partir du dossier extrait. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`.
 3. Ouvrir **DLSS5IT.exe**. Le [premier essai](#premier-essai-en-une-minute) fonctionne avec la capture Windows, sans modifier le jeu.
 
-**Mise à jour depuis la 1.3.** Fermer DLSS5IT avant de remplacer les fichiers. Conserver le dossier `local` ou copier le modèle privé et `local/preferences-v6.txt` aux mêmes emplacements dans le nouveau dossier. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.4.
+**Mise à jour depuis la 1.4 ou une version antérieure.** Fermer DLSS5IT, conserver le dossier `local` avec le modèle, les préférences et les profils, puis extraire l’archive complète. Pour une installation séparée, recopier ce dossier au même emplacement. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.4.1.
 
 DLSS5IT regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran.
 
@@ -42,9 +46,9 @@ Le contrôle porte sur ces deux fichiers. Windows gère les bibliothèques Visua
 
 ### Changer de modèle communautaire
 
-Pour utiliser une autre version du modèle, [compiler les sources actuelles](../README.md#build). L’archive publique 1.4 accepte uniquement le modèle testé lors de sa publication.
+Fermer DLSS5IT, remplacer `local\model\nvngx_dlssnr.dll` dans le dossier extrait, puis relancer l’application. Pour une compilation personnelle, utiliser le même chemin à la racine du dépôt. Au premier calcul, DLSS5IT charge automatiquement la DLL choisie, sans confirmation ni recompilation.
 
-Fermer DLSS5IT, remplacer `local\model\nvngx_dlssnr.dll` à la racine du dépôt puis relancer l’application. Au premier calcul, DLSS5IT charge automatiquement la DLL choisie, sans confirmation ni liste de versions autorisées. Elle doit être au format x64 et prendre en charge la [fonctionnalité 18 de NGX sous D3D12](TECHNIQUE.md#modele). La DLL exécute du code dans l’application. Utiliser une source de confiance.
+Choisir une DLL x64 de confiance, car son code s’exécute dans l’application. Elle doit prendre en charge la [fonctionnalité 18 de NGX sous D3D12](TECHNIQUE.md#modele). Si une fonction requise manque, le panneau indique son nom. Fermer DLSS5IT et rétablir le modèle précédent pour reprendre les essais.
 
 ### Régler la cadence
 
@@ -180,7 +184,7 @@ Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures d
 
 **Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinit.**. Une coupe détectée réamorce le calcul depuis la scène courante. **Figer l’image** immobilise la source. La boucle peut continuer sur cet original. Pour examiner une passe précise, désactiver la boucle et choisir le nombre de passes.
 
-**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v6.txt` en 1.3 et dans `local/preferences-v8.txt` en 1.4. Si le fichier manque, DLSS5IT recherche les formats antérieurs du plus récent au plus ancien, sans les écraser. Les profils incluent les réglages de cadence, les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
+**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v6.txt` en 1.3 et dans `local/preferences-v8.txt` depuis la 1.4. Si le fichier manque, DLSS5IT recherche les formats antérieurs du plus récent au plus ancien, sans les écraser. Les profils incluent les réglages de cadence, les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
 
 **Réinitialiser les réglages** (*Reset settings*) rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La capture en cours continue. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
 
@@ -204,7 +208,7 @@ Le [gain externe](BANC.md#gain) dans **Modèle → Sortie** agit sur l’afficha
 
 Consulter la [compatibilité GPU](COMPATIBILITE.md#gpu) pour distinguer les cartes visées et la configuration testée.
 
-Le modèle reçoit une profondeur constante de 0,5. Les mouvements estimés proviennent des deux dernières images et restent approximatifs. Le suivi se suspend sous 64 pixels par côté. Le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé. La capture Windows fonctionne sans module dans le jeu. Si elle est installée, l’extension ReShade partage les images depuis le jeu et le calcul neuronal reste dans DLSS5IT.
+Par défaut, le modèle reçoit une profondeur constante de 0,5. L’option expérimentale [Profondeur estimée](PROFONDEUR.md) la remplace par une carte relative. Les mouvements estimés proviennent des deux dernières images et restent approximatifs. Le suivi se suspend sous 64 pixels par côté. Le HDR, le plein écran exclusif, les contenus protégés et les configurations multi-écrans restent hors du périmètre validé. La capture Windows fonctionne sans module dans le jeu. Si elle est installée, l’extension ReShade partage les images depuis le jeu et le calcul neuronal reste dans DLSS5IT.
 
 Les images du bureau restent en mémoire, sauf export volontaire. Les journaux du processus restent sous `local/cache/`.
 

@@ -1,10 +1,12 @@
-# DLSS5IT · De la 1.4 à la 2.0
+# DLSS5IT · De la 1.4.1 à la 2.0
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.4 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.4.1 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.4.1/DLSS5IT-1.4.1-windows-x64.zip) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
 
-## Après la 1.4 · Modèles communautaires
+<a id="version-1-4-1"></a>
 
-La branche locale accepte les [DLL communautaires compatibles](README.md#add-your-own-dll) sans liste blanche ni confirmation. Remplacer le fichier dans `local/model/` une fois l’application fermée suffit. L’adaptateur vérifie les cinq fonctions NGX D3D12 requises avant l’initialisation du modèle. La version publique 1.4 garde son comportement d’origine.
+## 1.4.1 · Modèles communautaires
+
+Le [correctif 1.4.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) accepte les [DLL communautaires compatibles](README.md#add-your-own-dll) sans liste blanche ni confirmation. Fermer l’application, remplacer `local/model/nvngx_dlssnr.dll` puis rouvrir DLSS5IT suffit pour changer de modèle. L’adaptateur vérifie les cinq fonctions NGX D3D12 requises avant d’initialiser le modèle. Le modèle de la 1.4 et les profils existants restent utilisables. [Résultats des tests](docs/VALIDATION.md#version-1-4-1).
 
 <a id="version-1-4"></a>
 

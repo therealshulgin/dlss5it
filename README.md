@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
+  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.4.1/DLSS5IT-1.4.1-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
   <a href="#get-started-on-windows">Get started</a> ·
   <a href="#live">Live</a> ·
   <a href="#build">Build</a> ·
@@ -23,7 +23,11 @@
 
 **Neural rendering requires [your own compatible `nvngx_dlssnr.dll`](#add-your-own-dll).** The ZIP includes the adapter. DLSS5IT never bundles or downloads the model.
 
-## What's new in 1.4
+## What's new in 1.4.1
+
+**Switch community models by replacing one file.** Close DLSS5IT, put your preferred compatible x64 build in `local\model\nvngx_dlssnr.dll` and reopen the app. No hash allowlist, confirmation or rebuild is required. Your existing 1.4 model still works. [Installation and compatibility](#add-your-own-dll) · [Release notes](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1)
+
+## Highlights from 1.4
 
 **Decoupled rendering** lets the app display new captures while the neural model works on a separate GPU queue. DLSS5IT estimates motion and reprojects the most recent usable correction onto the current frame. During startup, after a scene cut or when a correction gets too old, you see the original image until a fresh result is ready.
 
@@ -93,13 +97,13 @@ On **Windows 11 x64**, DLSS5IT should work with **GeForce RTX 40 Series and newe
 
 ## Get started on Windows
 
-1. Download **DLSS5IT-1.4-windows-x64.zip** from the [1.4 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) and extract it to a writable folder. The ZIP includes Optical Flow, a sample GPU source and an optional ReShade add-on.
-2. [Check the model required by the 1.4 ZIP](https://github.com/therealshulgin/dlss5it/blob/v1.4/README.md#add-your-own-dll) and place it in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
+1. Download **DLSS5IT-1.4.1-windows-x64.zip** from the [1.4.1 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) and extract it to a writable folder. The ZIP includes Optical Flow, a sample GPU source and an optional ReShade add-on.
+2. Place [your own compatible DLL](#add-your-own-dll) in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
 3. Open **DLSS5IT.exe** and try the [floating window](#floating-window). If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 **Missing a DLL?** The startup dialog lists missing files and their full paths. Restore `lens-nvngx.dll` from the matching ZIP and select **Retry**. If only `nvngx_dlssnr.dll` is missing, select **OK** to open the panel. You can add your model before starting neural rendering. The built-in frame generator uses local D3D12 interpolation and needs no extra DLL.
 
-**Upgrading from 1.3 or earlier?** Close DLSS5IT and preserve the `local` folder. Extract the complete ZIP so `DLSS5IT.exe` and `lens-nvngx.dll` come from the same build. For a separate install, copy your private model and previous preferences to the same paths in the new folder. Version 1.4 reads earlier preferences and writes `local\preferences-v8.txt` on save, leaving older files intact.
+**Upgrading from 1.4 or earlier?** Close DLSS5IT and preserve the `local` folder, including your model, preferences and profiles. Extract the full ZIP so `DLSS5IT.exe` and `lens-nvngx.dll` come from the same build. For a separate install, copy your `local` folder to the new location. Version 1.4.1 keeps the 1.4 preferences format and reads earlier preferences.
 
 ## Live
 
@@ -127,7 +131,7 @@ For the whole desktop on a local monitor, stop capture and turn **Remote desktop
 
 ## Build
 
-The [Windows download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) includes the app and the optional game add-on. Follow the steps below if you want to compile them yourself.
+The [Windows download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) includes the app and the optional game add-on. Follow the steps below if you want to compile them yourself.
 
 Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK that includes `fxc.exe`. The tested SDK is `10.0.26100.0`. CMake precompiles the [frame synthesis shader](src/synthesis.hlsl) and embeds it in the application. If the SDK is installed in a custom location, set `LENS_FXC` in the CMake cache to the full path of `fxc.exe`.
 
@@ -174,9 +178,9 @@ For a controlled test, [set up Gate Run](docs/FLUX-GPU.md#gate-run) in a separat
 
 ## Add your own DLL
 
-**[Build from the current source](#build) to use other community versions.** The published 1.4 ZIP still requires a model with [this specific SHA-256](https://github.com/therealshulgin/dlss5it/blob/v1.4/README.md#add-your-own-dll).
+DLSS5IT 1.4.1 accepts compatible community builds of `nvngx_dlssnr.dll`. The [Windows ZIP](https://github.com/therealshulgin/dlss5it/releases/download/v1.4.1/DLSS5IT-1.4.1-windows-x64.zip) includes everything else needed for neural rendering on a supported setup.
 
-1. Close DLSS5IT. Create `local\model\` at the repository root if needed.
+1. Close DLSS5IT. Open `local\model\` in the extracted folder. For a source build, create that directory at the repository root if needed.
 2. Place your chosen x64 DLL there as **`nvngx_dlssnr.dll`**, replacing any previous copy. Keep the matching `lens-nvngx.dll` adapter beside `DLSS5IT.exe`.
 3. Reopen DLSS5IT and start neural rendering. The app loads the file automatically on first use. Switching models requires no rebuild or confirmation.
 
