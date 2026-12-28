@@ -15,11 +15,12 @@ Le [prototype Streamline](docs/DLSS-G.md) utilise la sortie de Direct. Le télé
 - [x] [Comparer les deux rapports R2 sur la 3080 Laptop](docs/VALIDATION.md#rtx-3080-laptop). Avec SM86, la mire donne 180 présentations pour 90 entrées sans erreur. Le témoin sans mod reste refusé.
 - [x] Préparer le [kit R3](docs/DLSS-G.md) avec cinq images supplémentaires autorisées et mesure automatique des facteurs fixes 2× à 6× proposés. Distinguer le plafond du SDK, la limite de configuration et les résultats de chaque facteur. Vérifier les trois séries sur 4090 sans SM86.
 - [x] [Mesurer la mire R3 sur la 3080 Laptop avec SM86](docs/VALIDATION.md#r3-3080). Tous les facteurs fixes de 2× à 6× atteignent 90 mesures exactes sur 90. Les deux derniers paliers donnent environ 121 présentations/s.
-- [ ] Reprendre Live sur le portable avec le modèle privé. Comparer en priorité 4×, 5× et 6× via partage GPU et capture Windows, puis vérifier le focus et le moteur dans le journal SM86.
-- [ ] Vérifier séparément le MFG dynamique annoncé par le runtime R3 sur le portable. Mesurer la cadence source et la latence pour expliquer le plateau de débit à 5× et 6×.
+- [x] [Valider Live sur la 3080 Laptop avec une passe DLSS5](docs/VALIDATION.md#r3-3080). Les cinq facteurs fixes atteignent 600 mesures exactes sur 600 au total en partage GPU et capture Windows. Le journal confirme le moteur DLSS-G fourni avec SM86.
+- [ ] Sur le portable, relever la fréquence de l’écran, varier la cadence d’entrée et passer à 1080p. Comparer la latence et le débit à 4×, 5× et 6×. Vérifier la perte et la reprise du focus et mesurer le coût du premier démarrage.
+- [ ] Tester séparément le MFG dynamique annoncé par le runtime R3 et comparer son comportement au 4× fixe lorsque la cadence source fluctue.
 - [ ] Évaluer les artefacts rapides, les transparences et le HUD sur une source qui continue en arrière-plan. Mesurer les images effectivement visibles et la latence avec et sans génération.
 - [ ] Vérifier séparément la fenêtre flottante, le suivi et le plein écran en diffusion. Pour les jeux qui exigent le clavier, conserver l’interpolateur local tant que la sortie externe doit avoir le focus.
-- [ ] Évaluer 3× à 6× sur un GPU qui expose ces facteurs. Mesurer le coût du proxy désactivé et décider de la distribution des dépendances avant toute release.
+- [ ] Mesurer le coût du proxy désactivé et décider de la distribution des dépendances avant toute release.
 
 <a id="version-1-4-1"></a>
 

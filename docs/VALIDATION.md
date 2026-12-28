@@ -3,7 +3,25 @@
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
 <a id="r3-3080"></a>
-## RTX 3080 Laptop · R3 avec SM86 sur mire
+## RTX 3080 Laptop · R3 avec DLSS5 et SM86 en Live
+
+**Résultat du second passage.** Sur Orbit en 960 × 540, le [banc Live](../tests/native_fg_live.cpp) confirme les cinq facteurs fixes de 2× à 6× en partage GPU et en capture Windows. La source vise 30 images/s. Le traitement effectue une passe DLSS5 par entrée. L’interpolation locale reste à zéro. Chaque ligne représente 60 entrées par chemin après la chauffe.
+
+| Facteur | Partage GPU, inférences/s | Partage GPU, présentations/s | Capture Windows, inférences/s | Capture Windows, présentations/s | Présentations par chemin |
+|---|---:|---:|---:|---:|---:|
+| 2× | 29,93 | 59,85 | 29,97 | 59,95 | 120 |
+| 3× | 30,01 | 90,02 | 29,94 | 89,82 | 180 |
+| 4× | 30,01 | 120,04 | 30,07 | 120,30 | 240 |
+| 5× | 23,99 | 119,94 | 23,98 | 119,91 | 300 |
+| 6× | 20,00 | 120,00 | 19,97 | 119,80 | 360 |
+
+Les dix mesures cumulent 600 inférences et 2 400 présentations signalées par Streamline. Chacune des 600 entrées a atteint son facteur exact, sans erreur de présentation comptabilisée. Les témoins sans génération, exclus du cumul, ont traité 30 images chacun à 29,93 et 30,13 inférences/s. La mire isolée du même passage a aussi confirmé les cinq facteurs sur 90 entrées chacun.
+
+**Moteur identifié.** La dernière session de `native-fg-live.exe` dans le journal SM86 0.4.3-bugfix2 correspond aux deux séries du rapport. Les événements `runtime_redirect` et `install` confirment l’emploi du moteur DLSS-G fourni avec SM86, profil 310.9.16.0, sur la RTX 3080 Laptop. Le journal indique le préréglage A, le niveau `exact` et 71 noyaux correspondants sur 71. Les dix créations ont réussi et `fg_gate_exit` indique une fermeture propre. La première création prend 5,08 s selon `create_span_ms`, puis les neuf suivantes environ 64 à 181 ms. Ces durées de démarrage et de changement de mode sont distinctes de la latence par image.
+
+**Réglage conseillé pour cette scène.** À 4×, les deux captures traitent environ 30 images source/s pour 120 présentations/s. À 5× et 6×, la cadence d’entrée baisse à 24 puis 20 images/s sans hausse du débit de présentation. Le test ne mesure ni les images effectivement visibles ni la latence. Pour isoler la cause du plateau, relever la fréquence de l’écran et les délais de présentation, puis varier la cadence d’Orbit et la résolution. Le MFG dynamique est annoncé disponible et reste à tester.
+
+### Premier passage sur mire seule
 
 Le rapport combiné contient la même mesure que `diagnostic-mire-6x.txt`. Il s’agit d’un seul passage sur la mire D3D12 de 960 × 540. Le pilote 621.24 et la planification matérielle active sont identiques à R2. Le chargeur, le module SM86 et le plugin DLSS-G ont été détectés. Avec `extra_limit=5`, Streamline annonce cinq images supplémentaires et `dynamic=1`. Le [banc](../tests/native_fg_tests.cpp) demande uniquement des facteurs fixes.
 
@@ -19,7 +37,7 @@ Après 20 images de chauffe par palier, les 90 entrées de chaque série ont tou
 
 Le passage de 5× à 6× n’ajoute que 0,03 présentation/s. À 4×, la mire conserve près de 30 entrées/s et atteint déjà 116,62 présentations/s. À 6×, la cadence d’entrée baisse de 30,7 % par rapport à 4×. La boucle vise 30 entrées/s et inclut l’attente de cadence. Ces mesures n’identifient pas la cause du plateau et ne mesurent ni la latence ni le balayage de l’écran.
 
-**Live reste à mesurer.** Le rapport indique `SKIPPED reason=missing_model` avant les deux captures. Le [banc Live](../tests/native_fg_live.cpp) cherche `local/model/nvngx_dlssnr.dll` à partir du dossier de `native-fg-live.exe`. Le journal SM86 est signalé présent, son contenu reste à vérifier. Aucun essai de facteur dynamique n’a été réalisé.
+Lors de ce premier passage, le rapport indiquait `SKIPPED reason=missing_model` avant les deux captures. L’essai complet ci-dessus a ensuite validé Live avec le modèle présent.
 
 ## Kit R3 · Contrôle de la mise à jour sur RTX 4090
 
