@@ -20,6 +20,8 @@ Le profil d’une application se charge quand on choisit une fenêtre de cette a
 - Le rappel se fait une fois en changeant d’exécutable. Déplacer ou redimensionner la fenêtre, changer son titre ou basculer entre deux fenêtres du même exécutable conserve les ajustements en cours.
 - Quitter une application liée rétablit les réglages précédents ou charge le profil de la nouvelle cible. Les ajustements d’essai se perdent si on quitte la cible sans cliquer sur **Sauver**. Ils ne remplacent pas le profil global à la fermeture.
 
+Si une autre application occupe le raccourci global au moment du retour, la touche précédente reste utilisable pendant la capture. L’enregistrement automatique conserve la préférence globale. DLSS5IT réessaie de la réserver à la prochaine ouverture. Choisir explicitement une nouvelle touche remplace la préférence en attente.
+
 ## Modes et limites
 
 Le suivi utilise la fenêtre sélectionnée, y compris avant le démarrage de la capture. En **Fenêtre flottante** et **Plein écran**, activer **Bureau à distance** pour qu’une fenêtre précise serve de cible. Le profil de cette cible est accessible pendant la capture. En capture de moniteur, DLSS5IT n’attribue aucun profil au bureau entier et ne déduit pas la cible à partir de la fenêtre au premier plan.

@@ -100,7 +100,7 @@ For the whole desktop on a local monitor, stop capture and turn **Remote desktop
 
 The [Windows download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) includes the app and the optional game add-on. Follow the steps below if you want to compile them yourself.
 
-Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK. The tested SDK is `10.0.26100.0`.
+Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK that includes `fxc.exe`. The tested SDK is `10.0.26100.0`. CMake precompiles the [frame synthesis shader](src/synthesis.hlsl) and embeds it in the application. If the SDK is installed in a custom location, set `LENS_FXC` in the CMake cache to the full path of `fxc.exe`.
 
 ```powershell
 git clone https://github.com/therealshulgin/dlss5it.git

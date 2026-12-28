@@ -1,10 +1,10 @@
 # DLSS5IT · Mémoire de travail
 
-**Point de reprise du 28 décembre 2026.** La branche locale `dev/1.4` contient la préversion **1.4**. Le dernier changement du moteur est `67e8c6f`. La version publique de référence reste `v1.3` (`3730237`). La 1.4 reste locale, sans publication GitHub.
+**Point de reprise du 28 décembre 2026.** La branche locale `dev/1.4` contient la préversion **1.4**. Le dernier changement du moteur est `bade0d8`. La version publique de référence reste `v1.3` (`3730237`). La 1.4 reste locale, sans publication GitHub.
 
-**[Revue adverse terminée](docs/reviews/67e8c6f/README.md) sur `v1.3..67e8c6f`.** Deux examens indépendants et deux contre-revues. Les [essais avant/après](docs/reviews/67e8c6f/essais.md) modifient seulement des copies sous `build/`. Le moteur et les tests existants restent inchangés. Le [rapport du 27 décembre](docs/reviews/2d2b5da/README.md) et ses [correctifs](docs/VALIDATION.md#stabilite) concernent la révision précédente.
+**[Revue adverse terminée](docs/reviews/67e8c6f/README.md) sur `v1.3..67e8c6f`.** Les [correctifs et validations](docs/VALIDATION.md#correctifs-14) couvrent les six constats. Le shader est précompilé par FXC et prépare son pipeline avant acquisition. Le témoin tient compte de la correction et de l’acceptation de l’image. Une touche temporaire ne remplace plus la préférence. Le calcul du p50 exclut les brutes et l’attente d’une nouvelle source retire l’ancien aperçu. La protection de l’export PNG et les essais de reprise après refus restent fondés sur un refus simulé. Le journal des paires interrompues complète le CSV quand la série change.
 
-**Prochaine étape — [correctifs de la 1.4](ROADMAP.md#revue-1-4).** Commencer par le raccourci global écrasé en cas de conflit (B4), le témoin ON sur la source brute (B2) et les petits mobiles en diagonale (B1). Les deux variantes du shader laissent des erreurs. Puis traiter le premier usage de l’interpolation (A1), le p50 d’âge incluant les captures brutes (B3) et l’état périmé pendant l’attente d’une nouvelle cible (R1). R3 et B5 décrivent une même limite du CSV. Le refus temporaire R2 reste à établir sur DXGI réel.
+**Prochaine étape — [validation sur sortie visible](ROADMAP.md#revue-1-4).** Vérifier les trois modes, les conflits réels de raccourcis, le bureau distant et les mouvements superposés. Les [mesures de régression](docs/reviews/67e8c6f/evidence/fixes-bade0d8.txt) utilisent Orbit, des mires et des doubles. Les mesures sur THE FINALS restent antérieures au découplage.
 
 ## Où reprendre
 

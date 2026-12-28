@@ -10,16 +10,16 @@ La [1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) reste la v
 
 <a id="revue-1-4"></a>
 
-### Revue adverse terminée · Correctifs de la 1.4 à faire
+### Revue adverse de la 1.4 · Correctifs intégrés en local
 
-**28 décembre 2026.** Les deux examens indépendants et les deux contre-revues sur `v1.3..67e8c6f` sont terminés. L’[arbitrage](docs/reviews/67e8c6f/README.md) retient cinq défauts de fonctionnement ou de mesure et un à-coup de première interpolation. Les [variantes testées](docs/reviews/67e8c6f/essais.md) restent isolées du produit. Garder la 1.4 locale pendant les corrections.
+**28 décembre 2026.** Les deux équipes ont examiné `v1.3..67e8c6f` et reproduit les constats de l’autre. Les six points retenus dans l’[arbitrage](docs/reviews/67e8c6f/README.md) ont désormais un correctif et des [contrôles de régression](docs/VALIDATION.md#correctifs-14). La version reste locale.
 
-1. **Commandes et état affiché.** Préserver le raccourci global après un conflit de profil et une relance (B4). Réserver le témoin ON à un rendu effectivement corrigé en découplé, sans éteindre les métriques indépendantes (B2).
-2. **Fidélité des images générées.** Conserver les carrés de 8 × 8 en diagonale à pleine et demi-grille (B1). Couvrir les fractions 2× à 6×, les zones du HUD, les détails fixes et le coût GPU. Les deux essais partiels échouent encore à 4×.
-3. **Cadence et mesures.** Sortir la préparation de la première interpolation du chemin d’affichage et mesurer aussi le démarrage (A1). Calculer l’âge sur les seules captures corrigées, zéros exacts inclus, avec couverture et valeur absente sur bloc brut (B3).
-4. **Changement de source.** Publier l’attente de la nouvelle génération avant réception de sa première image (R1). Vérifier la reprise et intégrer les six reproductions aux tests permanents. Rejouer les [contrôles de référence](docs/VALIDATION.md#version-1-4), puis vérifier les trois modes visibles, le bureau distant et le jeu réel.
+1. **Commandes et état affiché.** Le raccourci global survit au conflit de profil et à la relance (B4). Le témoin en découplé exige une correction et laisse le compteur indépendant (B2).
+2. **Fidélité.** Le shader suit les petits mobiles diagonaux sur grille pleine et réduite (B1). Les tests permanents couvrent les facteurs 2× à 6×, le fond révélé et le HUD.
+3. **Cadence et mesures.** La synthèse est précompilée et le pipeline préparé avant acquisition (A1). Le banc mesure l’âge uniquement sur les corrections, zéros exacts inclus (B3). Le [CSV](docs/PIPELINE.md) identifie les paires interrompues et conserve les compteurs des séries précédentes de la même source (R3 et B5).
+4. **Changement de source et présentation.** L’état d’attente est publié immédiatement (R1). Les refus non fatals déclenchent au plus trois renvois sur une image fixe, avec protection de l’export PNG (R2). Le cas est couvert par simulation. Sa survenue dans DXGI réel reste indéterminée.
 
-**À suivre séparément.** R3 et B5 relèvent du même périmètre de comptage. Si l’on veut reconstituer chaque envoi, conserver à part les événements des paires interrompues. Pour R2, obtenir un statut temporaire réel de présentation avant de changer la logique de reprise. Les [preuves antérieures](docs/reviews/2d2b5da/README.md) restent archivées.
+**À qualifier avant diffusion.** Vérifier les trois modes visibles, le bureau distant et les raccourcis en situation de conflit réel. Rejouer le suivi de THE FINALS, contrôler les mouvements concurrents dans une même tuile, les transparences et les très grands déplacements. Rapporter séparément les temps jusqu’à `Present`, l’âge des corrections, leur couverture et la charge.
 
 | À éprouver en priorité | Comportement attendu |
 |---|---|
@@ -66,7 +66,7 @@ Après la 1.4, reprendre la **1.6**, achever les comparaisons de la **1.7**, pui
 
 | Jalon | Périmètre | Condition pour la suite |
 |---|---|---|
-| **1.4 · Latence et profondeur** | Producteur Orbit cadencé et rendu découplé intégrés. Revue croisée terminée. Reste à isoler l’attente avant acquisition Windows et à vérifier le découplage en jeu. | Corriger les six constats et rejouer les témoins. Contrôler p95, débit distinct, fraîcheur des corrections et VRAM. Distinguer gain sur la carte de profondeur et gain sur l’image finale. |
+| **1.4 · Latence et profondeur** | Producteur Orbit cadencé, rendu découplé et correctifs de revue intégrés. Reste à isoler l’attente avant acquisition Windows et à vérifier le découplage en jeu. | Contrôler p95, débit distinct, fraîcheur des corrections et VRAM sur une sortie visible. Distinguer gain sur la carte de profondeur et gain sur l’image finale. |
 | **1.6 · HUD et stabilité** | Détecter éléments fixes, viseurs, cartes, sous-titres, menus et curseurs. Suggérer des masques mobiles, corrigeables au pinceau avec contour progressif. Ajuster le filtrage temporel par région. | Sur mires annotées, quantifier faux positifs, rémanence et délai de récupération après coupe. Préserver les pixels protégés et les masques manuels. Inclure les bandes noires et les textes intermittents. |
 | **1.7 · Génération** | L’adaptation à la fréquence et au budget de délai est déjà en essai dans la 1.4. Comparer le générateur D3D12 à NvFRUC et RIFE via TensorRT si disponibles. Étudier DLSS-G si l’interface externe et le matériel sont admissibles. | Comparer à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides. Identifier le moteur réellement exécuté et documenter ses dépendances et son repli. |
 | **1.8 · Reconstruction** | Vérifier la réponse du modèle aux cartes de profondeur de la 1.4 avant d’envisager un estimateur monoculaire léger. Améliorer les vecteurs, les changements de caméra et les occultations. Tester la stabilité de la profondeur sur une séquence. | Comparer au témoin à profondeur constante et aux scènes dont la géométrie est connue. Rejeter une solution qui dégrade les détails mobiles ou dépasse le budget fixé au début de l’essai. |

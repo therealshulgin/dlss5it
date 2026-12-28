@@ -6,6 +6,35 @@
 
 ## 1.4 · État des contrôles locaux
 
+<a id="correctifs-14"></a>
+
+### Correctifs de la revue · `bade0d8`
+
+Le 28 décembre 2026, compilation Release x64 de la 1.4 avec et sans instrumentation. **20 tests CTest réussis, dont 11 GPU.** Les cinq tests ciblés ont aussi réussi trois exécutions consécutives. Les [relevés expurgés](reviews/67e8c6f/evidence/fixes-bade0d8.txt) incluent les contrôles du panneau FR/EN, des profils, des sept scénarios de DLL et des deux fichiers CSV. Les quatre pertes de périphérique simulées pendant une chaîne de 100 passes aboutissent à une fermeture ou à la reprise attendue. Aucune panne physique provoquée.
+
+| Point de la [revue](reviews/67e8c6f/README.md) | Correction et preuve |
+|---|---|
+| B1 · Mouvement diagonal | Le [shader](../src/synthesis.hlsl) partage une recherche diagonale par tuile. Le [test de synthèse](../tests/synthesis_tests.cpp) vérifie 52 trajectoires, 780 intermédiaires pour le HUD et 412 positions entières hors HUD. Zéro écart aux positions entières, y compris les carrés de 8 × 8 qui disparaissaient sur les deux grilles. Sur barres mobiles, médiane du calcul GPU et des barrières sur 120 images, 0,0266 → 0,0307 ms à 1080p et 0,0932 → 0,1085 ms à 4K. |
+| A1 · Première interpolation | Précompilation HLSL à la construction et préparation du pipeline avant acquisition. Le [travailleur](../tests/live_worker_tests.cpp) vérifie que la première paire disponible produit déjà un intermédiaire. Mesure détaillée ci-dessous. |
+| B2 et B4 · Témoin et raccourci | Les [tests du témoin](../tests/preferences_tests.cpp) distinguent source brute, correction, refus de présentation, gel et métriques. Les [profils](../tests/app_profiles_tests.cpp) préservent la touche globale en cas de conflit, après enregistrement et relance, lors d’un changement de cible ou d’un choix explicite. Le conflit de réservation est simulé. |
+| B3 · Âge des corrections | Le [banc de cadence](../tests/rate_smoke.hpp) publie le nombre corrigé sur le nombre de captures et le p50 au rang inférieur pour une série paire. Les [tests](../tests/diagnostics_tests.cpp) couvrent série mixte, résultat exact d’âge zéro et absence de correction. |
+| R1 et R2 · Cible silencieuse et refus | Aucune première image, correction ou miniature de l’ancienne génération en attente. Un refus simulé sur une image fixe récupère le pixel 91 sans nouvelle passe. Un refus persistant limite les renvois à trois, espacés de 50, 100 puis 200 ms. L’export PNG est bloqué pendant le refus et disponible après reprise. Aucun refus non fatal établi avec DXGI réel. |
+| R3 et B5 · Paires interrompues | Sur une modification de budget après le deuxième intermédiaire, le récepteur et les relevés concordent sur 8 envois, 1 annulation et 12 passes. Gel après le premier intermédiaire, 7 envois, 2 annulations et 12 passes. Le [fichier complémentaire](PIPELINE.md) conserve les événements après changement de série et exclut ceux de la cible précédente. |
+
+**Premier créneau planifié sans capture concurrente.** Test hors écran 128 × 96 avec modèle et présentateur de substitution, horodatage 30 Hz, plafond 2×, budget de 20 ms, cinq lancements indépendants par variante. On retient la première paire planifiée à partir de la quatrième capture, parfois la cinquième. Médiane entre fin d’acquisition et début du dernier appel de présentation simulé.
+
+| Synthèse | Délai médian | Intermédiaires acceptés |
+|---|---:|---:|
+| Fichier de synthèse de `67e8c6f` avec création au premier usage | 98,36 ms | 0/5 |
+| Nouveau shader compilé lors de la première interpolation | 76,08 ms | 0/5 |
+| Nouveau shader précompilé et pipeline prêt | 18,47 ms | 5/5 |
+
+La création du pipeline a pris jusqu’à 33,48 ms avant acquisition lors d’une mesure isolée. Du démarrage du travailleur au premier pixel relu, les médianes de 698,46 et 693,41 ms pour l’ancienne et la nouvelle synthèse sont proches au regard de la dispersion. Aucun gain global au lancement n’est établi.
+
+**Orbit 1080p avec le modèle réel et sortie DXGI cachée.** Deux passages du banc de cadence ont réussi. Sur le dernier, en partage GPU à cinq passes, 96 captures corrigées sur 100 pour 48 chaînes terminées. L’âge p50 des corrections est de 34,67 ms. À une passe, environ 30 entrées/s et 20 ms de budget, 58 intermédiaires sur 60 captures, 58,93 envois/s, médiane et p95 de 18,97 et 19,77 ms de la fin de l’acquisition au début du dernier `Present`. Les trois essais courts en capture Windows, recadrage et client complet ont chacun 16 corrections sur 16 captures. La profondeur reste sans différence de sortie sur les scènes contrôlées. Ni le délai de l’écran ni une partie en jeu ne sont mesurés ici.
+
+### Témoins antérieurs aux correctifs
+
 **[Revue contradictoire du 28 décembre 2026](reviews/67e8c6f/README.md) sur `v1.3..67e8c6f`.** La compilation isolée a réussi les [20 tests CTest dont 11 GPU](reviews/67e8c6f/evidence/ctest.txt), les [essais du panneau, des profils et des DLL](reviews/67e8c6f/evidence/controls.txt), la [profondeur](reviews/67e8c6f/evidence/depth.txt) et la [cadence sur Orbit](reviews/67e8c6f/evidence/cadence.txt). Les sondes complémentaires ont isolé six points à corriger. Les [essais sur copies](reviews/67e8c6f/essais.md) n’ont pas modifié le produit.
 
 En partage GPU à cinq passes, la série de revue a obtenu 97 captures corrigées sur 100. Le p50 d’âge de cette série inclut les trois brutes avec un âge de zéro (B3). Ne pas l’utiliser comme médiane des corrections. Les séries antérieures entièrement corrigées restent interprétables. Le pic à froid A1 concerne le travailleur hors écran avec modèle de substitution. Les contrôles de référence ci-dessous précèdent la contre-revue. Les essais sur THE FINALS ont été réalisés avant l’intégration du rendu découplé.

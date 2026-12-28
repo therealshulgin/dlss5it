@@ -133,10 +133,12 @@ Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. 
 
 Sous **Indicateurs à l’écran**, deux options indépendantes sont désactivées par défaut. Choisir le coin supérieur gauche ou droit. Le réglage est commun aux trois profils.
 
-- **Témoin DLSS5 ON** apparaît en suivi ou en plein écran après la première image traitée. Il disparaît à la désactivation, à la suspension ou à l’arrêt. La fenêtre flottante ne l’affiche jamais.
+- **Témoin DLSS5 ON** apparaît en suivi ou en plein écran après la première image traitée. En rendu découplé, il reste éteint pendant le démarrage et chaque fois que la sortie revient à la source brute. Il disparaît aussi en cas de présentation refusée, à la désactivation, à la suspension ou à l’arrêt. La fenêtre flottante ne l’affiche jamais.
 - **FPS et temps GPU** fonctionne aussi dans la fenêtre flottante et lorsque l’effet est coupé. Les FPS correspondent aux images source distinctes présentées par DLSS5IT. Les ms GPU mesurent le travail de rendu de DLSS5IT. Le temps de capture, d’affichage ou de transport à distance reste hors de ce chiffre. Un tiret indique une valeur indisponible, par exemple la cadence d’une image figée.
 
 L’indicateur laisse passer les clics et reste en dehors des exports PNG. Le compteur du panneau **Statistiques** est indépendant. Réduire manuellement le panneau suspend le rafraîchissement de sa miniature, tout en laissant le traitement et les indicateurs actifs.
+
+Si le présentateur refuse une image sans signaler de panne, le panneau indique **En attente d’affichage** et suspend l’export PNG. Sur une source fixe, DLSS5IT tente jusqu’à trois nouveaux envois du résultat. La reprise de l’affichage réactive l’export.
 
 <a id="effets"></a>
 

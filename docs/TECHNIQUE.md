@@ -66,7 +66,7 @@ Les trois modes du panneau **Direct** partagent le même moteur de traitement. L
 | Système | Windows 11 25H2, build 26200.10251, x64 |
 | GPU | GeForce RTX 4090, 24 564 Mio signalés par `nvidia-smi`, pilote 621.01 |
 | Outils | Visual Studio Build Tools 2022, MSVC 19.44, CMake 3.31.6, Windows SDK 10.0.26100.0 |
-| Shaders | DXC 1.8.2502.11 installé. Le projet compile ses shaders HLSL avec `D3DCompile`, cible `cs_5_1`. |
+| Shaders | Cible `cs_5_1`. CMake précompile [la synthèse](../src/synthesis.hlsl) avec `fxc.exe` du SDK Windows. Le code généré dans `synthesis_cs.hpp` est intégré au binaire. Les autres shaders utilisent `D3DCompile`. |
 | Intégration | API NGX 0x15, fonctionnalité 18, Dear ImGui 1.91.9b |
 
 L’inventaire initial des archives privées hors dépôt s’est fait en lecture seule. Les empreintes portent sur les fichiers décompressés. Les [essais J1](BANC.md) documentent ensuite le chargement effectif de la variante retenue.

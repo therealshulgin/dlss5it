@@ -11,17 +11,22 @@
 3. Choisir **Figer la courbe** pour examiner un instantané tout en laissant tourner la capture. **Exporter CSV** écrit cet instantané dans `local/diagnostics/`. **Actualiser** reprend la mise à jour automatique. Le gel de la source par Ctrl + Alt + C reste indépendant.
 4. Pour un essai A/B, commencer en synchrone avec une seule passe, échelle fixe, sans demi-cadence, génération ni profondeur estimée. Enregistrer une série après chauffe. Fermer le panneau de mesures, cocher **GPU asynchrone** et refaire le même trajet. Vérifier la colonne `async` avant de comparer.
 
-La fenêtre conserve au plus 1 024 itérations, y compris les rafraîchissements sans nouvelle image. Elle lit le tampon deux fois par seconde au maximum pendant l’affichage du graphique. Une nouvelle cible, une reprise après interruption, une nouvelle taille de source, le gel ou le changement d’une option expérimentale isolent les séries. Après fermeture de la capture, la dernière série reste disponible jusqu’à la prochaine session. Un graphique volontairement figé reste sur son instantané.
+La fenêtre conserve au plus 1 024 enregistrements, y compris les rafraîchissements sans nouvelle image et les paires interrompues. Elle lit le tampon deux fois par seconde au maximum pendant l’affichage du graphique. Une nouvelle cible, une reprise après interruption, une nouvelle taille de source, le gel ou le changement d’une option expérimentale isolent les séries. Après fermeture de la capture, la dernière série reste disponible jusqu’à la prochaine session. Un graphique volontairement figé reste sur son instantané.
 
 Les débits **Source**, **Modèle** et **Envois** comptent respectivement les images distinctes reçues, les résultats neuronaux terminés et récupérés, et les présentations acceptées par DXGI, intermédiaires compris. Un calcul de cinq passes produit un seul résultat. Les débits utilisent le temps écoulé entre la première et la dernière fin d’itération présentée, en excluant les événements de la première ligne. Les pertes signalées par le lecteur ne recensent pas toutes les images que le jeu ou le compositeur a pu écarter.
 
 ## Ce que contient le CSV
 
-Une ligne décrit une itération qui atteint le dernier appel à `Present`. Les images répétées, figées ou refusées restent dans le fichier. Pour reproduire la courbe, conserver `distinct=1`, `frozen=0` et `presented=1`. Écarter les valeurs absentes, trier les durées et prendre le rang arrondi au supérieur de 0,95 × N pour le p95. La médiane de deux valeurs centrales est leur moyenne.
+Une ligne ordinaire décrit une itération qui atteint le dernier appel à `Present`. Les images répétées, figées ou refusées restent dans le fichier. Pour reproduire la courbe, conserver `distinct=1`, `frozen=0` et `presented=1`. Écarter les valeurs absentes, trier les durées et prendre le rang arrondi au supérieur de 0,95 × N pour le p95. La médiane de deux valeurs centrales est leur moyenne.
+
+Quand un gel ou une modification interrompt une paire après sa planification, une ligne `interrupted=1` conserve les envois intermédiaires acceptés, les annulations et les passes terminées. Les durées de présentation restent vides et cette ligne n’ajoute aucune capture distincte. La reprise compte l’image une seule fois. La courbe reste limitée à la série courante.
+
+Si une paire interrompue appartient déjà à une série antérieure de la même source, **Exporter CSV** crée aussi un fichier `-interruptions.csv` à côté du fichier principal. Il contient uniquement les interruptions antérieures encore présentes dans le tampon. Les deux fichiers sont issus du même instantané, sans doublons. Un changement de cible ou une reconnexion exclut les événements de la source précédente. Ce complément permet d’expliquer les écarts de compteurs à la transition. Il ne contient pas les images ordinaires des séries antérieures.
 
 | Colonnes | Interprétation |
 |---|---|
-| `row`, `elapsed_ms`, `input` | Index à partir de 1, temps depuis la fin du premier appel et chemin effectif `windows` ou `shared`. |
+| `row`, `elapsed_ms`, `input` | Index à partir de 1, temps depuis le premier événement du fichier et chemin effectif `windows` ou `shared`. |
+| `interrupted`, `series` | Paire abandonnée avant l’appel final, puis numéro de série local au moteur. Une interruption a `presented=0` et `distinct=0`. |
 | `source_w/h`, `render_w/h`, `passes` | Taille capturée, taille interne et nombre de passes choisi pour cette image. Les suffixes `_w` et `_h` ont chacun leur colonne. |
 | `distinct`, `frozen`, `loop`, `async`, `estimated_depth` | État du traitement. `async` reflète la voie empruntée. La profondeur peut rester sélectionnée pendant une réutilisation sans évaluation. |
 | `presented`, `evaluations`, `reused`, `generated`, `dropped`, `submissions` | Envoi final accepté, passes des calculs terminés et récupérés, correction reprojetée, intermédiaires envoyés, pertes depuis la dernière image distincte et lots de la file d’affichage. |
