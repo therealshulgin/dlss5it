@@ -1,27 +1,27 @@
 # DLSS5IT · Dossier technique
 
-[Accueil](../README.md) · [Guide utilisateur](STUDIO.md) · [Feuille de route](../ROADMAP.md) · [Nouveautés de la 1.3](../ROADMAP.md#version-1-3)
+[Accueil](../README.md) · [Guide utilisateur](STUDIO.md) · [Feuille de route](../ROADMAP.md) · [Nouveautés de la 1.4](../ROADMAP.md#version-1-4)
 
 **DLSS5IT traite les images capturées par Windows ou partagées directement sur le GPU par une source compatible.** La fenêtre flottante restitue l’image traitée au même emplacement que la source, avec une opacité réglable de 0 à 100 %. Une fois verrouillée, elle laisse passer les clics. L’impression de transparence dépend de l’alignement spatial et du délai entre la capture et la présentation. Le modèle reçoit l’image finale avec son texte et son interface. Il n’a pas accès à la scène 3D du jeu.
 
-Les [mesures de latence](LATENCE.md) distinguent les essais sur le jeu de test Gate Run, le lecteur vidéo et la capture Windows. Le [plan d’essais de la 1.0](PLAN-1.0.md) fixe le périmètre initial. Les [jalons](../ROADMAP.md) et le [rapport de validation](VALIDATION.md#stabilite) précisent les contrôles exécutés et leurs limites. Les cibles [nvof-tests](OPTICAL-FLOW.md) et [lens-hud](DERIVES.md) isolent les expériences hors écran. L’option `LENS_OPTICAL=ON` active le chemin matériel dans l’application. Elle requiert les en-têtes NVIDIA Optical Flow et le kit CUDA à la compilation.
+Les [mesures de latence](LATENCE.md) distinguent les essais sur le jeu de test Gate Run, le lecteur vidéo et la capture Windows. Le [plan d’essais de la 1.0](PLAN-1.0.md) fixe le périmètre initial. Les [jalons](../ROADMAP.md) et le [rapport de validation](VALIDATION.md#version-1-4) précisent les contrôles exécutés et leurs limites. Les cibles [nvof-tests](OPTICAL-FLOW.md) et [lens-hud](DERIVES.md) isolent les expériences hors écran. L’option `LENS_OPTICAL=ON` active le chemin matériel dans l’application. Elle requiert les en-têtes NVIDIA Optical Flow et le kit CUDA à la compilation.
 
 [Modes](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Mesures](#mesures) · [Limites et reprise](#risques)
 
-## Branche locale 1.4
+## Version 1.4
 
-La [feuille de route](../ROADMAP.md#version-1-4) distingue les expériences locales des versions publiées. CMake fixe la version à `1.4` pour les métadonnées Windows et la ligne de commande. Le nom transmis à NGX est `dlss5it-1.4`. Le drapeau Windows de préversion reste actif pour cette compilation locale. L’interface de l’adaptateur change avec la structure du contexte D3D12. Le marqueur interne [AdapterV3](../src/nr.hpp) modifie les symboles importés. Il permet de détecter au démarrage un adaptateur compilé avant l’ajout de la plage de chronométrage de la profondeur. Utiliser les deux fichiers de la même compilation, y compris entre préversions 1.4.
+CMake fixe la version à `1.4` pour les métadonnées Windows et la ligne de commande. Le nom transmis à NGX est `dlss5it-1.4`. Le marqueur interne [AdapterV3](../src/nr.hpp) modifie les symboles importés pour détecter au démarrage un adaptateur compilé avant l’ajout de la plage de chronométrage de la profondeur. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même compilation.
 
 - [Mesures et soumission GPU](PIPELINE.md). Une file de 1 024 observations alimente le graphique et l’export local. Le dernier lot peut avancer pendant la préparation de la prochaine capture Windows. La clôture précède la présentation et la réutilisation des ressources.
 - [Rendu découplé et génération](CADENCE.md#rendu-decouple). Le format 8 ajoute `decoupled` et `generationBudgetMs` aux profils. [NeuralStream](../src/neural_stream.hpp) possède un contexte indépendant sur le même périphérique D3D12. La disposition mémoire de `Gpu` reste inchangée. L’adaptateur exporte désormais `Engine::bindQueue` pour transférer la session après clôture des deux files. Un seul moteur neuronal est actif à la fois. [AnchorMotion](../src/anchor_motion.hpp) calcule le déplacement entre la capture du résultat et la capture présentée.
 - [Profils par application](PROFILS.md). La sélection d’une fenêtre identifie le chemin de son exécutable et recherche son empreinte dans le dossier local. Le rappel préserve les réglages globaux. Le format 7 ajoute `asyncGpu` et `estimatedDepth` aux profils. La migration des formats antérieurs les désactive.
 - [Profondeur](PROFONDEUR.md). Une passe de calcul D3D12 génère une carte relative avant la chaîne neuronale. La carte est calculée dans la première liste de commandes puis partagée entre les passes de la même évaluation. L’adaptateur garde le témoin constant en l’absence de carte.
 
-Les [contrôles de la branche](VALIDATION.md#version-1-4) précisent les limites des essais. Les sections historiques qui suivent décrivent le fonctionnement publié en 1.3.
+Les [contrôles de la 1.4](VALIDATION.md#version-1-4) précisent les limites des essais avant et après les [correctifs de la revue](VALIDATION.md#correctifs-14).
 
-## Version 1.3 · Cadence, partage GPU et comparaison
+## Cadence, partage GPU et comparaison
 
-L’[archive Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.3/DLSS5IT-1.3-windows-x64.zip) fournit `DLSS5IT.exe`, son adaptateur `lens-nvngx.dll` et la source autonome `DLSS5IT-Source.exe`. L’extension facultative `ReShade/DLSS5IT-Game.addon64` et sa licence `ReShade/LICENSE-ReShade.txt` sont regroupées dans le sous-dossier `ReShade`. Le [modèle](../README.md#add-your-own-dll) et ReShade lui-même restent à fournir séparément.
+L’[archive Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip) fournit `DLSS5IT.exe`, son adaptateur `lens-nvngx.dll` et la source autonome `DLSS5IT-Source.exe`. L’extension facultative `ReShade/DLSS5IT-Game.addon64` et sa licence `ReShade/LICENSE-ReShade.txt` sont regroupées dans le sous-dossier `ReShade`. Le [modèle](../README.md#add-your-own-dll) et ReShade lui-même restent à fournir séparément.
 
 **Cadence de rendu.** Les trois modes permettent d’activer séparément l’échelle automatique, la demi-cadence et la génération d’images jusqu’à 6×. Le [contrôleur de MFG-Unlocker](../third_party/MFG-Unlocker) détermine le nombre d’intermédiaires en mode Auto. DLSS5IT calcule ces images sur D3D12 sans charger DLSS-G ni XeFG. Le [banc de cadence](CADENCE.md#banc-anime) mesure le coût de cette interpolation sur une source contrôlée.
 
@@ -141,7 +141,7 @@ Le plein écran change la géométrie et le passage des clics sans modifier la v
 
 Le format `DLSS5IT 4` mémorise la vue de comparaison, l’amplification des écarts, le zoom, le centre du cadrage et la passe de référence pour chaque profil et les réglages courants. À la lecture des formats 1 à 3, la réinjection entre passes est fixée à 1 pour conserver le comportement historique du direct. L’ancienne valeur ne s’appliquait qu’aux essais hors ligne. Le coefficient de boucle reste indépendant.
 
-Le format `DLSS5IT 3` a ajouté à la ligne des paramètres globaux la langue de l’interface (1 pour EN, 0 pour FR). La langue est enregistrée au changement et reste commune aux trois profils. La version 2 a introduit les options de mouvement, la force de stabilisation et jusqu’à quatre rectangles par profil. Les formats 1 et 2 restent lisibles et prennent l’anglais par défaut. Le fichier est limité à 8 192 octets. La lecture vérifie les domaines numériques, les dimensions, le marqueur final et l’absence de données supplémentaires. La version 1.3 lit en priorité `local/preferences-v6.txt`. En son absence, elle cherche les formats 5, 4, 3, 2 et 1 dans cet ordre. Seul `local/preferences-v6.txt` est remplacé après écriture et vidage d’un fichier temporaire voisin. Un fichier invalide suspend la sauvegarde automatique jusqu’à un enregistrement explicite. Aucun titre d’application, chemin d’image, identifiant de fenêtre ou pixel n’y figure. Le suivi requiert une nouvelle sélection après redémarrage.
+Le format `DLSS5IT 3` a ajouté à la ligne des paramètres globaux la langue de l’interface (1 pour EN, 0 pour FR). La langue est enregistrée au changement et reste commune aux trois profils. La version 2 a introduit les options de mouvement, la force de stabilisation et jusqu’à quatre rectangles par profil. Les formats 1 et 2 restent lisibles et prennent l’anglais par défaut. Le fichier est limité à 8 192 octets. La lecture vérifie les domaines numériques, les dimensions, le marqueur final et l’absence de données supplémentaires. La version 1.4 lit en priorité `local/preferences-v8.txt`. En son absence, elle cherche les formats 7 à 1 du plus récent au plus ancien, y compris le format 6 de la 1.3. Seul `local/preferences-v8.txt` est remplacé après écriture et vidage d’un fichier temporaire voisin. Un fichier invalide suspend la sauvegarde automatique jusqu’à un enregistrement explicite. Aucun titre d’application, chemin d’image, identifiant de fenêtre ou pixel n’y figure. Le suivi requiert une nouvelle sélection après redémarrage.
 
 <a id="capture"></a>
 
@@ -215,7 +215,7 @@ Les essais initiaux ont relevé `0xBAD00002` à l’initialisation depuis le pro
 
 Le Studio charge le modèle à la première évaluation. L’effet désactivé présente explicitement la capture témoin. Une erreur de chargement est signalée à l’utilisateur. Le projet ne simule aucune passe neuronale.
 
-1. L’hôte initialise NGX par `NVSDK_NGX_D3D12_Init_with_ProjectID` avec le moteur personnalisé `dlss5it-1.3` et l’identifiant `6146f5c2-6180-4b79-9c46-a10897749730`. La [version du projet CMake](../CMakeLists.txt) détermine à la fois ce suffixe et la version affichée par Windows pour les exécutables et l’adaptateur. `AllocateParameters` fournit le bloc de paramètres.
+1. L’hôte initialise NGX par `NVSDK_NGX_D3D12_Init_with_ProjectID` avec le moteur personnalisé `dlss5it-1.4` et l’identifiant `6146f5c2-6180-4b79-9c46-a10897749730`. La [version du projet CMake](../CMakeLists.txt) détermine à la fois ce suffixe et la version affichée par Windows pour les exécutables et l’adaptateur. `AllocateParameters` fournit le bloc de paramètres.
 2. Il ouvre la DLL vérifiée par son chemin absolu avec `LoadLibraryExW` et `LOAD_LIBRARY_SEARCH_SYSTEM32`, puis appelle ses exports D3D12 `Init_Ext` et `CreateFeature` pour `NVSDK_NGX_Feature_Reserved18`. La création demande `Balanced`, `DLSSNR.Hint.Render.Preset = 1`, `Upscaling = 0` et des rapports d’échelle de 1.
 3. `EvaluateFeature` réutilise le même objet tant que la capacité reste stable. En mode automatique, le plafond manuel fixe la capacité. Les changements de palier recréent les textures de travail et réinitialisent l’historique. Un changement de capacité recrée aussi la fonctionnalité.
 4. À la fermeture, le module NR traite `ReleaseFeature` et `Shutdown1` avant son déchargement. Le noyau NGX gère séparément `DestroyParameters` et son propre `Shutdown1`. Le journal conserve les codes de retour.
@@ -389,6 +389,6 @@ Avec `BUILD_TESTING=ON`, les définitions `LENS_STUDIO_PROBES` et `LENS_UI_TEST`
 
 Dans les archives 1.0, le [scénario d’endurance](../tests/soak.hpp) alternait les trois modes, plusieurs charges, la boucle vivante et le retour du laboratoire. Ses quatre cycles de six séquences ont cumulé 1 802,625 s de traitement actif hors interruptions. Les [résultats](VALIDATION.md) détaillent les transitions, la mémoire et les ressources Windows relevées par le [script d’analyse](../tools/report-soak.py). La [matrice](COMPATIBILITE.md) distingue les mires, les applications et le programme de test exécuté sous Snes9x. Aucune partie sur un jeu commercial n’a été mesurée.
 
-Les archives, les DLL, les données personnelles et les résultats bruts restent hors Git. Le ZIP de la version 1.3 exclut le modèle tiers, les journaux et les réglages de l’utilisateur.
+Les archives, les DLL, les données personnelles et les résultats bruts restent hors Git. Le ZIP de la version 1.4 exclut le modèle tiers, les journaux et les réglages de l’utilisateur.
 
 **Suivi des vérifications** · [Feuille de route et critères d’acceptation](../ROADMAP.md).

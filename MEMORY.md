@@ -1,6 +1,6 @@
 # DLSS5IT · Mémoire de travail
 
-**Point de reprise du 28 décembre 2026.** La branche locale `dev/1.4` contient la préversion **1.4**. Le dernier changement du moteur est `bade0d8`. La version publique de référence reste `v1.3` (`3730237`). La 1.4 reste locale, sans publication GitHub.
+**Point de reprise du 28 décembre 2026.** La [version publique 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) réunit les changements de `dev/1.4` sur `main`. Dernier changement du moteur avant publication, `bade0d8`. La comparaison avec la version précédente part de [v1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) (`3730237`). Les mesures du tableau du README comparent les modes et les pipelines de la 1.4.
 
 **[Revue adverse terminée](docs/reviews/67e8c6f/README.md) sur `v1.3..67e8c6f`.** Les [correctifs et validations](docs/VALIDATION.md#correctifs-14) couvrent les six constats. Le shader est précompilé par FXC et prépare son pipeline avant acquisition. Le témoin tient compte de la correction et de l’acceptation de l’image. Une touche temporaire ne remplace plus la préférence. Le calcul du p50 exclut les brutes et l’attente d’une nouvelle source retire l’ancien aperçu. La protection de l’export PNG et les essais de reprise après refus restent fondés sur un refus simulé. Le journal des paires interrompues complète le CSV quand la série change.
 
@@ -36,4 +36,4 @@ cmake --build build/1.4-Local --config Release --parallel 1
 - [Orbit à cinq passes](docs/CADENCE.md#validation-14) — le modèle a terminé 50 calculs pour 100 captures corrigées. Les 60,15 captures/s mesurées décrivent le débit du lecteur.
 - [THE FINALS](docs/LATENCE.md#jeux-reels) — les essais visibles en suivi Windows précèdent le découplage. La prochaine comparaison en jeu se fera à 50 % sur la même sortie 4K, sans changer les réglages du jeu, avec les phases `off,50,decoupled,budget`. La qualité en mouvement, le bureau distant et les écrans rapides restent à qualifier.
 
-Après correction et revalidation de la 1.4, reprendre les [jalons](ROADMAP.md#v2) 1.6 à 1.8. Le lot 1.5 reste écarté. La partie D3D12 de la 1.7 est déjà en essai dans la 1.4.
+Après la validation en jeu, reprendre les [jalons](ROADMAP.md#v2) 1.6 à 1.8. Le lot 1.5 reste écarté. La partie D3D12 de la 1.7 est déjà en essai dans la 1.4.

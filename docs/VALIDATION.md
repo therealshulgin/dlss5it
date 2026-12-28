@@ -6,6 +6,10 @@
 
 ## 1.4 · État des contrôles locaux
 
+**Distribution Windows x64.** La compilation de publication utilise la configuration Release sans les outils de test. L’application, la source de démonstration, l’adaptateur et le module ReShade indiquent la version 1.4 sans marqueur de préversion. Les 15 fichiers extraits du ZIP ont chacun la même empreinte SHA-256 que leur original. Le modèle privé est absent.
+
+La compilation de test correspondante a réussi 20 tests sur 20, dont 11 sur GPU, ainsi que les scénarios d’interface et de profils. Sur l’archive extraite, les [sept scénarios de démarrage](../tests/startup_dlls.ps1) couvrent les deux fichiers absents ensemble ou séparément, la nouvelle tentative, un adaptateur endommagé, le démarrage normal et un adaptateur de la 1.3.
+
 <a id="correctifs-14"></a>
 
 ### Correctifs de la revue · `bade0d8`

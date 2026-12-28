@@ -2,7 +2,7 @@
 
 [Guide de Direct](STUDIO.md) · [Roadmap](../ROADMAP.md) · [Mesures de latence](LATENCE.md)
 
-La 1.4 locale ajoute le rendu découplé et un budget pour la génération d’images. Ces deux options sont désactivées par défaut. Les réglages de la 1.3 restent disponibles.
+La 1.4 ajoute le rendu découplé et un budget pour la génération d’images. Ces deux options sont désactivées par défaut. Les réglages de la 1.3 restent disponibles.
 
 <a id="rendu-decouple"></a>
 

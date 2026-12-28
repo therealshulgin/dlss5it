@@ -1,10 +1,10 @@
 # DLSS5IT · Guide d’utilisation
 
-[Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#j4)
+[Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#version-1-4)
 
-## Essayer la 1.4 en local
+## Nouveautés de la 1.4
 
-La branche de développement garde les trois modes dans **Direct**. Conserver l’exécutable et l’adaptateur `lens-nvngx.dll` de la même compilation. L’application cherche le modèle privé à l’emplacement habituel.
+Ces réglages se trouvent dans **Direct** (*Live*) et fonctionnent en fenêtre flottante, en suivi de fenêtre et en plein écran.
 
 - **Rendu → Performances → Durées par image** affiche les [durées et les débits](PIPELINE.md). Figer la courbe permet d’exporter les valeurs sans interrompre le traitement.
 - **Profil par application** se trouve en bas du panneau de droite. Sélectionner une fenêtre et [lier les réglages](PROFILS.md) pour les rappeler à la prochaine sélection.
@@ -12,15 +12,15 @@ La branche de développement garde les trois modes dans **Direct**. Conserver l�
 - Dans **Rendu**, essayer **Rendu découplé** avec la génération coupée. Sur une scène en mouvement, comparer les i/s de la source, du modèle et des envois. **Source brute** indique une image sans correction utilisable. Le nombre de millisecondes après **Correction** indique l’écart entre les deux captures utilisées.
 - Pour interpoler, sélectionner **Auto** ou un maximum de **2× à 6×**, puis activer **Budget MFG**. La limite initiale de 20 ms se règle entre 8 et 100 ms. Les [deux options](CADENCE.md#rendu-decouple) fonctionnent dans les trois modes et sont désactivées par défaut.
 
-La 1.4 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce fichier manque. Elle écrit dans le format 8 et préserve les anciens fichiers. Les associations d’applications restent séparées dans `local/app-profiles/`. Revenir à la version publique en lançant sa propre paire exécutable et adaptateur.
+La 1.4 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce fichier manque. Elle écrit dans le format 8 et préserve les anciens fichiers. Les associations d’applications restent séparées dans `local/app-profiles/`.
 
-## Installer la version 1.3
+## Installer la version 1.4
 
-1. Télécharger [DLSS5IT-1.3-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.3/DLSS5IT-1.3-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
+1. Télécharger [DLSS5IT-1.4-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
 2. [Vérifier et ajouter son propre modèle](../README.md#add-your-own-dll) dans `local\model\nvngx_dlssnr.dll` à partir de ce dossier. Le modèle reste à fournir séparément. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`.
 3. Ouvrir **DLSS5IT.exe**. Le [premier essai](#premier-essai-en-une-minute) fonctionne avec la capture Windows, sans modifier le jeu.
 
-**Mise à jour depuis la 1.2.** Fermer DLSS5IT et conserver le dossier `local`. En cas de changement de dossier, copier le modèle privé et `local/preferences-v4.txt` aux mêmes emplacements dans le nouveau dossier. La 1.3 lit les anciens profils et enregistre les changements dans `local/preferences-v6.txt`.
+**Mise à jour depuis la 1.3.** Fermer DLSS5IT avant de remplacer les fichiers. Conserver le dossier `local` ou copier le modèle privé et `local/preferences-v6.txt` aux mêmes emplacements dans le nouveau dossier. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.4.
 
 DLSS5IT regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran.
 

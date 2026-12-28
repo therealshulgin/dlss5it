@@ -1,25 +1,25 @@
 # DLSS5IT · De la 1.4 à la 2.0
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.3 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.3/DLSS5IT-1.3-windows-x64.zip) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.4 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
 
 <a id="version-1-4"></a>
 
-## 1.4 · En cours de validation locale
+## 1.4 · Rendu découplé et génération d’images
 
-La [1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) reste la version publique et la référence de comparaison (`3730237`). La branche locale `dev/1.4` ajoute le **rendu découplé** au chantier latence et anticipe la partie D3D12 du jalon **génération avancée**. Les trois modes restent dans **Direct**, avec des commandes FR/EN et un arrêt d’urgence par Ctrl + Alt + X.
+La [version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) ajoute le **rendu découplé**, un budget de **8 à 100 ms** pour la génération d’images, les profils par application et un graphique des durées par image. Les trois modes restent dans **Direct**, avec des commandes FR/EN et un arrêt d’urgence par Ctrl + Alt + X. [Changements depuis la 1.3](https://github.com/therealshulgin/dlss5it/compare/v1.3...v1.4) · [Mesures et protocole](docs/PIPELINE.md#orbit-decouple).
 
 <a id="revue-1-4"></a>
 
-### Revue adverse de la 1.4 · Correctifs intégrés en local
+### Revue adverse de la 1.4 · Correctifs intégrés
 
-**28 décembre 2026.** Les deux équipes ont examiné `v1.3..67e8c6f` et reproduit les constats de l’autre. Les six points retenus dans l’[arbitrage](docs/reviews/67e8c6f/README.md) ont désormais un correctif et des [contrôles de régression](docs/VALIDATION.md#correctifs-14). La version reste locale.
+**28 décembre 2026.** Les deux équipes ont examiné `v1.3..67e8c6f` et reproduit les constats de l’autre. Les six points retenus dans l’[arbitrage](docs/reviews/67e8c6f/README.md) ont désormais un correctif et des [contrôles de régression](docs/VALIDATION.md#correctifs-14).
 
 1. **Commandes et état affiché.** Le raccourci global survit au conflit de profil et à la relance (B4). Le témoin en découplé exige une correction et laisse le compteur indépendant (B2).
 2. **Fidélité.** Le shader suit les petits mobiles diagonaux sur grille pleine et réduite (B1). Les tests permanents couvrent les facteurs 2× à 6×, le fond révélé et le HUD.
 3. **Cadence et mesures.** La synthèse est précompilée et le pipeline préparé avant acquisition (A1). Le banc mesure l’âge uniquement sur les corrections, zéros exacts inclus (B3). Le [CSV](docs/PIPELINE.md) identifie les paires interrompues et conserve les compteurs des séries précédentes de la même source (R3 et B5).
 4. **Changement de source et présentation.** L’état d’attente est publié immédiatement (R1). Les refus non fatals déclenchent au plus trois renvois sur une image fixe, avec protection de l’export PNG (R2). Le cas est couvert par simulation. Sa survenue dans DXGI réel reste indéterminée.
 
-**À qualifier avant diffusion.** Vérifier les trois modes visibles, le bureau distant et les raccourcis en situation de conflit réel. Rejouer le suivi de THE FINALS, contrôler les mouvements concurrents dans une même tuile, les transparences et les très grands déplacements. Rapporter séparément les temps jusqu’à `Present`, l’âge des corrections, leur couverture et la charge.
+**À vérifier en situation réelle.** Vérifier les trois modes visibles, le bureau distant et les raccourcis en situation de conflit réel. Rejouer le suivi de THE FINALS, contrôler les mouvements concurrents dans une même tuile, les transparences et les très grands déplacements. Rapporter séparément les temps jusqu’à `Present`, l’âge des corrections, leur couverture et la charge.
 
 | À éprouver en priorité | Comportement attendu |
 |---|---|
@@ -49,9 +49,9 @@ La [1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) reste la v
 
 Le rendu découplé et le budget de génération sont indépendants et désactivés par défaut. La hausse des envois à DXGI peut s’accompagner d’un délai supplémentaire pour les captures réelles.
 
-### Suite de la 1.4 après arbitrage
+### Après la 1.4
 
-Corriger les défauts confirmés, rejouer leurs scénarios puis les [tests automatisés et les contrôles de démarrage](docs/VALIDATION.md#version-1-4). Conserver le même trajet et les mêmes réglages pour les comparaisons suivantes.
+Les six correctifs ont passé leurs [tests de régression](docs/VALIDATION.md#version-1-4). Pour les comparaisons en jeu, conserver le même trajet et les mêmes réglages.
 
 1. **Latence.** Comparaison 1.3 et 1.4 terminée sur Orbit en direct. À 60 images/s, environ 20 ms s’écoulent entre le début de la présentation de la source et la fin de l’acquisition Windows, dont environ 0,14 ms dans le cycle de lecture. Horodater ensuite la notification de Windows et le réveil du lecteur. Tester plusieurs décalages du dessin par rapport au rafraîchissement pour expliquer la dispersion à 30 images/s.
 2. **Profondeur.** Quatre échelles et trois scènes contrôlées testées. La carte et la première passe partagent désormais un seul lot GPU. Exiger une réaction reproductible à une carte connue avant de complexifier l’estimation.

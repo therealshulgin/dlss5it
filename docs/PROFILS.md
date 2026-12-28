@@ -1,4 +1,4 @@
-# Profils par application · Développement local de la 1.4
+# Profils par application · DLSS5IT 1.4
 
 [Guide de Direct](STUDIO.md) · [Feuille de route](../ROADMAP.md#version-1-4)
 
