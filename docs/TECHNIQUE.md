@@ -8,15 +8,15 @@ Les [mesures de latence](LATENCE.md) distinguent les essais sur le jeu de test G
 
 [Modes](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Mesures](#mesures) · [Limites et reprise](#risques)
 
-## Branche locale 2.0-dev
+## Branche locale 1.4
 
-La [feuille de route](../ROADMAP.md#v2) distingue les expériences locales des versions publiées. La version déclarée par CMake est 2.0 et le suffixe de développement donne `2.0-dev` dans les métadonnées et `dlss5it-2.0-dev` à NGX. L’interface de l’adaptateur change avec la structure du contexte D3D12. Le marqueur [AdapterV2](../src/nr.hpp) modifie les symboles importés pour qu’une paire 1.3 et 2.0-dev incompatible soit détectée au démarrage.
+La [feuille de route](../ROADMAP.md#version-1-4) distingue les expériences locales des versions publiées. CMake fixe la version à `1.4` pour les métadonnées Windows et la ligne de commande. Le nom transmis à NGX est `dlss5it-1.4`. Le drapeau Windows de préversion reste actif pour cette compilation locale. L’interface de l’adaptateur change avec la structure du contexte D3D12. Le marqueur interne [AdapterV2](../src/nr.hpp) désigne la deuxième interface binaire de l’adaptateur. Il modifie les symboles importés pour qu’une paire 1.3 et 1.4 incompatible soit détectée au démarrage.
 
-- [Mesures et soumission GPU](PIPELINE-V2.md). Une file de 1 024 observations alimente le graphique et l’export local. Le dernier lot peut avancer pendant la préparation de la prochaine capture Windows. La clôture précède la présentation et la réutilisation des ressources.
+- [Mesures et soumission GPU](PIPELINE.md). Une file de 1 024 observations alimente le graphique et l’export local. Le dernier lot peut avancer pendant la préparation de la prochaine capture Windows. La clôture précède la présentation et la réutilisation des ressources.
 - [Profils par application](PROFILS.md). La sélection d’une fenêtre identifie le chemin de son exécutable et recherche son empreinte dans le dossier local. Le rappel préserve les réglages globaux. Le format 7 ajoute `asyncGpu` et `estimatedDepth` aux profils. La migration des formats antérieurs les désactive.
 - [Profondeur](PROFONDEUR.md). Une passe de calcul D3D12 génère une carte relative avant la chaîne neuronale. La carte est partagée entre les passes de la même évaluation. L’adaptateur garde le témoin constant en l’absence de carte.
 
-Les [contrôles de la branche](VALIDATION.md#v2) précisent les limites des essais. Les sections historiques qui suivent décrivent le fonctionnement publié en 1.3.
+Les [contrôles de la branche](VALIDATION.md#version-1-4) précisent les limites des essais. Les sections historiques qui suivent décrivent le fonctionnement publié en 1.3.
 
 ## Version 1.3 · Cadence, partage GPU et comparaison
 

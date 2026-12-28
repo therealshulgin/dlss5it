@@ -1,6 +1,6 @@
-# Profondeur relative expérimentale · DLSS5IT 2.0-dev
+# Profondeur relative expérimentale · DLSS5IT 1.4
 
-[Feuille de route](../ROADMAP.md#v2) · [Calcul D3D12](../src/depth.cpp) · [Adaptateur neuronal](../src/nr.cpp) · [Moteur de Direct](../src/studio.cpp)
+[Feuille de route](../ROADMAP.md#version-1-4) · [Calcul D3D12](../src/depth.cpp) · [Adaptateur neuronal](../src/nr.cpp) · [Moteur de Direct](../src/studio.cpp)
 
 **Le réglage reste désactivé par défaut.** La référence de la version 1.3 fournit une profondeur constante de 0,5. Le prototype calcule une carte de profondeur relative à partir de la capture. Il n’accède à aucune donnée géométrique du jeu et n’utilise aucun poids neuronal supplémentaire. Sur les deux séquences avec le modèle privé, le rendu reste identique à la référence, même quand la carte décrit exactement la position de deux plans.
 
@@ -27,7 +27,7 @@ Dans les diagnostics de Direct, comparer les captures ayant `estimated_depth=1` 
 Depuis la racine du dépôt, après une compilation Release avec `BUILD_TESTING=ON`, exécuter la commande suivante. La cible [gpu-depth](../tests/depth_tests.cpp) utilise la carte graphique sans ouvrir de fenêtre.
 
 ```powershell
-ctest --test-dir build/V2-Tests -C Release -R '^gpu-depth$' -V
+ctest --test-dir build/1.4-Tests -C Release -R '^gpu-depth$' -V
 ```
 
 Le premier relevé local sous MSVC en Release sur RTX 4090 figure dans `build/Depth-2/test.log`. Trois bandes d’une mire de 321 × 181 pixels portent le même damier. Chaque bande reçoit une atténuation de contraste différente. L’erreur absolue moyenne est calculée sur les 51 381 pixels intérieurs, loin des transitions entre bandes.
@@ -49,7 +49,7 @@ Le contre-exemple à couleurs identiques illustre une limite de l’approche. Un
 La cible [depth-model-tests](../tests/depth_model_tests.cpp) exige `LENS_NGX=ON` et le [modèle compatible](../README.md#add-your-own-dll). Elle reste exclue de CTest. Le dernier argument facultatif désigne un dossier neuf pour les PNG.
 
 ```powershell
-Push-Location build/V2-Tests
+Push-Location build/1.4-Tests
 try {
     ./Release/depth-model-tests.exe ../../local/model/nvngx_dlssnr.dll depth-ab
 } finally {
@@ -63,7 +63,7 @@ La seconde séquence fait avancer une mire de 192 × 192 pixels devant le canal 
 
 ### Résultat sur Canal à 512 × 512
 
-L’essai local de la 2.0-dev sur RTX 4090 est consigné dans `build/V2-Tests/depth.log`. Les deux cartes varient de 0,225781 à 0,777649 et leurs PNG diffèrent entre les deux instants. Pour chaque instant, les deux rendus neuronaux diffèrent de l’image source et donnent des PNG identiques entre eux.
+Les mesures sur RTX 4090 proviennent du prototype de la 1.4 avant correction de son numéro de version (commit `fea1a23`). Les deux cartes varient de 0,225781 à 0,777649 et leurs PNG diffèrent entre les deux instants. Pour chaque instant, les deux rendus neuronaux diffèrent de l’image source et donnent des PNG identiques entre eux.
 
 | Image | Erreur moyenne RVB FP16 | Écart maximal | Pixels RVB8 modifiés sur 262 144 | Erreur au retour à 0,5 |
 |---|---:|---:|---:|---:|
@@ -72,7 +72,7 @@ L’essai local de la 2.0-dev sur RTX 4090 est consigné dans `build/V2-Tests/de
 
 ### Résultat sur les occultations à 512 × 512
 
-Le relevé `build/V2-Tests/depth-occ.log` confirme les résultats sur Canal puis compare les six images de la seconde séquence. Les trois comparaisons portent chacune sur 1 572 864 pixels. La dernière image de chaque série et les cartes sont disponibles localement dans `build/V2-Tests/depth-occlusion`.
+Le second essai confirme les résultats sur Canal puis compare les six images de la seconde séquence. Les trois comparaisons portent chacune sur 1 572 864 pixels. La dernière image de chaque série et les cartes sont disponibles localement dans le dossier de sortie du test d’occultation.
 
 | Carte comparée à la constante | Erreur moyenne RVB FP16 | Écart maximal | Pixels RVB8 modifiés sur 1 572 864 |
 |---|---:|---:|---:|

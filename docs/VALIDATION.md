@@ -2,29 +2,31 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
-<a id="v2"></a>
+<a id="version-1-4"></a>
 
-## 2.0-dev · Premiers contrôles locaux
+## 1.4 · Premiers contrôles locaux
 
-Deux compilations x64 Release sous MSVC avec NGX, Studio, Optical Flow, Vulkan et l’extension ReShade. La compilation de test active `BUILD_TESTING`. La compilation à essayer dans `build/V2-Local/Release` le désactive. Les binaires et le modèle restent hors Git.
+Deux compilations x64 Release sous MSVC avec NGX, Studio, Optical Flow, Vulkan et l’extension ReShade. La compilation de test active `BUILD_TESTING`. La compilation à essayer dans `build/1.4-Local/Release` le désactive. Les binaires et le modèle restent hors Git.
+
+La version 1.4 a été vérifiée sur l’application, l’adaptateur, la source autonome, l’extension et le banc en ligne de commande. Les tests de démarrage et du panneau utilisent les binaires renumérotés. Les mesures sur Orbit et les comparaisons de profondeur proviennent des essais du prototype avant la correction de version.
 
 | Contrôle | Résultat observé | Périmètre |
 |---|---|---|
 | CTest | 20/20 dont 11 sur GPU | Sans le modèle privé. Inclut les préférences, l’export, les clôtures GPU, le changement de cible pendant l’attente, trois passes avec profondeur et le retour synchrone sur image figée. |
-| [Démarrage](../tests/startup_dlls.ps1) | 7/7 | Deux fichiers absents, adaptateur seul absent, modèle seul absent, nouvelle tentative, fichier invalide, fichiers présents, adaptateur 1.3 avec exécutable 2.0-dev. Fichiers factices dans des dossiers isolés. |
+| [Démarrage](../tests/startup_dlls.ps1) | 7/7 | Deux fichiers absents, adaptateur seul absent, modèle seul absent, nouvelle tentative, fichier invalide, fichiers présents, adaptateur 1.3 avec exécutable 1.4. Fichiers factices dans des dossiers isolés. |
 | [Profils](PROFILS.md) | Scénario panneau réussi | Trois emplacements, association explicite, relecture après changement de titre, réglages globaux préservés, suppression sans démarrer la capture. L’alternance entre deux applications utilise des identités simulées dans CTest. |
 | [Panneau compact](../tests/design_test.hpp) | Clics et export réussis | Langues, raccourci, cadence, options expérimentales, ouverture du graphique, export et fermeture. Les 80 lignes de la vérification d’interface sont synthétiques. |
-| [Comparaison 1080p](PIPELINE-V2.md#essai) | 24 séries de 100 images | Modèle privé, fenêtre Orbit animée, une passe, deux entrées et deux voies. Les distributions courtes ne justifient pas un changement du réglage par défaut. |
+| [Comparaison 1080p](PIPELINE.md#essai) | 24 séries de 100 images | Modèle privé, fenêtre Orbit animée, une passe, deux entrées et deux voies. Les distributions courtes ne justifient pas un changement du réglage par défaut. |
 | [Profondeur](PROFONDEUR.md) | Aucun écart FP16 sur les deux séquences | Modèle privé à 512 × 512. Image fixe et panoramique, puis six images avec occultations et deux plans connus. |
 
 Depuis la racine du dépôt sous PowerShell 7, les commandes suivantes supposent les deux compilations locales et l’archive publique 1.3 déjà extraite pour le cas de mélange d’adaptateurs. Omettre `-IncompatibleBin` pour les six scénarios ordinaires.
 
 ```powershell
-ctest --test-dir build/V2-Tests -C Release --output-on-failure
-.\tests\startup_dlls.ps1 -Bin build/V2-Local/Release -IncompatibleBin build/dist-1.3/windows-x64
+ctest --test-dir build/1.4-Tests -C Release --output-on-failure
+.\tests\startup_dlls.ps1 -Bin build/1.4-Local/Release -IncompatibleBin build/dist-1.3/windows-x64
 ```
 
-Le [banc de Direct](PIPELINE-V2.md) et le [protocole de profondeur](PROFONDEUR.md) restent séparés de CTest. Il reste à comparer au binaire 1.3 sur séquence marquée, à qualifier les trois modes dans la durée et à mesurer des jeux tiers. Aucun résultat de cette section ne mesure le délai physique de l’écran ou du bureau distant.
+Le [banc de Direct](PIPELINE.md) et le [protocole de profondeur](PROFONDEUR.md) restent séparés de CTest. Il reste à comparer au binaire 1.3 sur séquence marquée, à qualifier les trois modes dans la durée et à mesurer des jeux tiers. Aucun résultat de cette section ne mesure le délai physique de l’écran ou du bureau distant.
 
 ## Version 1.3 · Cadence et stabilité
 

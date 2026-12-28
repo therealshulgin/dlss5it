@@ -20,15 +20,15 @@
 
 [![DLSS5IT Live in English with Floating window selected, direct GPU input enabled and the Open window button](docs/images/live.png)](docs/images/live.png)
 
-## Local 2.0 development
+## Local 1.4 development
 
-The download above is **1.3**. Building this branch produces **2.0-dev**. Keep the executable and `lens-nvngx.dll` from the same build. Your existing model stays in `local/model/`. Settings migrate to `local/preferences-v7.txt` on save, leaving earlier files intact.
+The download above is **1.3**. Building this branch produces **1.4**. Keep the executable and `lens-nvngx.dll` from the same build. Your existing model stays in `local/model/`. Settings migrate to `local/preferences-v7.txt` on save, leaving earlier files intact.
 
-- **Live → Rendering → Performance → Frame timings** shows a rolling graph, median and p95. Hold the graph or export a CSV to `local/diagnostics/` without pausing capture. [Timing definitions and 1080p results](docs/PIPELINE-V2.md)
+- **Live → Rendering → Performance → Frame timings** shows a rolling graph, median and p95. Hold the graph or export a CSV to `local/diagnostics/` without pausing capture. [Timing definitions and 1080p results](docs/PIPELINE.md)
 - **Application profile** lets you link settings to a selected executable, recall them when selecting it again and unlink them. Whole-monitor capture has no app identity. [Profile guide](docs/PROFILS.md)
 - **Async GPU** and **Estimated depth** are independent experiments, both off by default. The short 1080p comparison showed no consistent latency improvement. The [depth test](docs/PROFONDEUR.md) found identical output pixels on both sequences with the local model.
 
-[2.0 roadmap](ROADMAP.md#v2) · [Local test results](docs/VALIDATION.md#v2)
+[1.4 status](ROADMAP.md#version-1-4) · [Roadmap to 2.0](ROADMAP.md#v2) · [Local test results](docs/VALIDATION.md#version-1-4)
 
 ## New in 1.3
 

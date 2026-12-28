@@ -12,11 +12,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "@description@"
-            VALUE "FileVersion", "@DLSS5IT_BUILD_VERSION@"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
             VALUE "InternalName", "@target@"
             VALUE "OriginalFilename", "@filename@"
             VALUE "ProductName", "@PROJECT_NAME@"
-            VALUE "ProductVersion", "@DLSS5IT_BUILD_VERSION@"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
         END
     END
     BLOCK "VarFileInfo"

@@ -1,6 +1,6 @@
-# Profils par application · Développement local de la 2.0
+# Profils par application · Développement local de la 1.4
 
-[Guide de Direct](STUDIO.md) · [Feuille de route](../ROADMAP.md#v2)
+[Guide de Direct](STUDIO.md) · [Feuille de route](../ROADMAP.md#version-1-4)
 
 Le profil d’une application se charge quand on choisit une fenêtre de cette application. Il faut d’abord créer le lien. Choisir une source ou charger un profil ne démarre aucune capture.
 
@@ -37,7 +37,7 @@ Les fichiers ne contiennent ni chemin, ni titre de fenêtre, ni image, ni DLL. L
 Le test [app-profiles](../tests/app_profiles_tests.cpp) utilise des identités synthétiques et un répertoire temporaire. Il couvre les chemins Unicode, les homonymes, le changement de cible, les raccourcis refusés, les fichiers endommagés et la suppression d’une association. Le test vérifie aussi qu’un verrou empêchant le remplacement du fichier préserve l’ancien profil et ne laisse aucun fichier temporaire. La commande suivante suppose une compilation de test avec `BUILD_TESTING=ON` et `LENS_NGX=ON`.
 
 ```powershell
-ctest --test-dir build/V2-Tests -C Release -R '^app-profiles$' --output-on-failure
+ctest --test-dir build/1.4-Tests -C Release -R '^app-profiles$' --output-on-failure
 ```
 
 Le scénario [`--profile-test`](../tests/profile_smoke.hpp) exerce en plus le panneau Windows avec un dossier isolé. Il identifie son propre processus, modifie le titre de sélection, vérifie le rappel après relecture des préférences et contrôle que la capture reste arrêtée.

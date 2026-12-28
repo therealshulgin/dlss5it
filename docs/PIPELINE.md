@@ -1,6 +1,6 @@
-# Durées par image et GPU asynchrone · DLSS5IT 2.0-dev
+# Durées par image et GPU asynchrone · DLSS5IT 1.4
 
-[Guide de Direct](STUDIO.md) · [Feuille de route](../ROADMAP.md#v2) · [Mesures sur Gate Run](LATENCE.md) · [Tests](VALIDATION.md#v2)
+[Guide de Direct](STUDIO.md) · [Feuille de route](../ROADMAP.md#version-1-4) · [Mesures sur Gate Run](LATENCE.md) · [Tests](VALIDATION.md#version-1-4)
 
 **Le délai entre l’acquisition et `Present` mesure la partie de la chaîne que contrôle DLSS5IT.** Une texture peut déjà avoir plusieurs millisecondes lorsqu’elle arrive. L’écran et la diffusion à distance ajoutent encore leur propre délai. L’essai ci-dessous montre l’importance de choisir le même point de départ pour comparer deux configurations.
 
@@ -61,15 +61,15 @@ Le [scénario Direct](../tests/rate_smoke.hpp) utilise la fenêtre animée auton
 
 Depuis l’horodatage de la texture partagée jusqu’au dernier appel à `Present`, la médiane et le p95 atteignent **21,302 et 23,183 ms** en synchrone (14/600 sous 20 ms), puis **21,192 et 23,132 ms** en différé (21/600 sous 20 ms). La capture Windows ne fournit pas ce même repère. Les 4,6 ms après acquisition Windows ne permettent donc pas de la classer devant le partage direct.
 
-Ces séries courtes comparent deux voies de la 2.0-dev. Elles ne constituent ni une comparaison avec le binaire 1.3, ni une qualification en jeu. Prochaine mesure sur source marquée, avec trois séries de 60 s après 10 s de chauffe par condition. Isoler la synchronisation avec le producteur et la disponibilité du tampon de présentation avant de modifier la profondeur de file.
+Ces séries courtes comparent les deux voies du prototype de la 1.4 avant correction de son numéro de version (commit `fea1a23`). La comparaison avec le binaire 1.3 et la qualification en jeu restent à faire. Prochaine mesure sur source marquée, avec trois séries de 60 s après 10 s de chauffe par condition. Isoler la synchronisation avec le producteur et la disponibilité du tampon de présentation avant de modifier la profondeur de file.
 
 ## Reproduire localement
 
 Compiler avec `BUILD_TESTING=ON`, `LENS_NGX=ON` et `LENS_STUDIO=ON`. Les tests CTest ne chargent pas le modèle privé. Le scénario Orbit exige le modèle local, un bureau interactif et une zone de travail pouvant contenir le client 1080p. Le script affiche le répertoire de chaque essai.
 
 ```powershell
-ctest --test-dir build/V2-Tests -C Release -R '^(diagnostics|gpu-async|gpu-live-worker)$' --output-on-failure
-.\tools\sources.ps1 -Source gpu -App build/V2-Tests/Release/DLSS5IT.exe -Argument --pipeline-test -Timeout 120
+ctest --test-dir build/1.4-Tests -C Release -R '^(diagnostics|gpu-async|gpu-live-worker)$' --output-on-failure
+.\tools\sources.ps1 -Source gpu -App build/1.4-Tests/Release/DLSS5IT.exe -Argument --pipeline-test -Timeout 120
 ```
 
 Dans PowerShell 7, remplacer les deux noms de répertoires par ceux des essais. Un seul journal suffit pour un passage. [Le script](../tools/report-pipeline.ps1) lit les fichiers de `local/diagnostics/` référencés par les journaux, vérifie les conditions et rejette les séries incomplètes ou dupliquées.
