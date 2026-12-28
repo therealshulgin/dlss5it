@@ -149,7 +149,9 @@ struct Status {
     bool nativeReady = false, nativeCommunity = false;
     fg::Issue nativeIssue = fg::Issue::none;
     unsigned nativeMax = 1, nativeLast = 0, nativeMinSize = 0;
-    uint64_t nativeFrames = 0, nativePresented = 0;
+    unsigned nativeActive = 1, nativeReportedExtraLimit = 0;
+    bool nativeDynamic = false;
+    uint64_t nativeFrames = 0, nativePresented = 0, nativeExact = 0, nativeInvalid = 0;
     std::string nativeError;
 #endif
     unsigned vram = 0;

@@ -39,15 +39,14 @@ struct Window {
 template<class T> void upload(Gpu& gpu,ID3D12Resource* tex,const std::vector<T>& data) {
     gpu.upload(tex,{reinterpret_cast<const uint8_t*>(data.data()),data.size()*sizeof(T)});
 }
-void present(Gpu& gpu,NativeFg& fg,unsigned factor,bool active,std::ostream& outLog) {
-    Window window(active);
-    Presenter out(gpu,window.h,&fg);
+bool present(Gpu& gpu,NativeFg& fg,Window& window,Presenter& out,unsigned factor,bool active,std::ostream& outLog) {
     auto* surface=out.target(width,height);
     auto vectors=gpu.make(width,height,DXGI_FORMAT_R16G16_FLOAT);
     auto depth=gpu.make(width,height,DXGI_FORMAT_R32_FLOAT);
     std::vector<uint32_t> rgb(width*height),mv(width*height);
     std::vector<float> z(width*height);
-    unsigned total=0,errors=0,extra=0;
+    uint64_t total=0;
+    unsigned errors=0,extra=0,exact=0;
     int previous=0;
     constexpr int warm=20,count=90;
     fg.enable(factor);
@@ -83,19 +82,21 @@ void present(Gpu& gpu,NativeFg& fg,unsigned factor,bool active,std::ostream& out
         if (i<warm || !ok || data.status || data.presented!=(active ? factor : 1))
             std::cout<<"frame="<<i<<" focused="<<(GetForegroundWindow()==window.h)<<" accepted="<<ok<<" reported="<<data.presented<<" status="<<data.status<<'\n';
         if (i>=warm) {
-            errors+=(!ok || data.status!=0);
+            errors+=(!ok || data.status!=0 || !data.presented || data.presented>factor);
             total+=data.presented;
             extra+=(data.presented>1);
+            exact+=(data.presented==factor);
         }
         std::this_thread::sleep_until(due);
     }
     auto elapsed=std::chrono::duration<double>(Clock::now()-start).count();
     fg.disable();
     gpu.begin(); gpu.finish();
+    const bool ok=active ? fg::confirmed(count,total,exact,errors,factor) : (!errors && !extra && total==count);
     outLog<<"source="<<count<<" reported="<<total<<" extra_samples="<<extra<<" errors="<<errors
-          <<" seconds="<<elapsed<<" ratio="<<double(total)/count<<" requested="<<factor<<'\n';
-    if (active ? !fg::confirmed(count,total,extra,errors,factor) : (errors || extra || total!=count))
-        throw std::runtime_error("Unexpected native presentation count or status");
+          <<" seconds="<<elapsed<<" ratio="<<double(total)/count<<" requested="<<factor
+          <<" exact_samples="<<exact<<" verdict="<<(!ok?"INCONCLUSIVE":active?"CONFIRMED":"BACKGROUND_OK")<<'\n';
+    return ok;
 }
 
 // Read the scheduler for the actual D3D12 device, not a registry preference
@@ -132,8 +133,9 @@ Result run(const std::filesystem::path& here,const std::filesystem::path& plugin
     std::unique_ptr<NativeFg> native;
     std::string_view hags="unknown";
     std::string adapter;
-    Result result{0,"DLSS-G 2×  —  Présentations supplémentaires confirmées par Streamline.\n"
-                    "Le compteur ne mesure ni les images visibles ni la latence."};
+    Result result{0,{}};
+    unsigned testing=0,best=0;
+    std::string confirmed;
     try {
         native=std::make_unique<NativeFg>(plugins);
         adapter=Gpu::adapterInfo();
@@ -143,17 +145,51 @@ Result run(const std::filesystem::path& here,const std::filesystem::path& plugin
             report<<"hags="<<hags<<'\n';
             return native->attach(device);
         });
-        report<<"max="<<native->maximum()<<" dynamic="<<native->dynamic()
-              <<" min="<<native->minimumDimension()<<'\n';
+        const unsigned last=native->maximum();
+        const unsigned reportedLimit=native->reportedExtraLimit();
+        report<<"max="<<last<<" dynamic="<<native->dynamic()
+              <<" min="<<native->minimumDimension()<<" runtime_extra_max="<<reportedLimit<<'\n';
         if (portable || !flag.empty()) {
-            const unsigned last=portable ? 2 : native->maximum();
-            for (unsigned mult=2;mult<=last;++mult)
-                present(gpu,*native,mult,flag!=L"--background",report);
+            const bool active=flag!=L"--background";
+            Window window(active);
+            Presenter out(gpu,window.h,native.get());
+            for (unsigned mult=2;mult<=last;++mult) {
+                testing=mult;
+                report<<"testing="<<mult<<'\n';
+                if (!present(gpu,*native,window,out,mult,active,report)) {
+                    // Finish the remaining modes if the SDK is still usable.
+                    result={1,"Un ou plusieurs facteurs n’ont pas été confirmés."};
+                } else if (active) {
+                    best=mult;
+                    if (!confirmed.empty()) confirmed+=", ";
+                    confirmed+=std::to_string(mult)+"×";
+                }
+                testing=0;
+            }
+            if (portable && last<6) {
+                for (unsigned mult=last+1;mult<=6;++mult)
+                    report<<"requested="<<mult<<" verdict=SKIPPED reason="
+                          <<(reportedLimit<mult-1?"runtime_limit":"sm86_limit")<<'\n';
+                result.message+="\nPlafond de cet essai "+std::to_string(last)+"×";
+                result.message+=reportedLimit<=community.generatedLimit ?
+                    " (limite signalée par Streamline)." : " (limite configurée dans SM86).";
+            }
         }
     } catch (const NativeFg::Error& e) {
-        result={3,std::string(fg::explanation(e.issue,false))+"\n"+e.what()};
+        result={testing?1:3,std::string(fg::explanation(e.issue,false))+"\n"+e.what()};
     } catch (const std::exception& e) {
         result={1,std::string("Test non concluant.\n")+e.what()};
+    }
+    if (testing) {
+        report<<"requested="<<testing<<" verdict=INCONCLUSIVE reason=interrupted\n";
+        result.message="Essai interrompu à "+std::to_string(testing)+"×.\n"+result.message;
+    }
+    if (portable) {
+        report<<"best_confirmed="<<best<<'\n';
+        if (best) {
+            result.message="Facteurs confirmés par Streamline · "+confirmed+"\n"+result.message+
+                           "\nLe compteur ne mesure ni les images visibles ni la latence.";
+        }
     }
     // A failed slInit or file check should still identify the detected card.
     if (!native) {
@@ -203,21 +239,24 @@ void showResult(const Result& result,const std::filesystem::path& path) {
 
 int wmain(int argc, wchar_t** argv) try {
     const bool interactive=argc==1;
-    const bool portable=interactive || (argc==2 && std::wstring_view(argv[1])==L"--report-only");
+    const auto first=argc>=2 ? std::wstring_view(argv[1]) : std::wstring_view{};
+    const bool suite=first==L"--suite-report";
+    const bool portable=interactive || suite || first==L"--report-only";
     const auto flag=argc==3 ? std::wstring_view(argv[2]) : std::wstring_view{};
-    if (argc>3 || (argc==3 && (std::wstring_view(argv[1])==L"--report-only" ||
-                               (flag!=L"--foreground" && flag!=L"--background")))) {
-        std::cerr<<"native-fg-tests [--report-only | <Streamline bin/x64> [--foreground|--background]]\n";
+    if (argc>3 || (argc==3 && (portable || (flag!=L"--foreground" && flag!=L"--background")))) {
+        std::cerr<<"native-fg-tests [--report-only | --suite-report | <Streamline bin/x64> [--foreground|--background]]\n";
         return 2;
     }
     const auto here=NativeFg::directory();
     if (!portable) return run(here,argv[1],false,flag,std::cout).code;
-    const auto path=here/L"diagnostic-dlssg.txt";
+    const auto filename=suite?"diagnostic-mire-6x.txt":"diagnostic-dlssg.txt";
+    const auto path=here/filename;
     std::ofstream file(path,std::ios::binary);
-    if (!file) throw std::runtime_error("Impossible de créer diagnostic-dlssg.txt. Extraire le kit dans un dossier accessible en écriture.");
+    if (!file) throw std::runtime_error(std::string("Impossible de créer ")+filename+
+                                        ". Extraire le kit dans un dossier accessible en écriture.");
     file.exceptions(std::ios::badbit|std::ios::failbit);
-    file<<std::unitbuf<<"\xEF\xBB\xBF" "DLSS5IT / DLSS-G / Streamline 2.14.16 / D3D12 / diagnostic 2\n";
-    std::cout<<"DLSS5IT - Laisser la mire au premier plan. Rapport dans diagnostic-dlssg.txt\n";
+    file<<std::unitbuf<<"\xEF\xBB\xBF" "DLSS5IT / DLSS-G / Streamline 2.14.16 / D3D12 / diagnostic 3\n";
+    std::cout<<"DLSS5IT - Laisser la mire au premier plan. Rapport dans "<<filename<<'\n';
     const auto result=run(here,here/L"local/streamline-2.14.16/bin/x64",true,flag,file);
     file.close();
     if (interactive) showResult(result,path);

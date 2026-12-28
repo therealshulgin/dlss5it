@@ -2,6 +2,28 @@
 
 **Prototype local sur Windows 11 x64.** La [version publique 1.4.1](../README.md) conserve son interpolateur D3D12. La branche `dev/native-dlssg` ajoute un moteur NVIDIA facultatif sur la sortie de DLSS5IT. Aucun composant n’est installé dans le jeu.
 
+## Kit R3 · Essai combiné de 2× à 6×
+
+Sur le portable, fermer DLSS5IT puis extraire la mise à jour `DLSS5IT-6x-R3-update.zip` directement dans le dossier `SM86` du kit précédent. Sauvegarder les éventuels réglages personnalisés avant de remplacer les sept fichiers. Pour repartir de zéro, utiliser le kit complet `DLSS5IT-6x-R3-SM86.zip` dans un dossier séparé. Ajouter le modèle privé dans `SM86/local/model/nvngx_dlssnr.dll`. Les deux archives en sont dépourvues.
+
+**Double-cliquer sur `native-fg-live.exe`**, garder les fenêtres de test au premier plan et attendre le bilan. L’option `--report-only` supprime la boîte finale pour les tests automatisés. Lire [les instructions du kit](kit-6x.txt) pour les détails. Les rapports R2 restent intacts.
+
+| Série | Entrée | Mesure |
+|---|---|---|
+| Mire seule | D3D12, sans modèle privé | 20 images de chauffe et 90 mesures par facteur disponible |
+| Live, partage GPU | Orbit à 30 images/s visées en 960 × 540 | Une passe DLSS5 par nouvelle image. Témoin de 30 images sans génération, puis 60 images distinctes au minimum par facteur après 15 images de chauffe |
+| Live, capture Windows | Même fenêtre Orbit, via Windows Graphics Capture | Même protocole après fermeture et réouverture de la sortie |
+
+Le [banc combiné](../tests/native_fg_live.cpp) utilise la même bibliothèque Studio et le même adaptateur NGX que l’application. Il attend la fin du processus de mire avant de lancer Live et coupe l’interpolation locale. En l’absence du modèle, la mire fonctionne seule et Live indique `missing_model`.
+
+Le rapport `diagnostic-6x.txt` réunit les trois séries. Le fichier `diagnostic-mire-6x.txt` conserve le détail de la première. R3 configure `MaxGeneratedFrames=5` pour autoriser cinq images supplémentaires. La valeur `runtime_extra_max` vient du SDK, avant application du plafond de configuration. Le maximum proposé vaut `1 + min(5, runtime_extra_max, MaxGeneratedFrames)`. Chaque facteur fixe est évalué séparément. `dynamic=0` concerne le MFG dynamique.
+
+- `SKIPPED` indique un essai omis. Les motifs `runtime_limit` et `sm86_limit` distinguent les plafonds.
+- `CONFIRMED` exige au moins 90 % de présentations au facteur exact parmi les entrées soumises, des totaux cohérents et aucune erreur de présentation comptabilisée. En Live, le test exige aussi une inférence au minimum par image distincte en moyenne et la soumission à DLSS-G d’au moins 90 % de ces images.
+- `SUITE_RESULT=AVAILABLE_MODES_CONFIRMED` porte sur les seuls facteurs proposés. Vérifier `live_6x_both=1` pour conclure à 6× sur les deux captures. Les compteurs Streamline ne prouvent ni le nombre d’images visibles sur la dalle ni le moteur choisi par un mod. Conserver également le journal SM86.
+
+Le [script de préparation local](../tools/package-fg-6x.ps1) exige l’archive communautaire R2 d’origine et les builds Release de production et de test ci-dessous. Il vérifie les empreintes des fichiers. Les archives privées restent dans `build/`.
+
 ## Essai sur une GeForce RTX 30 ou 3080 Laptop
 
 La [matrice NVIDIA](https://www.nvidia.com/en-us/geforce/technologies/dlss/) réserve officiellement le Frame Generation aux GeForce RTX 40 et 50. Une RTX 30 peut servir au rendu de DLSS5IT. La compatibilité de son modèle DLSS5 et celle du générateur d’images se vérifient séparément. Sur un portable hybride, le sélecteur ignore le GPU intégré Intel ou AMD et accepte la 3080 Laptop. En présence de plusieurs GeForce, les RTX 40 et suivantes restent prioritaires. Le rapport identifie la carte retenue.
@@ -13,7 +35,7 @@ La voie communautaire est expérimentale. Le [diagnostic R2 sur RTX 3080 Laptop]
 3. Dans les [réglages du projet](https://github.com/sdli1995/dlssg_for_sm86/blob/main/dlssg_sm86.ini), utiliser `Enabled=1` sous `[General]`, puis `Engine=DLSS` et `MaxGeneratedFrames=1` sous `[FrameGeneration]`. Relancer le diagnostic dans la seconde copie. Comparer les deux rapports et vérifier le moteur indiqué par le journal du mod.
 4. Si le test passe, ajouter son propre `local/model/nvngx_dlssnr.dll` à la seconde copie pour essayer Live. Vérifier la commande **SM86 DLSS-G 2×** et les compteurs. Le facteur proposé reste borné par la configuration et le maximum déclaré par Streamline. Aucun réglage ne transforme un refus matériel en succès.
 
-Le champ `sm86_config` indique la configuration activée et `sm86_backend` la présence du module dans le processus. Ni l’un ni l’autre ne démontre à lui seul que le moteur a généré des images. Le résultat `EXTRA_PRESENTS` exige au moins 81 mesures avec une présentation supplémentaire sur 90 après chauffe, sans erreur DXGI ou Streamline, avec un total cohérent. Il ne prouve pas l’identité du moteur derrière un mod. `UNAVAILABLE` précise le motif d’indisponibilité. `INCONCLUSIVE` couvre notamment la perte de focus ou un débit insuffisant. Sous **Direct**, le survol de **DLSS-G indisponible** donne le motif du refus. L’interpolation locale reste accessible.
+Le champ `sm86_config` indique la configuration activée et `sm86_backend` la présence du module dans le processus. Ni l’un ni l’autre ne démontre à lui seul que le moteur a généré des images. Le résultat `EXTRA_PRESENTS` exige au moins 81 mesures sur 90 au facteur demandé après chauffe pour chaque palier testé, sans erreur DXGI ou Streamline, avec un total cohérent. Il ne prouve pas l’identité du moteur derrière un mod. `UNAVAILABLE` précise le motif d’indisponibilité. `INCONCLUSIVE` couvre notamment la perte de focus ou un débit insuffisant. Sous **Direct**, le survol de **DLSS-G indisponible** donne le motif du refus. L’interpolation locale reste accessible.
 
 ### Premier essai sur le portable et diagnostic R2
 

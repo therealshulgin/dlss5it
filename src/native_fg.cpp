@@ -240,7 +240,8 @@ ID3D12Device* NativeFg::attach(ID3D12Device* device) {
     if (maximum()<2) throw Error("DLSS-G reports no intermediate frames",fg::Issue::gpu);
     return p.proxy.Get();
 }
-unsigned NativeFg::maximum() const { return fg::maximum(p_->caps.numFramesToGenerateMax,p_->community); }
+unsigned NativeFg::reportedExtraLimit() const { return p_->caps.numFramesToGenerateMax; }
+unsigned NativeFg::maximum() const { return fg::maximum(reportedExtraLimit(),p_->community); }
 unsigned NativeFg::minimumDimension() const { return p_->caps.minWidthOrHeight; }
 bool NativeFg::dynamic() const { return p_->caps.bIsDynamicMFGSupported==sl::eTrue; }
 std::string NativeFg::diagnostics() const {

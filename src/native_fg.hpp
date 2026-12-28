@@ -22,6 +22,7 @@ public:
     explicit NativeFg(const std::filesystem::path& plugins);
     ~NativeFg();
     ID3D12Device* attach(ID3D12Device* device);
+    unsigned reportedExtraLimit() const;
     unsigned maximum() const;
     bool dynamic() const;
     std::string diagnostics() const;

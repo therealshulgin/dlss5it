@@ -292,7 +292,8 @@ struct Studio::Worker {
 #ifdef LENS_DLSSG
         communityLoaded=NativeFg::communityLoaded();
         log<<"dlssg.sm86_backend="<<communityLoaded<<'\n';
-        if (native) log<<"dlssg.max="<<native->maximum()<<" dynamic="<<native->dynamic()
+        if (native) log<<"dlssg.max="<<native->maximum()<<" runtime_extra_max="<<native->reportedExtraLimit()
+                       <<" dynamic="<<native->dynamic()
                        <<" min="<<native->minimumDimension()<<'\n';
         else log<<"dlssg.unavailable "<<nativeFailure<<'\n';
 #endif
@@ -310,6 +311,9 @@ struct Studio::Worker {
         s.nativeReady=true;
         s.nativeIssue=issue;
         s.nativeCommunity=communityLoaded;
+        s.nativeActive=nativeMode;
+        s.nativeReportedExtraLimit=native ? native->reportedExtraLimit() : 0;
+        s.nativeDynamic=native && native->dynamic();
         s.nativeMax=native && nativeFailure.empty() ? native->maximum() : 1;
         s.nativeMinSize=native ? native->minimumDimension() : 0;
         s.nativeError=nativeFailure;
@@ -1155,10 +1159,14 @@ struct Studio::Worker {
             const auto report=native->afterPresent();
             if (report.status) throw NativeFg::Error(std::format("DLSS-G status 0x{:X}",report.status));
             s.nativeLast=presented ? report.presented : 0;
+            // Keep per-input evidence. An average can hide a lower multiplier
+            // or cancel out missing and oversized presentation counts.
             if (presented) {
                 ++s.nativeFrames;
                 s.nativePresented+=report.presented;
+                s.nativeExact+=(report.presented==nativeMode);
             }
+            s.nativeInvalid+=(!presented || !report.presented || report.presented>nativeMode);
         }
 #endif
         const auto flipped=Clock::now();

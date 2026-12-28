@@ -13,8 +13,8 @@ Le [prototype Streamline](docs/DLSS-G.md) utilise la sortie de Direct. Le télé
 - [x] Comparer les premiers rapports sur la RTX 3080 Laptop. Le SDK seul et la copie configurée pour SM86 renvoient tous deux `eErrorNoSupportedAdapterFound (6)` avant la mire.
 - [x] Rendre le résultat persistant et relever la planification GPU ainsi que les modules avant fermeture du SDK dans le [diagnostic R2](docs/DLSS-G.md). Contrôler succès et refus sur la 4090.
 - [x] [Comparer les deux rapports R2 sur la 3080 Laptop](docs/VALIDATION.md#rtx-3080-laptop). Avec SM86, la mire donne 180 présentations pour 90 entrées sans erreur. Le témoin sans mod reste refusé.
-- [ ] Vérifier le moteur dans le journal SM86 de la même session, puis mesurer Live avec Orbit et le modèle réel sur la 3080 Laptop. Distinguer capture Windows et partage GPU. Vérifier aussi la perte et la reprise du focus.
-- [ ] Sur la 3080 Laptop, relever la limite du runtime séparément du plafond configuré avant de tester les multiplicateurs fixes supérieurs à 2×.
+- [x] Préparer le [kit R3](docs/DLSS-G.md) avec cinq images supplémentaires autorisées et mesure automatique des facteurs fixes 2× à 6× proposés. Distinguer le plafond du SDK, la limite de configuration et les résultats de chaque facteur. Vérifier les trois séries sur 4090 sans SM86.
+- [ ] Sur la 3080 Laptop, recueillir `diagnostic-6x.txt` et contrôler le moteur dans le journal SM86. Comparer les paliers obtenus sur mire et en Live avec le modèle réel via partage GPU et capture Windows. Vérifier ensuite la perte et la reprise du focus.
 - [ ] Évaluer les artefacts rapides, les transparences et le HUD sur une source qui continue en arrière-plan. Mesurer les images effectivement visibles et la latence avec et sans génération.
 - [ ] Vérifier séparément la fenêtre flottante, le suivi et le plein écran en diffusion. Pour les jeux qui exigent le clavier, conserver l’interpolateur local tant que la sortie externe doit avoir le focus.
 - [ ] Évaluer 3× à 6× sur un GPU qui expose ces facteurs. Mesurer le coût du proxy désactivé et décider de la distribution des dépendances avant toute release.

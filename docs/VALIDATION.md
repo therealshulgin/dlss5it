@@ -2,6 +2,18 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+## Kit R3 · Contrôle de la mise à jour sur RTX 4090
+
+Le [banc combiné](DLSS-G.md) a été exécuté après extraction de la mise à jour dans une copie isolée du kit témoin sans extension SM86. La configuration autorisait cinq images supplémentaires. Le SDK en annonçait une seule. Le rapport a marqué les paliers de 3× à 6× `SKIPPED reason=runtime_limit` dans les trois séries. La boîte finale est restée ouverte jusqu’à sa fermeture.
+
+| Série à 2×, 960 × 540 | Entrées DLSS-G | Inférences DLSS5 | Présentations signalées | Mesures exactes | Erreurs |
+|---|---:|---:|---:|---:|---:|
+| Mire seule | 90 | 0 | 180 | 90 | 0 |
+| Orbit avec partage GPU | 60 | 60 | 120 | 60 | 0 |
+| Orbit avec capture Windows | 60 | 60 | 120 | 60 | 0 |
+
+Les deux témoins Live sans génération ont traité 30 images chacun. Aucune interpolation locale n’est intervenue. Sans modèle privé, la mire a confirmé 2× et Live a indiqué `missing_model` avec un bilan incomplet. Les 21 tests CTest passent, dont la protection contre un ancien rapport 6× et les [contrôles de compteurs](../tests/bench_tests.cpp) simulant des facteurs 2× à 6×. Les mesures sur le portable avec R3 restent à obtenir.
+
 <a id="rtx-3080-laptop"></a>
 ## RTX 3080 Laptop · Comparaison des rapports R2
 

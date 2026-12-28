@@ -33,12 +33,13 @@ constexpr unsigned maximum(unsigned reported,Community community) {
     return 1+std::min({5u,reported,community.generatedLimit});
 }
 
-constexpr bool confirmed(unsigned sources,unsigned reported,unsigned extras,unsigned errors,unsigned factor) {
-    // An isolated extra present, or a stale report from a previous interval,
-    // is not evidence that the requested mode was sustained.
-    return factor>=2 && factor<=6 && sources>=30 && !errors &&
-           extras<=sources && extras*10ull>=sources*9ull &&
-           reported>=sources+static_cast<uint64_t>(extras) && reported<=sources*static_cast<uint64_t>(factor);
+constexpr bool confirmed(uint64_t sources,uint64_t reported,uint64_t exact,uint64_t errors,unsigned factor) {
+    // At least 90% of the samples must reach the requested factor. A steady
+    // 2x is not evidence of 6x. Count any sample outside [1, factor] as an error.
+    if (factor<2 || factor>6 || sources<30 || sources>UINT64_MAX/factor || errors ||
+        exact>sources || exact<sources-sources/10) return false;
+    // Every remaining sample contributes between 1 and factor-1 presents.
+    return reported>=sources+exact*(factor-1) && reported<=sources*(factor-1)+exact;
 }
 
 inline const char* explanation(Issue issue,bool english) {

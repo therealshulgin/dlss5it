@@ -1,6 +1,10 @@
 // Opt-in hardware check. The only capture target is the test process we start.
 #include "studio.hpp"
 #include "gpu_feed.hpp"
+#include "native_fg.hpp"
+#include <chrono>
+#include <fstream>
+#include <format>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -36,9 +40,10 @@ struct Source {
             TerminateProcess(process.hProcess,1);
         CloseHandle(process.hProcess);
     }
-    RECT start(const fs::path& exe,const RECT& work) {
+    RECT start(const fs::path& exe,const RECT& work,bool portable) {
         require(exe.is_absolute() && exe.filename()==L"DLSS5IT-Source.exe","Expected absolute DLSS5IT-Source.exe path");
         auto cmd=L"\""+exe.wstring()+L"\"";
+        if (portable) cmd+=L" --orbit-30";
         STARTUPINFOW si{};
         si.cb=sizeof(si);
         require(CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,
@@ -52,9 +57,11 @@ struct Source {
                 if (owns(w)) { win=w; break; }
             pump();
         }
-        DWORD_PTR reply{};
-        require(SendMessageTimeoutW(win,WM_APP+136,1,30,SMTO_ABORTIFHUNG,2000,&reply) &&
-                (reply==3011 || reply==3012),"Orbit needs a BUILD_TESTING=ON producer");
+        if (!portable) {
+            DWORD_PTR reply{};
+            require(SendMessageTimeoutW(win,WM_APP+136,1,30,SMTO_ABORTIFHUNG,2000,&reply) &&
+                    (reply==3011 || reply==3012),"Orbit needs a BUILD_TESTING=ON producer");
+        }
         require(PostMessageW(win,WM_KEYDOWN,'R',1),"Cannot start Orbit animation");
         require(SetWindowPos(win,nullptr,work.left+8,work.top+8,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER),
                 "Cannot position Orbit");
@@ -87,27 +94,97 @@ void focus(HWND window) {
         pump();
     }
 }
-}
+struct Sweep {
+    std::ostream& log;
+    unsigned best[2]{},patternBest=0;
+    unsigned cap=1;
+    bool complete=true,testingNative=false;
 
-int wmain(int argc,wchar_t** argv) try {
-    bool windows=false,resize=false;
-    for (int i=3;i<argc;++i) {
-        if (std::wstring_view(argv[i])==L"--wgc") windows=true;
-        else if (std::wstring_view(argv[i])==L"--1080p") resize=true;
-        else return 2;
+    // Both runs use the same release Studio worker, with the local interpolator
+    // disabled. Close the first swap chain and reset all counters between inputs.
+    void series(Studio& studio,Settings config,Viewport port,auto& wait) {
+        for (unsigned index=0;index<2;++index) {
+            const bool direct=index==0;
+            const auto label=direct?"shared-gpu":"windows";
+            log<<"\n[Live "<<label<<"]\n";
+            if (!direct) {
+                port.preferDirect=false;
+                ++port.generation;
+                studio.update(config,port);
+                studio.send(Task::Live);
+            }
+            const auto initial=wait(port.window,[](const Status& s){return s.live && s.firstFrame;});
+            if (direct) log<<Gpu::adapterInfo()<<'\n';
+            cap=initial.nativeMax;
+            log<<"max="<<cap<<" runtime_extra_max="<<initial.nativeReportedExtraLimit
+               <<" dynamic="<<initial.nativeDynamic<<" sm86_backend="<<initial.nativeCommunity
+               <<" min="<<initial.nativeMinSize<<" local_interpolation=off passes=1\n";
+            if (!initial.nativeError.empty()) log<<"dlssg_error="<<initial.nativeError<<'\n';
+            const auto both=initial.distinct+30;
+            const auto settled=wait(port.window,[&](const Status& s){
+                return s.directGpu==direct || s.distinct>=both;
+            });
+            if (settled.directGpu!=direct) {
+                log<<"verdict=UNAVAILABLE reason=capture_fallback\n";
+                complete=false;
+            } else {
+                for (unsigned factor=1;factor<=6;++factor) {
+                    if (factor>cap) {
+                        log<<"requested="<<factor<<" verdict=SKIPPED reason="
+                           <<(initial.nativeReportedExtraLimit<factor-1?"runtime_limit":"sm86_limit")<<'\n';
+                        continue;
+                    }
+                    log<<"testing="<<factor<<'\n';
+                    std::cout<<"Live "<<label<<" "<<factor<<"x\n";
+                    auto phase=config;
+                    phase.nativeMultiplier=factor;
+                    testingNative=factor>1;
+                    studio.update(phase,port);
+                    const auto warm=studio.state().distinct+15;
+                    const auto start=wait(port.window,[&](const Status& s) {
+                        require(s.live && s.directGpu==direct,"Capture changed while warming up");
+                        return s.distinct>=warm;
+                    });
+                    const auto t=std::chrono::steady_clock::now();
+                    const auto end=wait(port.window,[&](const Status& s) {
+                        require(s.live && s.directGpu==direct && s.firstFrame,"Capture changed during Live");
+                        return s.distinct>=start.distinct+(factor==1?30:60);
+                    });
+                    const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
+                    const auto frames=end.distinct-start.distinct;
+                    const auto nr=end.inferences-start.inferences;
+                    const auto inputs=end.nativeFrames-start.nativeFrames;
+                    const auto presented=end.nativePresented-start.nativePresented;
+                    const auto exact=end.nativeExact-start.nativeExact;
+                    const auto invalid=end.nativeInvalid-start.nativeInvalid;
+                    const bool running=nr>=frames && !end.presentRejected && end.width==960 && end.height==540;
+                    const bool ok=running && (factor==1 ? (!inputs && !presented && !invalid) :
+                        (inputs>=frames-frames/10 && inputs<=frames && end.nativeActive==factor &&
+                         fg::confirmed(inputs,presented,exact,invalid,factor)));
+                    log<<"requested="<<factor<<" capture="<<label<<" size="<<end.width<<'x'<<end.height
+                       <<" distinct="<<frames<<" nr="<<nr<<" local_generated="<<end.generated
+                       <<" source="<<inputs<<" reported="<<presented<<" exact_samples="<<exact
+                       <<" errors="<<invalid<<" seconds="<<seconds<<" input_fps="<<frames/seconds
+                       <<" nr_fps="<<nr/seconds<<" reported_per_second="<<presented/seconds
+                       <<" ratio="<<(inputs?double(presented)/inputs:0.)
+                       <<" verdict="<<(!ok?"INCONCLUSIVE":factor==1?"NR_ONLY":"CONFIRMED")<<'\n';
+                    if (ok && factor>1) best[index]=factor;
+                    if (!ok) complete=false;
+                }
+            }
+            log<<"best_confirmed="<<best[index]<<'\n';
+            studio.send(Task::CloseLive);
+            wait(port.window,[](const Status& s){return !s.live;});
+        }
     }
-    if (argc<3) {
-        std::cerr<<"native-fg-live <repository-root> <absolute-path-to-DLSS5IT-Source.exe> [--wgc] [--1080p]\n";
-        return 2;
-    }
-    std::cout<<std::unitbuf;
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    const auto root=fs::canonical(argv[1]);
+};
+
+void runLive(const fs::path& root,const fs::path& producer,bool windows,bool resize,Sweep* sweep) {
     RECT work{};
     require(SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0),"Missing work area");
     Source source;
     Viewport port{};
-    port.rect=source.start(argv[2],work);
+    port.rect=source.start(producer,work,sweep!=nullptr);
     port.streaming=true;
     port.preferDirect=!windows;
     port.target=source.win;
@@ -134,7 +211,8 @@ int wmain(int argc,wchar_t** argv) try {
             pump();
             const auto s=studio.state();
             if (!s.error.empty()) throw std::runtime_error(s.error);
-            if (!s.nativeError.empty()) throw std::runtime_error(s.nativeError);
+            if (!s.nativeError.empty() && (!sweep || sweep->testingNative))
+                throw std::runtime_error(s.nativeError);
             require(source.owns(source.win) && IsWindow(output.win),"Test window closed");
             require(!foreground || GetForegroundWindow()==foreground,"Foreground changed during test");
             require(!s.firstFrame || (s.livePasses==1 && !s.generated),"Lost NR or native-only generation");
@@ -142,6 +220,10 @@ int wmain(int argc,wchar_t** argv) try {
             require(GetTickCount64()<deadline && !studio.done(),"Live phase stalled");
         }
     };
+    if (sweep) {
+        sweep->series(studio,config,port,wait);
+        return;
+    }
     auto measure=[&](const char* label,HWND foreground,bool native) {
         const auto warm=studio.state().distinct+15;
         // A resized producer republishes its shared texture. WGC can supply
@@ -211,5 +293,122 @@ int wmain(int argc,wchar_t** argv) try {
     studio.send(Task::CloseLive);
     wait(nullptr,[](const Status& s){return !s.live;});
     std::cout<<"Live stopped\n";
+}
+
+bool runPattern(const fs::path& root,std::ostream& report,unsigned& best) {
+    // Keep the synthetic D3D12 test in a separate process. Streamline and the
+    // community runtime must be completely shut down before starting Studio.
+    const auto exe=root/"native-fg-tests.exe";
+    const auto path=root/"diagnostic-mire-6x.txt";
+    std::ofstream clear(path,std::ios::binary);
+    require(bool(clear),"Impossible de créer diagnostic-mire-6x.txt");
+    clear.close();
+    auto cmd=L"\""+exe.wstring()+L"\" --suite-report";
+    STARTUPINFOW si{};
+    si.cb=sizeof(si);
+    PROCESS_INFORMATION process{};
+    require(CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,root.c_str(),&si,&process),
+            "Impossible de lancer native-fg-tests.exe. Extraire le kit complet.");
+    CloseHandle(process.hThread);
+    const auto result=WaitForSingleObject(process.hProcess,120000);
+    DWORD code=1;
+    if (result==WAIT_TIMEOUT) {
+        TerminateProcess(process.hProcess,1);
+        WaitForSingleObject(process.hProcess,3000);
+    }
+    const bool exited=result==WAIT_OBJECT_0 && GetExitCodeProcess(process.hProcess,&code);
+    CloseHandle(process.hProcess);
+    std::ifstream input(path,std::ios::binary);
+    std::string line;
+    bool passed=false;
+    while (std::getline(input,line)) {
+        if (line.starts_with("\xEF\xBB\xBF")) line.erase(0,3);
+        if (line=="RESULT=EXTRA_PRESENTS") passed=true;
+        const std::string_view key="best_confirmed=";
+        if (line.starts_with(key) && line.size()==key.size()+1 && line.back()>='2' && line.back()<='6')
+            best=unsigned(line.back()-'0');
+        report<<line<<'\n';
+    }
+    report<<"pattern_exit="<<code<<'\n';
+    require(exited,"La mire a dépassé le temps imparti.");
+    return code==0 && passed && best>=2;
+}
+
+void show(const std::string& message,const fs::path& path,bool success) {
+    wchar_t text[3072]{};
+    if (!MultiByteToWideChar(CP_UTF8,0,message.c_str(),-1,text,int(std::size(text))))
+        wcscpy_s(text,L"Consulter la console pour plus de détails.");
+    std::wstring body=text;
+    if (!path.empty()) body+=L"\n\nRapport\n"+path.wstring();
+    MessageBoxW(nullptr,body.c_str(),L"DLSS5IT · DLSS5 + Frame Generation",
+                MB_OK | MB_SETFOREGROUND | (success?MB_ICONINFORMATION:MB_ICONWARNING));
+}
+
+int portableTest(bool interactive) {
+    const auto root=NativeFg::directory();
+    const auto path=root/"diagnostic-6x.txt";
+    std::ofstream report(path,std::ios::binary);
+    require(bool(report),"Impossible de créer diagnostic-6x.txt. Extraire le kit dans un dossier accessible en écriture.");
+    report.exceptions(std::ios::badbit|std::ios::failbit);
+    report<<std::unitbuf<<"\xEF\xBB\xBF" "DLSS5IT / DLSS5 + DLSS-G / R3 / D3D12\n[Pattern]\n";
+    std::cout<<"DLSS5IT - Laisser les fenetres de test au premier plan.\n";
+    Sweep sweep{report};
+    std::string note;
+    bool pattern=false;
+    try {
+        pattern=runPattern(root,report,sweep.patternBest);
+        if (!pattern) note="La mire seule n’a pas confirmé tous les facteurs proposés.\n";
+        if (!fs::is_regular_file(root/"local/model/nvngx_dlssnr.dll")) {
+            report<<"\n[Live]\nverdict=SKIPPED reason=missing_model\n";
+            note+="Pour tester Live, placer le modèle dans local\\model\\nvngx_dlssnr.dll.\n";
+        } else {
+            runLive(root,root/"DLSS5IT-Source.exe",false,false,&sweep);
+            if (sweep.cap<6)
+                note+=sweep.cap==1 ? "DLSS-G indisponible en Live.\n" :
+                    std::format("Plafond proposé en Live pour cet essai · {}×.\n",sweep.cap);
+        }
+    } catch (const std::exception& e) {
+        report<<"verdict=INCONCLUSIVE error="<<e.what()<<'\n';
+        sweep.complete=false;
+        note+=std::string("Essai interrompu. ")+e.what()+"\n";
+    }
+    const bool ok=pattern && sweep.complete && sweep.best[0]>=2 && sweep.best[1]>=2;
+    report<<"\n[Summary]\npattern_ok="<<pattern<<" best_pattern="<<sweep.patternBest
+          <<" best_shared_gpu="<<sweep.best[0]
+          <<" best_windows="<<sweep.best[1]<<" live_6x_both="<<(sweep.best[0]==6 && sweep.best[1]==6)
+          <<"\nSUITE_RESULT="<<(ok?"AVAILABLE_MODES_CONFIRMED":"INCOMPLETE")<<'\n';
+    report.close();
+    auto label=[](unsigned factor) {return factor?std::to_string(factor)+"×":std::string("non confirmé");};
+    if (!sweep.complete) note+="Une ou plusieurs mesures restent à vérifier.\n";
+    auto summary=std::format("Meilleur facteur confirmé par Streamline\n\nMire seule     {}\n"
+                             "DLSS5 + partage GPU     {}\nDLSS5 + capture Windows     {}\n\n{}"
+                             "Les compteurs de présentation ne mesurent pas la latence ni les images visibles.",
+                             label(sweep.patternBest),label(sweep.best[0]),label(sweep.best[1]),note);
+    std::cout<<summary<<'\n';
+    if (interactive) show(summary,path,ok);
+    return ok?0:1;
+}
+}
+
+int wmain(int argc,wchar_t** argv) try {
+    std::cout<<std::unitbuf;
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (argc==1 || (argc==2 && std::wstring_view(argv[1])==L"--report-only"))
+        return portableTest(argc==1);
+    bool windows=false,resize=false;
+    for (int i=3;i<argc;++i) {
+        if (std::wstring_view(argv[i])==L"--wgc") windows=true;
+        else if (std::wstring_view(argv[i])==L"--1080p") resize=true;
+        else return 2;
+    }
+    if (argc<3) {
+        std::cerr<<"native-fg-live [--report-only | <repository-root> <absolute-path-to-DLSS5IT-Source.exe> [--wgc] [--1080p]]\n";
+        return 2;
+    }
+    runLive(fs::canonical(argv[1]),argv[2],windows,resize,nullptr);
     return 0;
-} catch (const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
+} catch (const std::exception& e) {
+    std::cerr<<e.what()<<'\n';
+    if (argc==1) show(e.what(),{},false);
+    return 1;
+}
