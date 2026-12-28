@@ -1,0 +1,20 @@
+# No SDK or mod in this isolated directory. Even an early refusal must leave
+# a usable report next to the executable and finish unattended.
+string(RANDOM LENGTH 12 id)
+set(dir "${CMAKE_CURRENT_BINARY_DIR}/fg diagnostic ${id}")
+file(MAKE_DIRECTORY "${dir}")
+file(COPY_FILE "${PROBE}" "${dir}/native-fg-tests.exe")
+file(WRITE "${dir}/dlssg_sm86.ini" "[FrameGeneration]\nEngine=DLSS\nMaxGeneratedFrames=1\n")
+execute_process(COMMAND "${dir}/native-fg-tests.exe" --report-only RESULT_VARIABLE result TIMEOUT 20)
+if(NOT result STREQUAL "3")
+  message(FATAL_ERROR "Expected an unavailable runtime, got ${result}")
+endif()
+file(READ "${dir}/diagnostic-dlssg.txt" report)
+foreach(field "sm86_config=1 extra_limit=1" "sm86_loader=0" "sm86_backend=0" "sm86_log=missing"
+              "RESULT=UNAVAILABLE" "sl.interposer.dll")
+  string(FIND "${report}" "${field}" pos)
+  if(pos EQUAL -1)
+    message(FATAL_ERROR "Missing ${field} in ${report}")
+  endif()
+endforeach()
+file(REMOVE "${dir}/native-fg-tests.exe" "${dir}/dlssg_sm86.ini" "${dir}/diagnostic-dlssg.txt")

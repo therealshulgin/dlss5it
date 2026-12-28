@@ -2,6 +2,8 @@
 #include "native_fg.hpp"
 #include "presenter.hpp"
 #include <DirectXPackedVector.h>
+#include <winternl.h>
+#include <d3dkmthk.h>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -95,51 +97,133 @@ void present(Gpu& gpu,NativeFg& fg,unsigned factor,bool active,std::ostream& out
     if (active ? !fg::confirmed(count,total,extra,errors,factor) : (errors || extra || total!=count))
         throw std::runtime_error("Unexpected native presentation count or status");
 }
+
+// Read the scheduler for the actual D3D12 device, not a registry preference
+// that might belong to the integrated GPU or require a reboot.
+std::string_view hardwareScheduling(LUID luid) {
+    D3DKMT_OPENADAPTERFROMLUID open{};
+    open.AdapterLuid=luid;
+    if (D3DKMTOpenAdapterFromLuid(&open)<0) return "unknown";
+    D3DKMT_WDDM_2_7_CAPS caps{};
+    D3DKMT_QUERYADAPTERINFO query{};
+    query.hAdapter=open.hAdapter;
+    query.Type=KMTQAITYPE_WDDM_2_7_CAPS;
+    query.pPrivateDriverData=&caps;
+    query.PrivateDriverDataSize=sizeof(caps);
+    const auto status=D3DKMTQueryAdapterInfo(&query);
+    D3DKMT_CLOSEADAPTER close{open.hAdapter};
+    D3DKMTCloseAdapter(&close);
+    if (status<0) return "unknown";
+    if (!caps.HwSchSupported) return "unsupported";
+    return caps.HwSchEnabled ? "on" : "off";
 }
+
+struct Result {
+    int code;
+    std::string message;
+};
+
+Result run(const std::filesystem::path& here,const std::filesystem::path& plugins,
+           bool portable,std::wstring_view flag,std::ostream& report) {
+    const auto community=fg::settings(here);
+    report<<"sm86_config="<<community.configured;
+    if (community.configured) report<<" extra_limit="<<community.generatedLimit;
+    report<<'\n';
+    std::unique_ptr<NativeFg> native;
+    std::string_view hags="unknown";
+    std::string adapter;
+    Result result{0,"DLSS-G 2×  —  Présentations supplémentaires confirmées par Streamline.\n"
+                    "Le compteur ne mesure ni les images visibles ni la latence."};
+    try {
+        native=std::make_unique<NativeFg>(plugins);
+        adapter=Gpu::adapterInfo();
+        report<<adapter<<'\n';
+        Gpu gpu(false,[&](ID3D12Device* device) {
+            hags=hardwareScheduling(device->GetAdapterLuid());
+            report<<"hags="<<hags<<'\n';
+            return native->attach(device);
+        });
+        report<<"max="<<native->maximum()<<" dynamic="<<native->dynamic()
+              <<" min="<<native->minimumDimension()<<'\n';
+        if (portable || !flag.empty()) {
+            const unsigned last=portable ? 2 : native->maximum();
+            for (unsigned mult=2;mult<=last;++mult)
+                present(gpu,*native,mult,flag!=L"--background",report);
+        }
+    } catch (const NativeFg::Error& e) {
+        result={3,std::string(fg::explanation(e.issue,false))+"\n"+e.what()};
+    } catch (const std::exception& e) {
+        result={1,std::string("Test non concluant.\n")+e.what()};
+    }
+    // A failed slInit or file check should still identify the detected card.
+    if (!native) {
+        try { adapter=Gpu::adapterInfo(); }
+        catch (const std::exception&) { adapter="GPU inconnu"; }
+        report<<adapter<<'\n';
+    }
+    // Snapshot while the SDK is still alive, also on a refused adapter.
+    const bool loader=GetModuleHandleW((here/L"version.dll").c_str())!=nullptr;
+    const bool backend=NativeFg::communityLoaded();
+    report<<"sm86_loader="<<loader<<"\nsm86_backend="<<backend<<'\n';
+    if (native && portable) {
+        report<<"sl_dlssg_module="<<(GetModuleHandleW(L"sl.dlss_g.dll")!=nullptr)<<'\n';
+        try { report<<native->diagnostics()<<'\n'; }
+        catch (const std::exception&) { report<<"sl_diagnostics=unknown\n"; }
+    }
+    native.reset();
+    if (hags=="off" && result.code!=0)
+        result.message+="\nLa planification GPU accélérée est désactivée sur cette carte.";
+    if (community.configured) {
+        std::error_code ec;
+        const auto size=std::filesystem::file_size(here/L"dlssg_sm86/logs/dlssg_sm86.log",ec);
+        const auto log=ec ? (ec==std::errc::no_such_file_or_directory ? "missing" : "unknown") :
+                            (size ? "present" : "empty");
+        report<<"sm86_log="<<log<<'\n';
+        result.message+=loader ? "\n\nSM86 · Chargeur local détecté." : "\n\nSM86 · Chargeur local non détecté.";
+        result.message+=backend ? " Module détecté." : " Module non détecté au relevé.";
+        if (!result.code && (loader || backend)) result.message+="\nVérifier le moteur dans le journal SM86.";
+    }
+    if (portable || result.code)
+        report<<"RESULT="<<(result.code==0?"EXTRA_PRESENTS":result.code==3?"UNAVAILABLE":"INCONCLUSIVE")
+              <<'\n'<<result.message<<'\n';
+    if (!adapter.empty()) result.message=adapter.substr(0,adapter.find(" | "))+"\n\n"+result.message;
+    return result;
+}
+
+void showResult(const Result& result,const std::filesystem::path& path) {
+    wchar_t text[2048]{};
+    if (!MultiByteToWideChar(CP_UTF8,0,result.message.c_str(),-1,text,int(std::size(text))))
+        wcscpy_s(text,L"Consulter les détails dans la console.");
+    std::wstring body=text;
+    if (!path.empty()) body+=L"\n\nRapport enregistré dans\n"+path.wstring();
+    MessageBoxW(nullptr,body.c_str(),L"DLSS5IT · Diagnostic DLSS-G",
+                MB_OK | MB_SETFOREGROUND | (result.code ? MB_ICONWARNING : MB_ICONINFORMATION));
+}
+}
+
 int wmain(int argc, wchar_t** argv) try {
-    const bool portable=argc==1;
+    const bool interactive=argc==1;
+    const bool portable=interactive || (argc==2 && std::wstring_view(argv[1])==L"--report-only");
     const auto flag=argc==3 ? std::wstring_view(argv[2]) : std::wstring_view{};
-    if (argc>3 || (argc==3 && flag!=L"--foreground" && flag!=L"--background")) {
-        std::cerr<<"native-fg-tests [<Streamline bin/x64> [--foreground|--background]]\n";
+    if (argc>3 || (argc==3 && (std::wstring_view(argv[1])==L"--report-only" ||
+                               (flag!=L"--foreground" && flag!=L"--background")))) {
+        std::cerr<<"native-fg-tests [--report-only | <Streamline bin/x64> [--foreground|--background]]\n";
         return 2;
     }
     const auto here=NativeFg::directory();
-    std::ofstream file;
-    if (portable) {
-        file.open(here/L"diagnostic-dlssg.txt",std::ios::binary);
-        if (!file) throw std::runtime_error("Cannot write diagnostic-dlssg.txt");
-        file.exceptions(std::ios::badbit|std::ios::failbit);
-        file<<"\xEF\xBB\xBF" "DLSS5IT / DLSS-G / Streamline 2.14.16 / D3D12\n";
-        std::cout<<"DLSS5IT - Laisser la mire au premier plan. Rapport dans diagnostic-dlssg.txt\n";
-    }
-    std::ostream& report=portable ? static_cast<std::ostream&>(file) : std::cout;
-    report<<std::unitbuf;
-    try {
-        report<<Gpu::adapterInfo()<<'\n';
-        const auto community=fg::settings(here);
-        report<<"sm86_config="<<community.configured;
-        if (community.configured) report<<" extra_limit="<<community.generatedLimit;
-        report<<'\n';
-        NativeFg native(portable ? here/L"local/streamline-2.14.16/bin/x64" : std::filesystem::path(argv[1]));
-        Gpu gpu(false,[&](ID3D12Device* device){ return native.attach(device); });
-        report<<"max="<<native.maximum()<<" dynamic="<<native.dynamic()
-              <<" min="<<native.minimumDimension()<<'\n';
-        if (portable || argc==3) {
-            const unsigned last=portable ? 2 : native.maximum();
-            for (unsigned mult=2;mult<=last;++mult)
-                present(gpu,native,mult,flag!=L"--background",report);
-        }
-        report<<"sm86_backend="<<NativeFg::communityLoaded()<<'\n';
-        if (portable)
-            report<<"RESULT=EXTRA_PRESENTS\nPrésentations supplémentaires confirmées par Streamline en mode 2×.\n"
-                    "Ce compteur ne mesure ni les images visibles ni la latence. Vérifier le moteur dans le journal du mod si utilisé.\n";
-        return 0;
-    } catch (const NativeFg::Error& e) {
-        report<<"sm86_backend="<<NativeFg::communityLoaded()<<"\nRESULT=UNAVAILABLE\n"
-              <<fg::explanation(e.issue,false)<<"\n"<<e.what()<<'\n';
-        return 3;
-    } catch (const std::exception& e) {
-        report<<"sm86_backend="<<NativeFg::communityLoaded()<<"\nRESULT=INCONCLUSIVE\n"<<e.what()<<'\n';
-        return 1;
-    }
-} catch(const std::exception& e){ std::cerr<<e.what()<<'\n'; return 1; }
+    if (!portable) return run(here,argv[1],false,flag,std::cout).code;
+    const auto path=here/L"diagnostic-dlssg.txt";
+    std::ofstream file(path,std::ios::binary);
+    if (!file) throw std::runtime_error("Impossible de créer diagnostic-dlssg.txt. Extraire le kit dans un dossier accessible en écriture.");
+    file.exceptions(std::ios::badbit|std::ios::failbit);
+    file<<std::unitbuf<<"\xEF\xBB\xBF" "DLSS5IT / DLSS-G / Streamline 2.14.16 / D3D12 / diagnostic 2\n";
+    std::cout<<"DLSS5IT - Laisser la mire au premier plan. Rapport dans diagnostic-dlssg.txt\n";
+    const auto result=run(here,here/L"local/streamline-2.14.16/bin/x64",true,flag,file);
+    file.close();
+    if (interactive) showResult(result,path);
+    return result.code;
+} catch(const std::exception& e) {
+    std::cerr<<e.what()<<'\n';
+    if (argc==1) showResult({1,e.what()},{});
+    return 1;
+}

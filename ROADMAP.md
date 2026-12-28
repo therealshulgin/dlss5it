@@ -10,7 +10,9 @@ Le [prototype Streamline](docs/DLSS-G.md) utilise la sortie de Direct. Le télé
 - [x] Séparer l’interpolation locale du traitement NVIDIA. Compter les présentations du runtime après chaque image évaluée. Proposer le focus de la sortie par une action manuelle.
 - [x] Mesurer Orbit en capture Windows et en partage GPU avec le modèle réel. Tester le démarrage sans génération, la désactivation, la fermeture active, la réouverture et la perte du focus.
 - [x] Préparer un [kit autonome pour RTX 30](docs/DLSS-G.md) avec diagnostic sur mire, contrôle du moteur demandé et repli en l’absence de DLSS-G. Tester le kit sur la 4090.
-- [ ] Sur le portable 3080, comparer les rapports avec le SDK seul et avec l’extension communautaire SM86. Vérifier la carte et le moteur actifs, puis les présentations en Live avec le modèle réel avant d’annoncer la compatibilité.
+- [x] Comparer les premiers rapports sur la RTX 3080 Laptop. Le SDK seul et la copie configurée pour SM86 renvoient tous deux `eErrorNoSupportedAdapterFound (6)` avant la mire.
+- [x] Rendre le résultat persistant et relever la planification GPU ainsi que les modules avant fermeture du SDK dans le [diagnostic R2](docs/DLSS-G.md). Contrôler succès et refus sur la 4090.
+- [ ] Reprendre le test R2 sur le portable, en priorité avec SM86. Identifier le chargeur, le moteur et les prérequis du pilote. Vérifier ensuite les présentations en Live avec le modèle réel avant d’annoncer la compatibilité.
 - [ ] Évaluer les artefacts rapides, les transparences et le HUD sur une source qui continue en arrière-plan. Mesurer les images effectivement visibles et la latence avec et sans génération.
 - [ ] Vérifier séparément la fenêtre flottante, le suivi et le plein écran en diffusion. Pour les jeux qui exigent le clavier, conserver l’interpolateur local tant que la sortie externe doit avoir le focus.
 - [ ] Évaluer 3× à 6× sur un GPU qui expose ces facteurs. Mesurer le coût du proxy désactivé et décider de la distribution des dépendances avant toute release.

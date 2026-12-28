@@ -8,12 +8,43 @@
 #include <stdexcept>
 #include <string>
 #include <DirectXMath.h>
+#include <setupapi.h>
+#include <devguid.h>
 #include <sl.h>
 #include <sl_helpers.h>
 #include <sl_security.h>
 
 namespace lens {
 namespace {
+// slInit must precede our first DXGI factory. Only use the Plug and Play
+// inventory to decide whether to start the optional extension. DXGI still
+// selects the actual rendering adapter, including on hybrid laptops.
+bool needsCommunityExtension() {
+    struct Displays {
+        HDEVINFO devices=SetupDiGetClassDevsW(&GUID_DEVCLASS_DISPLAY,nullptr,nullptr,DIGCF_PRESENT);
+        ~Displays() { if (devices!=INVALID_HANDLE_VALUE) SetupDiDestroyDeviceInfoList(devices); }
+    } displays;
+    if (displays.devices==INVALID_HANDLE_VALUE) throw NativeFg::Error("Cannot enumerate display devices");
+    bool found=false;
+    SP_DEVINFO_DATA info{};
+    info.cbSize=sizeof(info);
+    for (DWORD i=0;SetupDiEnumDeviceInfo(displays.devices,i,&info);++i) {
+        wchar_t id[2048]{},name[512]{};
+        auto read=[&](DWORD key,auto& buffer) {
+            return SetupDiGetDeviceRegistryPropertyW(displays.devices,&info,key,nullptr,
+                reinterpret_cast<BYTE*>(buffer),DWORD(sizeof(buffer)-sizeof(wchar_t)),nullptr);
+        };
+        constexpr std::wstring_view nvidia=L"PCI\\VEN_10DE&";
+        if (!read(SPDRP_HARDWAREID,id) || _wcsnicmp(id,nvidia.data(),nvidia.size())!=0 ||
+            !read(SPDRP_DEVICEDESC,name)) continue;
+        const auto rank=adapterPreference(0x10de,false,name);
+        if (rank==AdapterPreference::preferred) return false;
+        if (rank==AdapterPreference::fallback) found=true;
+    }
+    if (GetLastError()!=ERROR_NO_MORE_ITEMS) throw NativeFg::Error("Incomplete display device inventory");
+    return found;
+}
+
 void require(sl::Result result, const char* stage) {
     using enum sl::Result;
     fg::Issue issue=fg::Issue::other;
@@ -139,8 +170,7 @@ NativeFg::NativeFg(const std::filesystem::path& plugins) : p_(std::make_unique<I
     p.community=fg::settings(here);
     if (!p.community.valid) throw Error("Invalid SM86 configuration",fg::Issue::configuration);
     if (p.community.configured && !communityLoaded()) {
-        const auto desc=Gpu::selectedAdapter();
-        if (adapterPreference(desc.VendorId,false,desc.Description)==AdapterPreference::fallback) {
+        if (needsCommunityExtension()) {
             for (const auto* required : {L"version.dll",L"dlssg_sm86/backend/sm86_backend.dll",
                                          L"dlssg_sm86/kernels/fg_kernels.dll",L"dlssg_sm86/runtime/nvngx_dlssg.dll"}) {
                 if (!std::filesystem::is_regular_file(here/required))
@@ -148,9 +178,12 @@ NativeFg::NativeFg(const std::filesystem::path& plugins) : p_(std::make_unique<I
             }
             // Keep the user-supplied extension resident for the process lifetime.
             // No unload/reload while D3D12, Streamline or NGX objects still exist.
-            static const auto extension=LoadLibraryExW((here/L"version.dll").c_str(),nullptr,
+            const auto loader=here/L"version.dll";
+            static const auto extension=LoadLibraryExW(loader.c_str(),nullptr,
                 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
             if (!extension) throw Error(std::format("SM86 extension could not load ({})",GetLastError()));
+            if (GetModuleHandleW(loader.c_str())!=extension)
+                throw Error("SM86 loader does not match the application folder");
         }
     }
     p.folder=path.wstring();
@@ -210,6 +243,19 @@ ID3D12Device* NativeFg::attach(ID3D12Device* device) {
 unsigned NativeFg::maximum() const { return fg::maximum(p_->caps.numFramesToGenerateMax,p_->community); }
 unsigned NativeFg::minimumDimension() const { return p_->caps.minWidthOrHeight; }
 bool NativeFg::dynamic() const { return p_->caps.bIsDynamicMFGSupported==sl::eTrue; }
+std::string NativeFg::diagnostics() const {
+    // Additional observations only. Never replace the result of the device
+    // support check, even when the SDK cannot return its feature requirements.
+    sl::FeatureRequirements req{};
+    const auto result=symbol<PFun_slGetFeatureRequirements>(p_->mod,"slGetFeatureRequirements")(sl::kFeatureDLSS_G,req);
+    auto info=std::format("requirements={}",sl::getResultAsStr(result));
+    if (result==sl::Result::eOk)
+        info+=std::format(" os={} os_min={} driver={} driver_min={} hags_required={}",
+            req.osVersionDetected.toStr(),req.osVersionRequired.toStr(),req.driverVersionDetected.toStr(),
+            req.driverVersionRequired.toStr(),
+            (unsigned(req.flags)&unsigned(sl::FeatureRequirementFlags::eHardwareSchedulingRequired))!=0);
+    return info;
+}
 void NativeFg::upgrade(IDXGIFactory4** factory) {
     require(p_->upgrade(reinterpret_cast<void**>(factory)),"slUpgradeInterface (DXGI)");
 }

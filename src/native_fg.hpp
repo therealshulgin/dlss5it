@@ -24,6 +24,7 @@ public:
     ID3D12Device* attach(ID3D12Device* device);
     unsigned maximum() const;
     bool dynamic() const;
+    std::string diagnostics() const;
     unsigned minimumDimension() const;
     void upgrade(IDXGIFactory4** factory);
     void enable(unsigned multiplier,bool autoScale=false);

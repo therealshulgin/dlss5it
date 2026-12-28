@@ -82,8 +82,7 @@ public:
 
     uint64_t memoryUsed() const;
     uint64_t memoryBudget() const;
-    // The diagnostic can report the same DXGI selection before device/SDK initialization.
-    static DXGI_ADAPTER_DESC1 selectedAdapter();
+    // Call after slInit when using the optional Streamline runtime.
     static std::string adapterInfo();
     std::string info() const;
 

@@ -364,12 +364,6 @@ DXGI_QUERY_VIDEO_MEMORY_INFO Gpu::memory() const {
 uint64_t Gpu::memoryUsed() const { return memory().CurrentUsage; }
 uint64_t Gpu::memoryBudget() const { return memory().Budget; }
 
-DXGI_ADAPTER_DESC1 Gpu::selectedAdapter() {
-    DXGI_ADAPTER_DESC1 desc{};
-    check(selectAdapter()->GetDesc1(&desc),"GetDesc1");
-    return desc;
-}
-
 static std::string describeAdapter(IDXGIAdapter3* adapter) {
     DXGI_ADAPTER_DESC1 desc{};
     check(adapter->GetDesc1(&desc), "GetDesc1");

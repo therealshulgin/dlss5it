@@ -8,12 +8,27 @@ La [matrice NVIDIA](https://www.nvidia.com/en-us/geforce/technologies/dlss/) ré
 
 La voie communautaire est expérimentale. Le projet externe [dlssg_for_sm86](https://github.com/sdli1995/dlssg_for_sm86/blob/main/README.en.md) annonce une compatibilité Ampere. Son fonctionnement dans DLSS5IT reste à confirmer sur le portable. Le [script de préparation](../tools/package-fg-test.ps1) crée `build/DLSS5IT-FG-RTX30.zip` à partir des deux compilations ci-dessous. Il inclut les bibliothèques de production du SDK vérifié et leurs licences. Le mod et le modèle privé sont exclus.
 
-1. Décompresser le ZIP dans un nouveau dossier accessible en écriture. Lancer `native-fg-tests.exe` par double-clic en laissant sa mire au premier plan. Le programme teste directement la sortie D3D12 sans jeu, capture du bureau ou modèle neuronal. Il réécrit `diagnostic-dlssg.txt` dans son propre dossier. Conserver cette première copie pour le témoin officiel.
+1. Décompresser le ZIP dans un nouveau dossier accessible en écriture. Lancer `native-fg-tests.exe` par double-clic. Si la mire apparaît, la laisser au premier plan. Le diagnostic teste directement la sortie D3D12 sans jeu, capture du bureau ou modèle neuronal. Le résultat reste à l’écran jusqu’à validation, même si la carte est refusée avant la mire. Le programme réécrit `diagnostic-dlssg.txt` dans son propre dossier. Conserver cette première copie pour le témoin officiel.
 2. Pour l’essai communautaire hors ligne, décompresser une seconde copie du ZIP dans un autre dossier réservé à DLSS5IT. Si vous faites confiance à l’extension, y placer les trois éléments du projet SM86 à côté des exécutables, soit `version.dll`, `dlssg_sm86.ini` et le dossier complet `dlssg_sm86/`. Aucun fichier à placer dans les jeux, les dossiers Windows ou le SDK Streamline. L’extension exécute du code tiers dans le processus. Pour revenir au témoin, fermer l’application et ouvrir la première copie.
 3. Dans les [réglages du projet](https://github.com/sdli1995/dlssg_for_sm86/blob/main/dlssg_sm86.ini), utiliser `Enabled=1` sous `[General]`, puis `Engine=DLSS` et `MaxGeneratedFrames=1` sous `[FrameGeneration]`. Relancer le diagnostic dans la seconde copie. Comparer les deux rapports et vérifier le moteur indiqué par le journal du mod.
 4. Si le test passe, ajouter son propre `local/model/nvngx_dlssnr.dll` à la seconde copie pour essayer Live. Vérifier la commande **SM86 DLSS-G 2×** et les compteurs. Le facteur proposé reste borné par la configuration et le maximum déclaré par Streamline. Aucun réglage ne transforme un refus matériel en succès.
 
 Le champ `sm86_config` indique la configuration activée et `sm86_backend` la présence du module dans le processus. Ni l’un ni l’autre ne démontre à lui seul que le moteur a généré des images. Le résultat `EXTRA_PRESENTS` exige au moins 81 mesures avec une présentation supplémentaire sur 90 après chauffe, sans erreur DXGI ou Streamline, avec un total cohérent. Il ne prouve pas l’identité du moteur derrière un mod. `UNAVAILABLE` précise le motif d’indisponibilité. `INCONCLUSIVE` couvre notamment la perte de focus ou un débit insuffisant. Sous **Direct**, le survol de **DLSS-G indisponible** donne le motif du refus. L’interpolation locale reste accessible.
+
+### Premier essai sur le portable et diagnostic R2
+
+Sur la RTX 3080 Laptop de 8 Go, pilote 32.0.16.2124, les deux premiers rapports indiquent `DLSS-G support: Result::eErrorNoSupportedAdapterFound (6)`. La version avec SM86 a lu la configuration pour une image supplémentaire. Aucun journal du mod n’a été trouvé. Le premier diagnostic relevait `sm86_backend=0` après la fermeture de Streamline en cas de refus. Ces résultats ne permettent pas de conclure sur l’initialisation du mod. Ni la mire ni la mesure de cadence n’ont commencé.
+
+Le diagnostic R2 initialise Streamline avant sa première requête DXGI. Pour décider du chargement facultatif de SM86, il utilise l’inventaire Plug-and-Play des cartes présentes. DXGI choisit ensuite le GPU de rendu. L’appel de contrôle par périphérique reste obligatoire, conformément au [guide NVIDIA](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md). Le panneau Live garde son propre démarrage D3D11.
+
+| Champ du rapport R2 | Interprétation |
+|---|---|
+| `hags` | État de la planification matérielle Windows sur le GPU D3D12. `unknown` indique une lecture impossible. Aucune modification du système. |
+| `sm86_loader`, `sm86_backend`, `sl_dlssg_module` | Présence de la DLL locale `version.dll`, du module SM86 et du plugin Streamline au relevé avant fermeture du SDK lorsqu’il est initialisé. |
+| `requirements` | Réponse du SDK à la demande des prérequis. Les versions détectées et minimales sont indiquées si disponibles. |
+| `sm86_log` | État du fichier `dlssg_sm86/logs/dlssg_sm86.log` dans le kit communautaire. Il peut dater d’un essai précédent. |
+
+Pour reprendre un essai du premier kit, remplacer uniquement `native-fg-tests.exe` dans le dossier du témoin ou dans `SM86/`, puis relancer le diagnostic. Commencer par la copie SM86. Pour automatiser le même test sans boîte de résultat, utiliser `native-fg-tests.exe --report-only`. La mire reste visible si la génération est disponible. Les codes de sortie sont 0 pour un succès, 1 pour un essai non concluant ou une erreur de fichier, 2 pour des arguments invalides et 3 pour une indisponibilité.
 
 ## Essayer la sortie
 
