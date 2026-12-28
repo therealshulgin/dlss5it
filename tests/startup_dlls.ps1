@@ -52,7 +52,8 @@ function Wait-StartupWindow($Process, $Type) {
     }
     $dialog = [StartupDialog]::Find($Process.Id,'#32770')
     if ($dialog -ne [IntPtr]::Zero) { throw [StartupDialog]::Text($dialog) }
-    throw "Expected $Type from process $($Process.Id). Exit $($Process.ExitCode)"
+    if ($Process.HasExited) { throw "Process $($Process.Id) exited with code $($Process.ExitCode) before $Type appeared" }
+    throw "Timed out waiting for $Type from process $($Process.Id)"
 }
 
 $cases = 'both','adapter','model','retry','broken','ready'
@@ -60,11 +61,14 @@ if ($IncompatibleBin) {
     $oldAdapter = (Resolve-Path -LiteralPath "$IncompatibleBin/lens-nvngx.dll").Path
     $cases += 'mixed'
 }
+# A portable installation must ignore a model in a parent folder, even if
+# the parent looks like a source checkout.
+New-Item -ItemType Directory -Path "$scratch/local/model","$scratch/tools" | Out-Null
+New-Item -ItemType File -Path "$scratch/local/model/nvngx_dlssnr.dll","$scratch/tools/lab.ps1","$scratch/CMakeLists.txt" | Out-Null
 foreach ($case in $cases) {
     $dir = Join-Path $scratch $case
-    New-Item -ItemType Directory -Path "$dir/local/model","$dir/tools" | Out-Null
-    # Keep projectRoot from discovering the developer's real model or profiles.
-    New-Item -ItemType File -Path "$dir/tools/lab.ps1" | Out-Null
+    $folder = if ($case -eq 'model') { $dir } else { "$dir/local/model" }
+    New-Item -ItemType Directory -Path $folder | Out-Null
     Copy-Item -LiteralPath "$Bin/DLSS5IT.exe" -Destination $dir
     $adapter = Join-Path $dir 'lens-nvngx.dll'
     $model = Join-Path $dir 'local\model\nvngx_dlssnr.dll'
@@ -102,10 +106,12 @@ foreach ($case in $cases) {
             }
             if ($command -eq 1) {
                 # Windows can assign IDCANCEL to the only button of an OK box.
-                [void][StartupDialog]::PostMessage($dialog,0x10,0,0)
+                if (![StartupDialog]::PostMessage($dialog,0x10,0,0)) { throw "Cannot close dialog in $case" }
             } else {
+                # BM_CLICK can fail on an inactive dialog. Dispatch the button's
+                # WM_COMMAND / BN_CLICKED notification without taking focus.
                 $button = [StartupDialog]::GetDlgItem($dialog,$command)
-                if ($button -eq [IntPtr]::Zero -or ![StartupDialog]::PostMessage($button,0xf5,0,0)) {
+                if ($button -eq [IntPtr]::Zero -or ![StartupDialog]::PostMessage($dialog,0x111,$command,$button)) {
                     throw "Cannot click button $command in $case"
                 }
             }
@@ -113,9 +119,14 @@ foreach ($case in $cases) {
         $opens = $case -in 'model','retry','ready'
         if ($opens) {
             $panel = Wait-StartupWindow $app 'DLSS5IT.Studio'
-            [void][StartupDialog]::PostMessage($panel,0x10,0,0)
+            if (![StartupDialog]::PostMessage($panel,0x10,0,0)) { throw "Cannot close panel in $case" }
         }
-        if (!$app.WaitForExit(10000) -or $app.ExitCode -ne [int](!$opens)) {
+        if (!$app.WaitForExit(10000)) {
+            $dialog = [StartupDialog]::Find($app.Id,'#32770')
+            $details = if ($dialog -ne [IntPtr]::Zero) { [StartupDialog]::Text($dialog) } else { 'No dialog found.' }
+            throw "Timed out after 10 s waiting for $case (PID $($app.Id)) to exit. $details"
+        }
+        if ($app.ExitCode -ne [int](!$opens)) {
             throw "Unexpected exit in $case. Code $($app.ExitCode)"
         }
         "PASS $case"

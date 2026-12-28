@@ -69,25 +69,11 @@ Les trois modes du panneau **Direct** partagent le même moteur de traitement. L
 | Shaders | Cible `cs_5_1`. CMake précompile [la synthèse](../src/synthesis.hlsl) avec `fxc.exe` du SDK Windows. Le code généré dans `synthesis_cs.hpp` est intégré au binaire. Les autres shaders utilisent `D3DCompile`. |
 | Intégration | API NGX 0x15, fonctionnalité 18, Dear ImGui 1.91.9b |
 
-L’inventaire initial des archives privées hors dépôt s’est fait en lecture seule. Les empreintes portent sur les fichiers décompressés. Les [essais J1](BANC.md) documentent ensuite le chargement effectif de la variante retenue.
+Les [essais J1](BANC.md) sur RTX 4090 utilisaient la DLL communautaire 310.8.0.0. L’archive publique 1.4 exige [l’empreinte de cette DLL](https://github.com/therealshulgin/dlss5it/blob/v1.4/README.md#add-your-own-dll). Dans les sources actuelles, la compatibilité dépend du format x64 et de la [prise en charge de NGX D3D12 pour la fonctionnalité 18](#modele). Aucune liste de versions ni d’empreintes n’est nécessaire.
 
-| Archive abrégée | Fichier | Version | Utilisation |
-|---|---|---|---|
-| `Renodx Dlss5 for 20-30-40-50…rar` | `nvngx_dlssnr.dll` | 310.8.0.0 | Variante communautaire utilisée localement sur la 4090 |
-| `Streamline…zip` | `streamline/nvngx_dlssnr.dll` | 310.8.0.0 | Variante distincte exclue par le contrôle d’empreinte |
-| `Streamline…zip` | `streamline/sl.dlss_nr.dll` | 2.13.0.0 | Plugin absent du chemin d’exécution |
-| `Dlss5 For Rtx 40…rar` | `renodx-dlss5.addon64` | 0.2026.827.2036 | Module ReShade inutilisé |
+Le [contrôle du fichier](../src/model_file.cpp) résout le chemin canonique, exige le nom `nvngx_dlssnr.dll` et vérifie l’en-tête PE x64. Le fichier reste ouvert durant la session avec partage en lecture seule. Le journal conserve l’empreinte SHA-256 et le statut Authenticode obtenu depuis le cache local pour identifier la DLL lors des essais. Ces informations servent uniquement au diagnostic. La DLL exécute du code dans le processus de DLSS5IT.
 
-Les deux DLL de même nom mesurent 165 840 496 octets. Leurs SHA-256 permettent de les distinguer.
-
-```text
-RAR communautaire   8270b350cd82de5ce89806872cdd6b6a9249b80836b91bbeb3573470744cc206
-ZIP Streamline      e16bcf15e16e13f527491cdf7845b2fe6521a738d8f7c9c721866a8496e1fc8e
-```
-
-Le [contrôle du fichier](../src/model_file.cpp) résout le chemin canonique, exige le nom `nvngx_dlssnr.dll`, ouvre le fichier avec partage en lecture seule et vérifie l’empreinte communautaire puis l’en-tête PE x64. Le fichier reste ouvert durant la session. Le contrôle Authenticode utilise le cache local sans requête de révocation et consigne `HashMismatch` pour cette DLL modifiée. L’empreinte établit l’identité du fichier. Elle ne garantit pas sa sûreté.
-
-L’interface recherche la racine en remontant depuis l’exécutable jusqu’à `local/model/nvngx_dlssnr.dll` ou `tools/lab.ps1`. Le banc accepte un chemin explicite via `--model`. [get-ngx.ps1](../tools/get-ngx.ps1) et [get-imgui.ps1](../tools/get-imgui.ps1) vérifient les dépendances de compilation dans `local/`. Le modèle est fourni séparément et reste hors Git.
+Le modèle reste privé dans `local/model/nvngx_dlssnr.dll`. Pour une compilation sous `build/`, la racine du dépôt contient `CMakeLists.txt` et `tools/lab.ps1`. Le banc accepte un chemin explicite via `--model`. [get-ngx.ps1](../tools/get-ngx.ps1) et [get-imgui.ps1](../tools/get-imgui.ps1) vérifient les dépendances de compilation dans `local/`. Aucun script ne télécharge le modèle.
 
 ### Origine des choix techniques
 
@@ -216,7 +202,7 @@ Les essais initiaux ont relevé `0xBAD00002` à l’initialisation depuis le pro
 Le Studio charge le modèle à la première évaluation. L’effet désactivé présente explicitement la capture témoin. Une erreur de chargement est signalée à l’utilisateur. Le projet ne simule aucune passe neuronale.
 
 1. L’hôte initialise NGX par `NVSDK_NGX_D3D12_Init_with_ProjectID` avec le moteur personnalisé `dlss5it-1.4` et l’identifiant `6146f5c2-6180-4b79-9c46-a10897749730`. La [version du projet CMake](../CMakeLists.txt) détermine à la fois ce suffixe et la version affichée par Windows pour les exécutables et l’adaptateur. `AllocateParameters` fournit le bloc de paramètres.
-2. Il ouvre la DLL vérifiée par son chemin absolu avec `LoadLibraryExW` et `LOAD_LIBRARY_SEARCH_SYSTEM32`, puis appelle ses exports D3D12 `Init_Ext` et `CreateFeature` pour `NVSDK_NGX_Feature_Reserved18`. La création demande `Balanced`, `DLSSNR.Hint.Render.Preset = 1`, `Upscaling = 0` et des rapports d’échelle de 1.
+2. Il ouvre la DLL locale par son chemin absolu avec `LoadLibraryExW` et `LOAD_LIBRARY_SEARCH_SYSTEM32`. L’adaptateur utilise cinq fonctions `NVSDK_NGX_D3D12_*` de la DLL, `Init_Ext`, `CreateFeature`, `EvaluateFeature`, `ReleaseFeature` et `Shutdown1`. La création de `NVSDK_NGX_Feature_Reserved18` demande `Balanced`, `DLSSNR.Hint.Render.Preset = 1`, `Upscaling = 0` et des rapports d’échelle de 1.
 3. `EvaluateFeature` réutilise le même objet tant que la capacité reste stable. En mode automatique, le plafond manuel fixe la capacité. Les changements de palier recréent les textures de travail et réinitialisent l’historique. Un changement de capacité recrée aussi la fonctionnalité.
 4. À la fermeture, le module NR traite `ReleaseFeature` et `Shutdown1` avant son déchargement. Le noyau NGX gère séparément `DestroyParameters` et son propre `Shutdown1`. Le journal conserve les codes de retour.
 
@@ -234,7 +220,7 @@ Les clés suivantes portent le préfixe `DLSSNR.`. Les quatre textures utilisent
 | `Enabled`, `UICorrection` | 1 et 0 |
 | `Reset` | 1 au démarrage d’une série, après invalidation ou pour chaque passe sans historique temporel |
 
-Ce contrat expérimental est propre à la DLL identifiée. L’hôte ne transmet ni masque de contrôle local ni paramètre spécifique à la peau. La profondeur uniforme ne renseigne ni les distances ni les occultations. Le texte et les éléments du HUD font partie de la couleur soumise au modèle.
+Les essais décrivent les paramètres de la DLL utilisée pour les mesures. D’autres versions peuvent les interpréter différemment. L’hôte ne transmet ni masque de contrôle local ni paramètre spécifique à la peau. La profondeur uniforme ne renseigne ni les distances ni les occultations. Le texte et les éléments du HUD font partie de la couleur soumise au modèle.
 
 ### Mouvement et coupes
 
@@ -375,7 +361,7 @@ Les fichiers `runs/bench-*/frames.csv` et `resources.csv` alimentent [report-ben
 
 | Incident | Comportement et action possible |
 |---|---|
-| DLL absente, variante inconnue ou erreur NR | L’initialisation ou l’évaluation s’arrête avec un diagnostic. Vérifier le fichier local, son empreinte et la présence de l’hôte à côté de l’exécutable. Le témoin reste un choix explicite. |
+| DLL absente, incompatible ou erreur NR | Vérifier le chemin, le format x64, les fonctions NGX et la présence de l’hôte à côté de l’exécutable. Si l’échec suit un changement de DLL, fermer l’application et rétablir le modèle précédent. |
 | Capture interrompue | Si le périphérique est encore valide, le moteur tente de rouvrir la même source après 250, 500 puis 750 ms. Une trame exploitable remet le compteur d’échecs à zéro. |
 | Attente de la première présentation | Le panneau contrôle une limite de 20 s hors suspension, renouvelée si une série progresse. Une image déjà valide sur une source immobile peut rester affichée. |
 | Perte du périphérique D3D12 | Si `GetDeviceRemovedReason` signale la perte, **Réinitialiser le moteur** recrée les ressources graphiques sur le fil de travail. Relancer ensuite la capture. Une défaillance du rendu D3D11 du panneau peut imposer de relancer l’application. |

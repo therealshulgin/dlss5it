@@ -2,6 +2,14 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+## Après la 1.4 · Chargement des modèles communautaires
+
+Le [contrôle de fichier](../tests/bench_tests.cpp) distingue deux empreintes et accepte les deux en-têtes x64. Il refuse un fichier absent ou tronqué, une architecture incorrecte et un exécutable sans indicateur DLL. Le fichier ouvert reste protégé contre l’écriture pendant la session. Ces contrôles s’exécutent sans charger de modèle.
+
+La suite automatisée passe 20 tests sur 20, dont 11 sur GPU. Les [sept cas de démarrage](../tests/startup_dlls.ps1) passent deux fois, y compris avec une DLL leurre dans un dossier parent. Les essais interactifs `--missing-test` et `--variant-test` vérifient que l’image originale et le panneau restent accessibles après un échec. La [DLL de test](../tests/incomplete_model.cpp) omet volontairement `NVSDK_NGX_D3D12_CreateFeature`. L’adaptateur signale cette fonction avant d’appeler `Init_Ext`.
+
+Deux DLL communautaires d’empreintes différentes ont initialisé la fonctionnalité 18 et produit des images sur RTX 4090, en 720p, 1080p et 1440p. Le changement de DLL s’est fait entre processus. Ces essais hors écran ne garantissent pas la compatibilité d’une autre version. Les refus sur empreinte mentionnés dans les rapports historiques ci-dessous décrivent les anciennes versions.
+
 <a id="version-1-4"></a>
 
 ## 1.4 · État des contrôles locaux

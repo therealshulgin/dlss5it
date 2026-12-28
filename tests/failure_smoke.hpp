@@ -1,5 +1,5 @@
 // Check the production model validator at the first user request. A missing
-// or unexpected file may not turn into a successful frame or a visible lens.
+// or incompatible file may not turn into a successful frame or a visible lens.
 struct FailureSmoke {
     std::ofstream log;
     ULONGLONG start=GetTickCount64();
@@ -18,10 +18,10 @@ struct FailureSmoke {
         } else if (phase==1 && !s.error.empty()) {
             if (s.live || s.running || s.step || !s.original || s.original!=s.image)
                 throw std::runtime_error("Unexpected result on model error");
-            const auto signature=wrong ? "e16bcf15e16e13f527491cdf7845b2fe6521a738d8f7c9c721866a8496e1fc8e"
+            const auto signature=wrong ? "Missing export: NVSDK_NGX_D3D12_CreateFeature"
                                        : "Cannot resolve model file";
             if (s.error.find(signature)==std::string::npos) throw std::runtime_error(s.error);
-            log<<"Rejected before loading: "<<s.error<<'\n';
+            log<<"Rejected before inference: "<<s.error<<'\n';
             p.request({Task::Demo,0});
             ++phase;
         } else if (phase==2 && s.source=="Mire" && s.error.empty()) {

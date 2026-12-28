@@ -17,7 +17,7 @@ La 1.4 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce f
 ## Installer la version 1.4
 
 1. Télécharger [DLSS5IT-1.4-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
-2. [Vérifier et ajouter son propre modèle](../README.md#add-your-own-dll) dans `local\model\nvngx_dlssnr.dll` à partir de ce dossier. Le modèle reste à fournir séparément. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`.
+2. [Vérifier l’empreinte exigée par l’archive 1.4](https://github.com/therealshulgin/dlss5it/blob/v1.4/README.md#add-your-own-dll) et placer son propre modèle dans `local\model\nvngx_dlssnr.dll` à partir de ce dossier. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`.
 3. Ouvrir **DLSS5IT.exe**. Le [premier essai](#premier-essai-en-une-minute) fonctionne avec la capture Windows, sans modifier le jeu.
 
 **Mise à jour depuis la 1.3.** Fermer DLSS5IT avant de remplacer les fichiers. Conserver le dossier `local` ou copier le modèle privé et `local/preferences-v6.txt` aux mêmes emplacements dans le nouveau dossier. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.4.
@@ -36,9 +36,15 @@ DLSS5IT regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’im
 Avant d’ouvrir le panneau, DLSS5IT réunit dans une seule alerte les chemins complets des fichiers manquants. Le message suit la langue enregistrée dans les préférences.
 
 - **Adaptateur manquant**. Remettre `lens-nvngx.dll` à côté de `DLSS5IT.exe` depuis la même archive, puis cliquer sur **Réessayer**. Si le fichier est présent mais incompatible, fermer l’application et extraire à nouveau la paire.
-- **Modèle manquant**. Placer son propre `nvngx_dlssnr.dll` au chemin indiqué. Si seul le modèle manque, **OK** ouvre le panneau. Le modèle peut être ajouté avant le premier calcul, sans redémarrage. DLSS5IT vérifie son empreinte avant de le charger.
+- **Modèle manquant**. Placer son propre `nvngx_dlssnr.dll` au chemin indiqué. Si seul le modèle manque, **OK** ouvre le panneau. Le modèle peut être ajouté avant le premier calcul, sans redémarrage.
 
 Le contrôle porte sur ces deux fichiers. Windows gère les bibliothèques Visual C++ avant le lancement. Les composants facultatifs pour Optical Flow ou ReShade peuvent rester absents. Seul le modèle est à fournir. La [génération d’images locale](CADENCE.md) fonctionne avec le traitement neuronal actif, sans DLL supplémentaire.
+
+### Changer de modèle communautaire
+
+Pour utiliser une autre version du modèle, [compiler les sources actuelles](../README.md#build). L’archive publique 1.4 accepte uniquement le modèle testé lors de sa publication.
+
+Fermer DLSS5IT, remplacer `local\model\nvngx_dlssnr.dll` à la racine du dépôt puis relancer l’application. Au premier calcul, DLSS5IT charge automatiquement la DLL choisie, sans confirmation ni liste de versions autorisées. Elle doit être au format x64 et prendre en charge la [fonctionnalité 18 de NGX sous D3D12](TECHNIQUE.md#modele). La DLL exécute du code dans l’application. Utiliser une source de confiance.
 
 ### Régler la cadence
 
@@ -205,7 +211,7 @@ Les images du bureau restent en mémoire, sauf export volontaire. Les journaux d
 ### En cas de problème
 
 - **Écran noir ou contenu absent** · Arrêter par Ctrl + Alt + X. Vérifier la compatibilité avec la capture Windows et choisir une application fenêtrée non protégée.
-- **Fichier manquant ou empreinte inattendue** · Vérifier la présence et l’empreinte de `local/model/nvngx_dlssnr.dll` avec [l’inventaire](TECHNIQUE.md#inventaire). La variante Streamline du même nom est distincte. Relancer le calcul avec le fichier local retenu.
+- **Fichier manquant ou incompatible** · Vérifier le chemin indiqué, le format x64 et les fonctions NGX requises. En cas d’erreur au premier calcul, fermer DLSS5IT et rétablir le modèle qui fonctionnait.
 - **Capture interrompue** · Le traitement tente de reconnecter la même source. Si elle reste indisponible, la lentille se ferme. Restaurer la fenêtre puis relancer.
 - **Périphérique graphique indisponible** · Utiliser **Réinitialiser le moteur** si le panneau le propose. Si le panneau lui-même a perdu le périphérique, rouvrir l’application.
 
@@ -221,7 +227,7 @@ Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit C
 .\build\Release-ON\Release\DLSS5IT.exe
 ```
 
-Le build interactif utilise Dear ImGui 1.91.9b. Le script vérifie le SHA-256 de l’archive et conserve ses sources sous `local/`. Le modèle communautaire reste dans `local/model/nvngx_dlssnr.dll`. Seule [l’empreinte retenue localement](TECHNIQUE.md#inventaire) est admise. Cette DLL modifiée signale `HashMismatch` au contrôle Authenticode. Les scripts ne téléchargent pas le modèle et n’installent rien dans le jeu. Les tests CTest du build ne chargent pas cette DLL.
+Le build interactif utilise Dear ImGui 1.91.9b. Le script vérifie le SHA-256 de l’archive et conserve ses sources sous `local/`. Pour le modèle, [l’empreinte et le statut Authenticode](TECHNIQUE.md#inventaire) servent uniquement au diagnostic. Les scripts ne téléchargent pas le modèle et n’installent rien dans le jeu. Les tests CTest du build ne chargent pas cette DLL.
 
 Pour exercer aussi l’inférence locale et les fenêtres de test, fermer toute autre lentille et laisser le bureau disponible. Les tests graphiques font apparaître brièvement des fenêtres. Lancer les commandes séparément pour lire le journal de chacun.
 

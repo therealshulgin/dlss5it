@@ -12,8 +12,6 @@
 namespace lens {
 namespace {
 
-constexpr auto expectedHash = "8270b350cd82de5ce89806872cdd6b6a9249b80836b91bbeb3573470744cc206";
-
 void checkHash(NTSTATUS status) {
     if (status < 0) {
         throw std::runtime_error(std::format("CNG SHA-256 failed (NTSTATUS 0x{:08X})",
@@ -115,14 +113,14 @@ ModelFile::ModelFile(const std::filesystem::path& path) {
         throw std::runtime_error(std::format("Cannot open model file (Win32 {})", GetLastError()));
     }
     file_.reset(raw);
-    const auto digest = sha256(file_.get());
-    if (digest != expectedHash) {
-        throw std::runtime_error("Unexpected model file SHA-256: " + digest);
-    }
     checkPe(file_.get());
 
-    // The pinned community build is modified. Report its actual trust result
-    // separately from the exact digest match, which only establishes identity.
+    // Identify the local build in logs. Compatibility depends on the NGX API,
+    // independent of the file version, digest and Authenticode status.
+    LARGE_INTEGER start{};
+    if (!SetFilePointerEx(file_.get(), start, nullptr, FILE_BEGIN))
+        throw std::runtime_error(std::format("Cannot read model file (Win32 {})", GetLastError()));
+    const auto digest = sha256(file_.get());
     const auto utf8 = path_.u8string();
     info_ = std::format("{} | SHA-256 {} | x64 PE | Authenticode {}",
                         reinterpret_cast<const char*>(utf8.c_str()), digest,

@@ -94,7 +94,7 @@ On **Windows 11 x64**, DLSS5IT should work with **GeForce RTX 40 Series and newe
 ## Get started on Windows
 
 1. Download **DLSS5IT-1.4-windows-x64.zip** from the [1.4 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) and extract it to a writable folder. The ZIP includes Optical Flow, a sample GPU source and an optional ReShade add-on.
-2. [Verify your model](#add-your-own-dll) and place it in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
+2. [Check the model required by the 1.4 ZIP](https://github.com/therealshulgin/dlss5it/blob/v1.4/README.md#add-your-own-dll) and place it in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
 3. Open **DLSS5IT.exe** and try the [floating window](#floating-window). If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 **Missing a DLL?** The startup dialog lists missing files and their full paths. Restore `lens-nvngx.dll` from the matching ZIP and select **Retry**. If only `nvngx_dlssnr.dll` is missing, select **OK** to open the panel. You can add your model before starting neural rendering. The built-in frame generator uses local D3D12 interpolation and needs no extra DLL.
@@ -174,27 +174,15 @@ For a controlled test, [set up Gate Run](docs/FLUX-GPU.md#gate-run) in a separat
 
 ## Add your own DLL
 
-The [loader](src/model_file.cpp) accepts a single x64 build of `nvngx_dlssnr.dll` (file version `310.8.0.0`). Other files can have the same name and version. The **SHA-256 must match**.
+**[Build from the current source](#build) to use other community versions.** The published 1.4 ZIP still requires a model with [this specific SHA-256](https://github.com/therealshulgin/dlss5it/blob/v1.4/README.md#add-your-own-dll).
 
-**Use a copy you trust and are authorized to use.** The tested community build is modified. Windows reports an Authenticode `HashMismatch`. A matching SHA-256 identifies the exact file tested here. It cannot establish that the file is safe.
+1. Close DLSS5IT. Create `local\model\` at the repository root if needed.
+2. Place your chosen x64 DLL there as **`nvngx_dlssnr.dll`**, replacing any previous copy. Keep the matching `lens-nvngx.dll` adapter beside `DLSS5IT.exe`.
+3. Reopen DLSS5IT and start neural rendering. The app loads the file automatically on first use. Switching models requires no rebuild or confirmation.
 
-1. Open PowerShell in the extracted app folder or the repository root. Create the private model directory if needed.
-   ```powershell
-   New-Item -ItemType Directory -Force -Path .\local\model | Out-Null
-   ```
-2. Copy your own file to **`local\model\nvngx_dlssnr.dll`**. The project's adapter, `lens-nvngx.dll`, stays next to the executable.
-3. Check the model before launching.
-   ```powershell
-   Get-FileHash -LiteralPath .\local\model\nvngx_dlssnr.dll -Algorithm SHA256
-   ```
+The DLL must support the [NGX D3D12 interface for feature 18](docs/TECHNIQUE.md#modele). The [loader](src/model_file.cpp) records SHA-256 and Authenticode status for diagnostics. It has no version or hash allowlist. Compatibility can vary by GPU and driver.
 
-Compare the result with this SHA-256 value. Uppercase and lowercase letters are equivalent.
-
-```text
-8270b350cd82de5ce89806872cdd6b6a9249b80836b91bbeb3573470744cc206
-```
-
-If the digest differs, stop here. The loader will reject that file. Keep the model private and out of commits, release archives and issue attachments.
+**Only use a DLL from a source you trust.** Its code runs inside DLSS5IT. Keep your copy out of commits, release archives and issue attachments.
 
 The Windows ZIP puts the app and its adapter at the top level. A source build uses this layout instead.
 
