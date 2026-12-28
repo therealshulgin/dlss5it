@@ -4,6 +4,8 @@
 
 ## Kit R3 · Essai combiné de 2× à 6×
 
+**[Résultat sur la RTX 3080 Laptop](VALIDATION.md#r3-3080).** La mire avec SM86 confirme tous les facteurs fixes de 2× à 6×. Le premier essai Live a été ignoré faute de modèle au chemin attendu. Si `diagnostic-6x.txt` indique `missing_model`, ouvrir le dossier contenant `native-fg-live.exe`, y créer `local/model/` si nécessaire et y copier son propre `nvngx_dlssnr.dll`. Relancer le même exécutable avec le kit déjà installé.
+
 Sur le portable, fermer DLSS5IT puis extraire la mise à jour `DLSS5IT-6x-R3-update.zip` directement dans le dossier `SM86` du kit précédent. Sauvegarder les éventuels réglages personnalisés avant de remplacer les sept fichiers. Pour repartir de zéro, utiliser le kit complet `DLSS5IT-6x-R3-SM86.zip` dans un dossier séparé. Ajouter le modèle privé dans `SM86/local/model/nvngx_dlssnr.dll`. Les deux archives en sont dépourvues.
 
 **Double-cliquer sur `native-fg-live.exe`**, garder les fenêtres de test au premier plan et attendre le bilan. L’option `--report-only` supprime la boîte finale pour les tests automatisés. Lire [les instructions du kit](kit-6x.txt) pour les détails. Les rapports R2 restent intacts.

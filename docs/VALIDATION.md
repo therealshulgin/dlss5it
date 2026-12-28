@@ -2,6 +2,25 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="r3-3080"></a>
+## RTX 3080 Laptop · R3 avec SM86 sur mire
+
+Le rapport combiné contient la même mesure que `diagnostic-mire-6x.txt`. Il s’agit d’un seul passage sur la mire D3D12 de 960 × 540. Le pilote 621.24 et la planification matérielle active sont identiques à R2. Le chargeur, le module SM86 et le plugin DLSS-G ont été détectés. Avec `extra_limit=5`, Streamline annonce cinq images supplémentaires et `dynamic=1`. Le [banc](../tests/native_fg_tests.cpp) demande uniquement des facteurs fixes.
+
+Après 20 images de chauffe par palier, les 90 entrées de chaque série ont toutes atteint le facteur demandé, sans erreur signalée. Les deux débits correspondent aux compteurs divisés par la durée de la même série.
+
+| Facteur fixe | Durée (s) | Entrées/s | Présentations signalées | Présentations/s |
+|---|---:|---:|---:|---:|
+| 2× | 3,09385 | 29,09 | 180 | 58,18 |
+| 3× | 3,09209 | 29,11 | 270 | 87,32 |
+| 4× | 3,08693 | 29,16 | 360 | 116,62 |
+| 5× | 3,71499 | 24,23 | 450 | 121,13 |
+| 6× | 4,45696 | 20,19 | 540 | 121,16 |
+
+Le passage de 5× à 6× n’ajoute que 0,03 présentation/s. À 4×, la mire conserve près de 30 entrées/s et atteint déjà 116,62 présentations/s. À 6×, la cadence d’entrée baisse de 30,7 % par rapport à 4×. La boucle vise 30 entrées/s et inclut l’attente de cadence. Ces mesures n’identifient pas la cause du plateau et ne mesurent ni la latence ni le balayage de l’écran.
+
+**Live reste à mesurer.** Le rapport indique `SKIPPED reason=missing_model` avant les deux captures. Le [banc Live](../tests/native_fg_live.cpp) cherche `local/model/nvngx_dlssnr.dll` à partir du dossier de `native-fg-live.exe`. Le journal SM86 est signalé présent, son contenu reste à vérifier. Aucun essai de facteur dynamique n’a été réalisé.
+
 ## Kit R3 · Contrôle de la mise à jour sur RTX 4090
 
 Le [banc combiné](DLSS-G.md) a été exécuté après extraction de la mise à jour dans une copie isolée du kit témoin sans extension SM86. La configuration autorisait cinq images supplémentaires. Le SDK en annonçait une seule. Le rapport a marqué les paliers de 3× à 6× `SKIPPED reason=runtime_limit` dans les trois séries. La boîte finale est restée ouverte jusqu’à sa fermeture.
@@ -12,7 +31,7 @@ Le [banc combiné](DLSS-G.md) a été exécuté après extraction de la mise à 
 | Orbit avec partage GPU | 60 | 60 | 120 | 60 | 0 |
 | Orbit avec capture Windows | 60 | 60 | 120 | 60 | 0 |
 
-Les deux témoins Live sans génération ont traité 30 images chacun. Aucune interpolation locale n’est intervenue. Sans modèle privé, la mire a confirmé 2× et Live a indiqué `missing_model` avec un bilan incomplet. Les 21 tests CTest passent, dont la protection contre un ancien rapport 6× et les [contrôles de compteurs](../tests/bench_tests.cpp) simulant des facteurs 2× à 6×. Les mesures sur le portable avec R3 restent à obtenir.
+Les deux témoins Live sans génération ont traité 30 images chacun. Aucune interpolation locale n’est intervenue. Sans modèle privé, la mire a confirmé 2× et Live a indiqué `missing_model` avec un bilan incomplet. Les 21 tests CTest passent, dont la protection contre un ancien rapport 6× et les [contrôles de compteurs](../tests/bench_tests.cpp) simulant des facteurs 2× à 6×.
 
 <a id="rtx-3080-laptop"></a>
 ## RTX 3080 Laptop · Comparaison des rapports R2
@@ -26,7 +45,7 @@ Les deux rapports fournis par le testeur identifient la même RTX 3080 Laptop de
 
 Les 90 entrées mesurées ont chacune donné deux présentations selon Streamline, sans erreur. La durée de 3,09465 s correspond à 29,08 entrées/s et 58,16 présentations signalées/s. La mire vise 30 entrées/s. Cette mesure ne détermine ni le débit maximal ni la latence ni le nombre d’images visibles sur la dalle.
 
-Le rapport SM86 indique `extra_limit=1`, `max=2` et `dynamic=0`. La limite configurée entre dans le [calcul du maximum](../src/fg_compat.hpp). La capacité au-delà de 2× fixe reste inconnue et le runtime n’annonce pas de MFG dynamique. Le rapport détecte le fichier journal SM86 sans en lire le contenu. L’identité du moteur utilisé et le fonctionnement avec le modèle réel dans Live restent à vérifier.
+Le rapport SM86 de R2 indique `extra_limit=1`, `max=2` et `dynamic=0`. La limite configurée entre dans le [calcul du maximum](../src/fg_compat.hpp). Le [passage R3](#r3-3080) a ensuite testé les facteurs fixes jusqu’à 6×.
 
 ## Kit portable RTX 30 · Contrôle sur RTX 4090
 
