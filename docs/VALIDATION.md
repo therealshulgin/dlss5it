@@ -4,7 +4,9 @@
 
 <a id="version-1-4"></a>
 
-## 1.4 · Premiers contrôles locaux
+## 1.4 · État des contrôles locaux
+
+**Référence pour la [prochaine revue adverse](../ROADMAP.md#revue-1-4) — `67e8c6f`, 28 décembre 2026.** Les contrôles ci-dessous précèdent la contre-revue. Les essais sur THE FINALS ont été réalisés avant l’intégration du rendu découplé.
 
 Deux compilations x64 Release sous MSVC avec NGX, Studio, Optical Flow, Vulkan et l’extension ReShade. La compilation de test active `BUILD_TESTING`. La compilation à essayer dans `build/1.4-Local/Release` le désactive. Les binaires et le modèle restent hors Git.
 
@@ -16,13 +18,16 @@ La version 1.4 a été vérifiée sur l’application, l’adaptateur, la source
 | [Démarrage](../tests/startup_dlls.ps1) | 7/7 | Deux fichiers absents, adaptateur seul absent, modèle seul absent, nouvelle tentative, fichier invalide, fichiers présents, adaptateur 1.3 avec exécutable 1.4. Fichiers factices dans des dossiers isolés. |
 | [Profils](PROFILS.md) | Scénario panneau réussi | Trois emplacements, association explicite, relecture après changement de titre, réglages globaux préservés, suppression sans démarrer la capture. L’alternance entre deux applications utilise des identités simulées dans CTest. |
 | [Panneau compact](../tests/design_test.hpp) | Clics et export réussis | Langues, raccourci, cadence, options expérimentales, ouverture du graphique, export et fermeture. Les 80 lignes de la vérification d’interface sont synthétiques. |
-| [Découplage](../tests/live_worker_tests.cpp) | Retard contrôlé et pixels vérifiés | Modèle de test bloqué, quatre captures visibles avant libération, correction déplacée à 50 ms, expiration après 150 ms, horodatages répétés, ancienne source en erreur, erreur active, image fixe, interruption de 100 passes, gel puis reprise sans recréer le moteur. |
+| [Découplage](../tests/live_worker_tests.cpp) | Quatre répétitions consécutives de `gpu-live-worker` réussies | Modèle de test bloqué, quatre captures présentées en mémoire avant libération, correction déplacée à 50 ms, expiration après 150 ms, horodatages répétés, ancienne source en erreur, erreur active, image fixe, interruption de 100 passes, gel puis reprise sans recréer le moteur. |
 | [Génération](../tests/synthesis_tests.cpp) | 50 positions sur champs discontinus et 15 fractions de 2× à 6× | Barres, diagonales, fond révélé, détails fixes, protection du HUD au pixel près, vecteurs invalides et grille réduite. Les tests de cadence couvrent le budget Auto et fixe. Le moteur de test vérifie l’abandon des intermédiaires lorsqu’une capture attend. |
 | [Banc de cadence](CADENCE.md#validation-14) | Vérifié en 1080p avec le modèle local | Capture Windows, partage GPU, retour en synchrone et sorties DXGI de test pour les trois cadrages. Envoi à DXGI sans comptage des images réellement visibles à l’écran. |
+| [Orbit avec et sans découplage](PIPELINE.md#orbit-decouple) | Quatre séries de 540 marqueurs à 1080p et 60 Hz | Une passe, sans génération. Les deux séries découplées ont chacune 540 corrections sur 540 captures. Entre les appels à `Present`, 151/540 sous 20 ms en capture Windows découplée et 540/540 en GPU direct découplé. |
 | [Comparaison 1080p](PIPELINE.md#essai) | 24 séries de 100 images | Modèle privé, fenêtre Orbit animée, une passe, deux entrées et deux voies. Les distributions courtes ne justifient pas un changement du réglage par défaut. |
 | [Profondeur](PROFONDEUR.md) | Aucun écart FP16 sur les trois séquences en variant uniquement la profondeur | Modèle privé à 512 × 512. Image fixe et panoramique, occultations entre deux plans, parallaxe entre trois plans, trois styles et deux réglages du masque. La suppression de l’historique sert de témoin positif. |
 
-**Complément 1.4.** Le [banc Orbit](PIPELINE.md#orbit) associe chaque image aux deux appels à `Present` par un marqueur. Les trois configurations longues totalisent 32 409 images sans code manqué dans les blocs. Les trois séquences du [banc de profondeur](PROFONDEUR.md) et les deux évaluations de contrôle vérifient 320 liaisons de texture avec la DLL locale. Après regroupement de la profondeur et de la première passe, les contrôles à 1080p portent sur six séries de 540 images, dont deux en capture Windows avec la 1.4.
+**Précautions de reproduction.** Sur une image réécrite à horodatage égal, le test attend la publication effective de la correction. Le calcul suivant peut déjà avoir démarré à cet instant. Pour les mesures à froid, séparer le temps de chargement du modèle des débits après chauffe. Une série qui ne présente que la source brute ne permet pas de conclure sur le rendu découplé.
+
+**Essais antérieurs au découplage.** Le [banc Orbit](PIPELINE.md#orbit) associe chaque image aux deux appels à `Present` par un marqueur. Les trois configurations longues totalisent 32 409 images sans code manqué dans les blocs. Les trois séquences du [banc de profondeur](PROFONDEUR.md) et les deux évaluations de contrôle vérifient 320 liaisons de texture avec la DLL locale. Après regroupement de la profondeur et de la première passe, les contrôles à 1080p portent sur six séries de 540 images, dont deux en capture Windows avec la 1.4.
 
 Six séries supplémentaires de 540 images séparent le temps de lecture et le traitement après acquisition à deux intervalles DXGI, puis avec la source limitée à 30 images/s. Le [lecteur des traces Orbit](../tools/orbit-report.ps1) a rejeté sept cas de corruption simulés localement. Les cas couverts sont un changement d’intervalle DXGI en cours de bloc, une durée non finie, une durée négative, un marqueur répété, un bloc hors séquence, une fréquence invalide et une série tronquée.
 
@@ -30,6 +35,7 @@ Depuis la racine du dépôt sous PowerShell 7, les commandes suivantes supposent
 
 ```powershell
 ctest --test-dir build/1.4-Tests -C Release --output-on-failure
+ctest --test-dir build/1.4-Tests -C Release -R '^gpu-live-worker$' --repeat until-fail:4 --output-on-failure
 .\tests\startup_dlls.ps1 -Bin build/1.4-Local/Release -IncompatibleBin build/dist-1.3/windows-x64
 ```
 

@@ -14,7 +14,7 @@ La capture Windows fonctionne dans les trois modes sans extension. Pour essayer 
 
 Les essais de [comparaison dans Direct](VALIDATION.md#comparaison-live) couvrent les trois modes. Les essais [DirectX 11](VALIDATION.md#jeu-d3d11), [DirectX 12 et Vulkan](VALIDATION.md#jeux-explicites) utilisent le jeu de test Gate Run sur RTX 4090.
 
-**Essai local 1.4.** Le [terrain d’entraînement de THE FINALS](LATENCE.md#jeux-reels) fonctionne en suivi de fenêtre via la capture Windows, en 4K sans bordure sur RTX 4090. Le traitement à 100 % descend à environ 21 images/s sur la scène testée. Commencer à 50 % sur une source 4K. L’essai exclut les extensions dans le jeu, les parties publiques et la capture GPU directe.
+**Essai local 1.4 avant découplage.** Le [terrain d’entraînement de THE FINALS](LATENCE.md#jeux-reels) fonctionne en suivi de fenêtre via la capture Windows, en 4K sans bordure sur RTX 4090. Le traitement à 100 % descend à environ 21 images/s sur la scène testée. Commencer à 50 % sur une source 4K. L’essai exclut les extensions dans le jeu, les parties publiques et la capture GPU directe. Les [résultats du découplage sur Orbit](PIPELINE.md#orbit-decouple) restent à confirmer en jeu.
 
 Les [réglages de cadence](CADENCE.md) ont été testés sur des sources contrôlées. La génération d’images utilise l’interpolation D3D12 de DLSS5IT, sans DLL supplémentaire. À une taille interne de 64 × 64 exactement, une [protection](VALIDATION.md#stabilite) suspend le traitement neuronal. Augmenter l’échelle ou agrandir la source pour le rétablir.
 
