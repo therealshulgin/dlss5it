@@ -2,11 +2,25 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="rtx-3080-laptop"></a>
+## RTX 3080 Laptop · Comparaison des rapports R2
+
+Les deux rapports fournis par le testeur identifient la même RTX 3080 Laptop de 8 Go, Windows 10.0.26300, le pilote 621.24 et la planification GPU accélérée active. Le [diagnostic autonome](DLSS-G.md) utilise Streamline 2.14.16 et une mire D3D12 de 960 × 540 au premier plan. Les 20 premières images de chauffe sont exclues.
+
+| Configuration | Chargeur SM86 | Module SM86 | Plugin Streamline DLSS-G | Résultat |
+|---|---|---|---|---|
+| Témoin sans extension | Absent | Absent | Absent au relevé | `UNAVAILABLE` avant la mire, erreur 6 |
+| SM86, une image supplémentaire demandée | Présent | Présent | Présent | `EXTRA_PRESENTS`, 180 présentations pour 90 entrées |
+
+Les 90 entrées mesurées ont chacune donné deux présentations selon Streamline, sans erreur. La durée de 3,09465 s correspond à 29,08 entrées/s et 58,16 présentations signalées/s. La mire vise 30 entrées/s. Cette mesure ne détermine ni le débit maximal ni la latence ni le nombre d’images visibles sur la dalle.
+
+Le rapport SM86 indique `extra_limit=1`, `max=2` et `dynamic=0`. La limite configurée entre dans le [calcul du maximum](../src/fg_compat.hpp). La capacité au-delà de 2× fixe reste inconnue et le runtime n’annonce pas de MFG dynamique. Le rapport détecte le fichier journal SM86 sans en lire le contenu. L’identité du moteur utilisé et le fonctionnement avec le modèle réel dans Live restent à vérifier.
+
 ## Kit portable RTX 30 · Contrôle sur RTX 4090
 
 Le [kit de diagnostic](DLSS-G.md) décompressé dans un dossier isolé a identifié la RTX 4090 et son pilote puis signalé 180 présentations pour 90 entrées, sans erreur, sans jeu et sans modèle privé. Trois essais négatifs ont donné `UNAVAILABLE` tout en conservant l’identité du GPU dans le rapport. Les essais couvraient le SDK absent, la sélection de XeSS et une limite de six intermédiaires au lieu du maximum de cinq. Le contrôle 1080p avec Orbit et le modèle réel sur la 4090 reste à 120 présentations pour 60 entrées.
 
-Les [tests de sélection](../tests/bench_tests.cpp) couvrent les noms 3080 et 3080 Ti Laptop, le rejet de l’iGPU Intel, les multiplicateurs et les faux positifs de présentation. Le contrôle sur le portable et le chargement du mod communautaire restent à réaliser. Le ZIP n’inclut aucun mod.
+Les [tests de sélection](../tests/bench_tests.cpp) couvrent les noms 3080 et 3080 Ti Laptop, le rejet de l’iGPU Intel, les multiplicateurs et les faux positifs de présentation. Le contrôle sur la 4090 utilise le kit témoin sans mod.
 
 ## Prototype local NVIDIA DLSS-G
 
