@@ -741,6 +741,7 @@ uint64_t Capture::contentSerial() const { return impl_->contentSerial; }
 uint64_t Capture::dropped() const { return impl_->discarded+(impl_->reader ? impl_->reader->dropped() : 0); }
 bool Capture::directGpu() const { return bool(impl_->reader); }
 void Capture::waitForFrame(DWORD ms) const {
+    if (impl_->pending) return; // A frame was already drained during the GPU submission.
     if (impl_->reader) impl_->reader->waitForFrame(ms);
     else WaitForSingleObject(impl_->wake->event.get(),ms);
 }

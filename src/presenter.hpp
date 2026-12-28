@@ -44,6 +44,7 @@ public:
 
     ID3D12Resource* target(unsigned width, unsigned height) {
         if (w != width || h != height) {
+            if (gpu.pending()) throw std::logic_error("Cannot resize with a GPU submission in flight");
             verify(swap->ResizeBuffers(0, width, height, rgba, 0), "Taille de la lentille");
             surface = gpu.make(width,height,rgba,true);
             w = width;
@@ -54,7 +55,8 @@ public:
 
     // Intermediates are ephemeral. Keep the actual endpoint in surface for
     // screenshots, preview and the next interpolation pair.
-    double copy(ID3D12GraphicsCommandList* list,ID3D12Resource* frame=nullptr) {
+    [[nodiscard]] Gpu::Submission submit(ID3D12GraphicsCommandList* list,ID3D12Resource* frame=nullptr) {
+        if (gpu.pending()) throw std::logic_error("Presentation copy already in flight");
         if (!frame) frame=surface.Get();
         Texture back;
         verify(swap->GetBuffer(swap->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&back)), "Back buffer");
@@ -64,10 +66,15 @@ public:
         list->CopyResource(back.Get(), frame);
         transition(list, frame, D3D12_RESOURCE_STATE_COPY_SOURCE, ready);
         transition(list, back.Get(), D3D12_RESOURCE_STATE_COPY_DEST, ready);
-        return gpu.finish();
+        return gpu.submit(frame,back);
+    }
+
+    double copy(ID3D12GraphicsCommandList* list,ID3D12Resource* frame=nullptr) {
+        return submit(list,frame).wait();
     }
 
     bool flip() {
+        if (gpu.pending()) throw std::logic_error("Presentation requires a completed GPU submission");
         const auto hr=swap->Present(0,0);
         verify(hr, "Présentation");
         return hr==S_OK;

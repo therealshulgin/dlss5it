@@ -33,7 +33,7 @@ if ($DirectGpu -and ($Source.Count -ne 1 -or $Source[0] -ne 'video')) { throw 'D
 if ($VulkanMailbox -and ($Source -notcontains 'game' -or $GameApi -ne 'Vulkan')) { throw 'VulkanMailbox nécessite -Source game -GameApi Vulkan.' }
 if ($PSBoundParameters.ContainsKey('VulkanFps') -and !$VulkanMailbox) { throw 'VulkanFps nécessite -VulkanMailbox.' }
 if ($WindowsFirst -and !($CompareApp -and $DirectGpu)) { throw 'WindowsFirst nécessite -CompareApp et -DirectGpu.' }
-if ('gpu' -in $Source -and ($Check -or $Argument -notin '--gpu-source-test','--rate-test')) { throw 'Utiliser -Source gpu -Argument --gpu-source-test ou --rate-test.' }
+if ('gpu' -in $Source -and ($Check -or $Argument -notin '--gpu-source-test','--rate-test','--pipeline-test')) { throw 'Utiliser -Source gpu -Argument --gpu-source-test, --rate-test ou --pipeline-test.' }
 if ('game' -in $Source -and ($Check -or $Source.Count -ne 1 -or $Argument -notin '--game-capture-test','--game-benchmark' -or !$GameDirectory)) {
     throw 'Utiliser -Source game -Argument --game-capture-test ou --game-benchmark -GameDirectory <dossier de Gate Run avec ReShade>.'
 }
@@ -283,7 +283,7 @@ HideMenu = TRUE
             $window = [LensTestTarget]::Find($target.Id,$isEmulator)
         } until ($window -ne [IntPtr]::Zero -or [DateTime]::UtcNow -gt $limit)
         if ($window -eq [IntPtr]::Zero) {throw "Fenêtre $Kind absente"}
-        if ($Argument -ne '--rate-test') { $null = [LensTestTarget]::SetForegroundWindow($window) }
+        if ($Argument -notin '--rate-test','--pipeline-test') { $null = [LensTestTarget]::SetForegroundWindow($window) }
         Start-Sleep -Milliseconds $(if ($isEmulator) {1700} else {300})
         $target.Refresh()
         if ($target.HasExited) {throw "Cible fermée $($target.Id) code=$($target.ExitCode)"}

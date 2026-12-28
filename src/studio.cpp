@@ -1,5 +1,6 @@
 #include "studio.hpp"
 #include "nr_size.hpp"
+#include "depth.hpp"
 #include "adaptive_scale.hpp"
 #include "synthesis.hpp"
 #include "cadence.hpp"
@@ -43,6 +44,7 @@ bool different(const Settings& a, const Settings& b) {
 
 bool liveChanged(const Settings& a, const Settings& b) {
     return different(a,b) || a.scale != b.scale || a.effect != b.effect || a.livePasses != b.livePasses
+        || a.estimatedDepth!=b.estimatedDepth
         || (!a.liveLoop && (a.autoScale != b.autoScale || (a.autoScale && a.targetFps != b.targetFps)))
         // A loop never runs Half Rate or MFG. Changing presentation while
         // paused must not restart it because of a dormant cadence setting.
@@ -129,6 +131,7 @@ struct Studio::Worker {
     Viewport port;
     Gpu gpu{false};
     Blend mixer{gpu};
+    DepthEstimator depth{gpu};
     Motion motion{gpu};
     Stabilizer stabilizer{gpu};
     AdaptiveScale adaptive;
@@ -167,7 +170,16 @@ struct Studio::Worker {
     bool resetLive = true, redraw = false, previewPending = false;
     int64_t lastTime = 0;
     uint64_t lastContent = 0;
-    void forgetInput() { lastTime=0; lastContent=0; }
+    void forgetInput(bool keepLastRun=false) {
+        lastTime=0;
+        lastContent=0;
+        if (!keepLastRun) {
+            // Hide the previous source immediately, including while waiting
+            // for the first frame. Preserve the benchmark reader's queue.
+            std::scoped_lock lock(host.mutex_);
+            ++host.series_;
+        }
+    }
     Clock::time_point stats{}, mini{}, badgeUntil{};
     unsigned sampled = 0, sampledNeural = 0, sampledPresents = 0;
 
@@ -252,6 +264,8 @@ struct Studio::Worker {
 
     void endLive() {
         if (s.live) log << "live end frames=" << s.frames << '\n';
+        if (nr) nr->setDepth(nullptr);
+        depth.clear();
         grab.reset();
         motion.clear();
         stabilizer.clear();
@@ -273,7 +287,7 @@ struct Studio::Worker {
         reference.Reset();
         cachedPass = 0;
         resetLive = true;
-        forgetInput();
+        forgetInput(true);
         badgeUntil = {};
         previewPending = false;
 #ifdef LENS_STUDIO_PROBES
@@ -619,6 +633,10 @@ struct Studio::Worker {
         const int64_t stamp = grab->time100ns();
         const auto content=grab->contentSerial();
         const bool distinct = !lastContent || stamp!=lastTime;
+        const bool changedSeries=!lastContent || stamp<lastTime || resized || countChanged ||
+            liveChanged(config,used) || config.asyncGpu!=used.asyncGpu ||
+            config.compareLive!=used.compareLive || config.gain!=used.gain ||
+            config.protectHud!=used.protectHud || config.hud!=used.hud || config.hudCount!=used.hudCount;
         // WGC can replace the pixels of a frame without changing its time.
         // A translation alone leaves the serial intact. Neither adds to FPS.
         const bool newInput = distinct || content!=lastContent;
@@ -626,6 +644,8 @@ struct Studio::Worker {
         const auto acquiredAt=Clock::now();
         if (lastContent && stamp<lastTime) resetLive=true;
         const auto gpuStart=gpu.elapsedMs();
+        const auto waitsAtStart=gpu.waitMs();
+        const auto listsAtStart=gpu.submissions();
         const bool autoScale=config.autoScale && effect && !loop;
         const bool moving=effect && !loop && !s.frozen && !config.compareLive;
         const bool half=moving && config.halfRate;
@@ -672,7 +692,7 @@ struct Studio::Worker {
         bool cut=false;
         bool evaluated=false;
         MotionResult analysis;
-        double synthesisMs=0;
+        double synthesisMs=0, depthMs=0;
         s.motionMs=s.stabilityMs=0;
         s.hasVectors=s.stabilized=false;
         s.optical=config.optical && effect;
@@ -713,6 +733,14 @@ struct Studio::Worker {
                     synthesisMs=gpu.elapsedMs()-before;
                     s.ms=0;
                 } else {
+                    if (config.estimatedDepth) {
+                        const auto before=gpu.elapsedMs();
+                        nr->setDepth(depth.estimate(raw,s.width,s.height));
+                        depthMs=gpu.elapsedMs()-before;
+                    } else {
+                        nr->setDepth(nullptr);
+                        depth.clear();
+                    }
                     if (!evaluateFrame(raw,passes,config.optical || config.motion ? analysis.vectors : nullptr,
                                        finalBatch)) return;
                     evaluated=true;
@@ -735,6 +763,8 @@ struct Studio::Worker {
             }
             result = config.stabilize ? stabilizer.output() : (s.reused ? reprojected.Get() : nr->output());
         } else {
+            if (nr) nr->setDepth(nullptr);
+            depth.clear();
             reference.Reset();
             reprojected.Reset();
             s.reused=false;
@@ -797,19 +827,46 @@ struct Studio::Worker {
         }
         if (interpolate) remember(gpu,batch,previousOutput,target);
         if (finalBatch && setup) log << "nr.submit " << s.width << 'x' << s.height << std::endl;
-        const auto copyMs=output->copy(batch);
+        // A single outstanding batch. Only inspect CPU state or drain WGC
+        // into its separate pending slot. Never poll into the current crop,
+        // change targets or call Present before the fence has completed.
+        const auto copyStart=Clock::now();
+        const bool async=config.asyncGpu && !loop && !s.frozen && plan.frames==1;
+        double copyMs=0, overlapMs=0;
+        bool superseded=false;
+        if (async) {
+            std::exception_ptr captureFailure;
+            {
+                auto pending=output->submit(batch);
+                if (!pending.ready()) {
+                    const auto overlapStart=Clock::now();
+                    superseded=interrupted();
+                    if (!superseded && !s.directGpu) {
+                        try { grab->refreshPending(); }
+                        catch (const std::exception&) { captureFailure=std::current_exception(); }
+                    }
+                    overlapMs=std::chrono::duration<double,std::milli>(Clock::now()-overlapStart).count();
+                }
+                copyMs=pending.wait();
+            }
+            if (captureFailure) {
+                try { std::rethrow_exception(captureFailure); }
+                catch (const std::exception& e) {
+                    if (!recover(e)) throw;
+                    return;
+                }
+            }
+        } else copyMs=output->copy(batch);
         if (finalBatch && setup) log << "nr.submit.complete" << std::endl;
         if (plan.frames==1) timed=copyMs;
-        if (finalBatch) {
-            s.ms+=timed;
-            if (interrupted()) { resetLive=true; return; }
-        }
+        if (finalBatch) s.ms+=timed;
+        if (superseded || ((finalBatch || async) && interrupted())) { resetLive=true; return; }
         s.age = s.frozen ? 0. : ageMs(stamp);
-        s.postAcquireMs=s.frozen ? 0. : s.age-acquired;
         const auto tick=GetTickCount64();
         LARGE_INTEGER qpc{};
         QueryPerformanceCounter(&qpc);
         const auto flipStart=Clock::now();
+        s.postAcquireMs=s.frozen ? 0. : std::chrono::duration<double,std::milli>(flipStart-acquiredAt).count();
         const bool presented=output->flip();
         const auto flipped=Clock::now();
         if (presented && !s.frozen) submitted(interpolate);
@@ -818,7 +875,7 @@ struct Studio::Worker {
         s.gpuMs=gpu.elapsedMs()-gpuStart;
         if (autoScale && distinct && !s.frozen && !setup && !cut)
             adaptive.sample(s.gpuMs,intervalMs);
-        s.frameMs=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+        s.frameMs=std::chrono::duration<double,std::milli>(flipped-start).count();
         // Replacing pixels at the same instant invalidates motion, but keep
         // the rolling cost window and normal preview readback rate.
         const bool resetStats = setup || cut || (resetLive && !repeatedStamp);
@@ -849,21 +906,48 @@ struct Studio::Worker {
             std::sort(sorted.begin(),sorted.end());
             s.p95=sorted[(sorted.size()*95-1)/100];
         }
-        const int timecode=video ? clip.read() : -1;
-        {
-            std::scoped_lock lock(host.mutex_);
-            if (host.measurements_.size()>=1024) host.measurements_.pop_front();
-            host.measurements_.push_back({s.frames,s.dropped,tick,qpc.QuadPart,stamp,s.ms,s.motionMs,s.gpuMs,s.age,
-                s.frameMs,acquired,timecode,s.vram,s.ram,s.width,s.height,passes,cut,
+        FrameSample sample{s.frames,s.dropped,tick,qpc.QuadPart,stamp,s.ms,s.motionMs,s.gpuMs,s.age,
+                s.frameMs,acquired,video ? clip.read() : -1,s.vram,s.ram,s.width,s.height,passes,cut,
                 std::chrono::duration<double,std::milli>(beforeCopy-acquiredAt).count(),
                 std::chrono::duration<double,std::milli>(flipped-flipStart).count(),s.directGpu,
-                generated,evaluated ? passes : 0,s.reused,synthesisMs});
-        }
+                generated,evaluated ? passes : 0,s.reused,synthesisMs};
+        const auto ms=[](auto duration){return std::chrono::duration<double,std::milli>(duration).count();};
+        sample.completedMs=ms(flipped.time_since_epoch());
+        sample.captureMs=ms(acquiredAt-start);
+        sample.afterAcquireMs=ms(flipStart-acquiredAt);
+        sample.copyMs=ms(flipStart-copyStart);
+        sample.fenceMs=gpu.waitMs()-waitsAtStart;
+        sample.submissions=gpu.submissions()-listsAtStart;
+        sample.overlapMs=overlapMs;
+        sample.depthMs=depthMs;
+        sample.stabilityMs=s.stabilityMs;
+        sample.presented=presented;
+        sample.fresh=distinct && !s.frozen;
+        sample.frozen=s.frozen;
+        sample.loop=loop;
+        sample.lossDelta=distinct ? missed : 0;
+        sample.asyncGpu=async;
+        sample.estimatedDepth=config.estimatedDepth && effect;
+        sample.sourceWidth=w;
+        sample.sourceHeight=h;
 #ifdef LENS_STUDIO_PROBES
         checkProbe(raw,target);
 #endif
         previewPending=port.preview;
-        if (previewPending && (now >= mini || updatePreview)) readPreview(w,h);
+        if (previewPending && (now >= mini || updatePreview)) {
+            const auto before=Clock::now();
+            readPreview(w,h);
+            sample.previewMs=ms(Clock::now()-before);
+        }
+        {
+            std::scoped_lock lock(host.mutex_);
+            auto& timeline=host.measurements_;
+            if (changedSeries || (!timeline.empty() && sample.frozen!=timeline.back().frozen))
+                ++host.series_;
+            sample.series=host.series_;
+            if (timeline.size()>=1024) timeline.pop_front();
+            timeline.push_back(sample);
+        }
     }
 
     void command(const Request& r) {
@@ -907,6 +991,7 @@ struct Studio::Worker {
         case Task::PauseLive: case Task::StepLive: case Task::ResetLive: break;
         case Task::Live:
             endLive();
+            forgetInput();
 #ifdef LENS_STUDIO_PROBES
             rewind();
 #endif
@@ -954,6 +1039,7 @@ struct Studio::Worker {
                 if (host.quit_) break;
                 todo.swap(host.requests_);
                 if (s.live && (config.gain != host.settings_.gain || config.split != host.settings_.split ||
+                    config.asyncGpu!=host.settings_.asyncGpu ||
                     config.comparison != host.settings_.comparison || config.reference()!=host.settings_.reference() ||
                     config.compareLive != host.settings_.compareLive || port.preview != host.viewport_.preview ||
                     config.protectHud!=host.settings_.protectHud || config.hudCount!=host.settings_.hudCount ||
@@ -1070,6 +1156,12 @@ std::deque<FrameSample> Studio::takeMeasurements() {
     std::scoped_lock lock(mutex_);
     result.swap(measurements_);
     return result;
+}
+std::vector<FrameSample> Studio::recentMeasurements() {
+    std::scoped_lock lock(mutex_);
+    auto first=measurements_.end();
+    while (first!=measurements_.begin() && (first-1)->series==series_) --first;
+    return {first,measurements_.end()};
 }
 #ifdef LENS_STUDIO_PROBES
 Studio::Studio(fs::path root, fs::path model, unsigned initialRefreshes)

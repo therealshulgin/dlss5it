@@ -2,6 +2,8 @@
 
 [Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole initial](PERFORMANCES.md)
 
+**2.0-dev, essai local.** Le [comparatif sur 2 400 images](PIPELINE-V2.md#essai) distingue l’intervalle après acquisition de l’âge de la texture partagée. Avec Orbit en GPU direct, la médiane de cet âge à la présentation reste supérieure à 21 ms dans les deux configurations. Les scénarios Gate Run ci-dessous utilisent un autre producteur et un autre point de départ.
+
 Les essais sur Gate Run et sur le lecteur vidéo en fenêtre flottante datent du développement de DLSS5IT 1.2. Ils mesurent les délais entre les appels de présentation des applications sur la configuration indiquée. Les mesures de la 1.0 en suivi de fenêtre figurent en fin de rapport. La latence physique à l’écran et les délais sur d’autres jeux restent à mesurer. [Pistes pour la V2](../ROADMAP.md#v2).
 
 **Développement de la 1.3.** Le [banc de cadence](CADENCE.md#banc-anime) isole la demi-cadence, la résolution automatique et l’interpolation sur la source GPU Orbit. Son horloge de départ est la publication de la texture, différente du marqueur de présentation de Gate Run.

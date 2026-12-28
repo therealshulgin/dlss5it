@@ -3,7 +3,9 @@
 #include "landscape.hpp"
 #include <type_traits>
 #include "preferences.hpp"
+#include "app_profiles.hpp"
 #include "live_controls.hpp"
+#include "diagnostics.hpp"
 #include "nr_size.hpp"
 #include "ui_messages.hpp"
 #include "window_source.hpp"
@@ -291,6 +293,8 @@ struct Panel {
     std::string lastSaved, preferenceNotice;
     ULONGLONG noticeUntil=0, nextAffinityCheck=0;
     WindowSource selectedWindow;
+    AppWindow profileWindow;
+    AppProfiles appProfiles;
     std::vector<WindowSource> choices;
     WindowState location = WindowState::Ready;
     Visual after, planTexture;
@@ -328,6 +332,8 @@ struct Panel {
     }
 
     void restorePreferences() {
+        appProfiles={};
+        profileWindow={};
         persistence=true;
         autoSave=false;
         try {
@@ -356,8 +362,9 @@ struct Panel {
             next.direct=true;
             next.stats=showStats;
             next.manual=lens.manualRect();
-            const auto encoded=next.encode();
-            if (explicitSave || encoded!=lastSaved) next.save(preferencePath());
+            const auto global=appProfiles.forDisk(next);
+            const auto encoded=global.encode();
+            if (explicitSave || encoded!=lastSaved) global.save(preferencePath());
             prefs=next;
             lastSaved=encoded;
             autoSave=true;
@@ -449,6 +456,7 @@ struct Panel {
         mode=win ? ViewMode::Track : ViewMode::Free;
         location=WindowState::Ready;
         warning.clear();
+        syncAppProfile();
         return true;
     }
 
@@ -470,6 +478,7 @@ struct Panel {
             if (lens.following()) follow();
             if (mode==ViewMode::Monitor) lens.fullscreen();
             lens.syncUnderlay();
+            syncAppProfile();
             waiting=true;
             launched=GetTickCount64();
             nextAffinityCheck=launched+1000;
@@ -484,6 +493,7 @@ struct Panel {
         listeningUntil=0;
         badge.hide();
         lens.hide();
+        syncAppProfile();
         finishing = true;
         waiting=false;
         if (activate) {
@@ -610,6 +620,7 @@ struct Panel {
                 warning = msg.empty() ? "Aucune image reçue. Vérifier la source et relancer." : msg;
             }
         }
+        syncAppProfile();
         const bool on=prefs.showEffect && mode!=ViewMode::Free && settings.effect && state.livePasses>0;
         if ((on || prefs.metrics) && lens.active() && showIndicators(state,lens.current(state),
             IsWindowVisible(lens.handle())!=FALSE,lens.view().dragging)) {
@@ -1344,6 +1355,8 @@ struct Panel {
         preferenceNotice="Profil chargé";
         noticeUntil=GetTickCount64()+2200;
     }
+#include "profile_controls.hpp"
+#include "diagnostic_controls.hpp"
     void profileControls() {
         const char* names[]{tr("Live","Direct"),tr("Still image","Image fixe"),tr("Experimental","Expérimental")};
         ui::SetNextItemWidth(u(avail()-161));
@@ -1676,6 +1689,8 @@ struct Panel {
                 ui::EndDisabled();
             }
             ui::EndDisabled();
+            group(tr("PERFORMANCE","PERFORMANCES"));
+            diagnosticControls();
         } else {
             ui::BeginDisabled(!settings.effect);
             const float high=extreme ? 10.f : 1.f;
@@ -1727,6 +1742,10 @@ struct Panel {
         }
         group(tr("LOCAL PROFILES","PROFILS LOCAUX"));
         profileControls();
+        if (persistence) {
+            group(tr("APPLICATION PROFILE","PROFIL PAR APPLICATION"));
+            appProfileControls();
+        }
     }
 
     void draw() {
@@ -1950,7 +1969,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         if (mode==L"--game-benchmark") gameBenchmark=std::make_unique<GameBenchmark>(p);
         if (mode==L"--game-capture-test") gameTest=std::make_unique<GameCaptureTest>(p);
         if (mode==L"--gpu-source-test") gpuTest=std::make_unique<GpuSourceTest>(p);
-        if (mode==L"--rate-test") rateTest=std::make_unique<RateSmoke>(p);
+        if (mode==L"--rate-test" || mode==L"--pipeline-test")
+            rateTest=std::make_unique<RateSmoke>(p,mode==L"--pipeline-test");
         if (mode==L"--stream-test" || compareTest) streamTest=std::make_unique<StreamTest>(p,compareTest);
         std::unique_ptr<Smoke> test;
         std::unique_ptr<WindowSmoke> windowTest;

@@ -16,7 +16,9 @@ struct RateSmoke {
     std::vector<FrameSample> samples;
     Viewport view{};
 
-    explicit RateSmoke(Panel& p) : log(p.root/"local/ui-test.log") {
+    bool pipeline=false;
+    unsigned trial=0;
+    explicit RateSmoke(Panel& p,bool comparePipeline=false) : log(p.root/"local/ui-test.log"),pipeline(comparePipeline) {
         if (source.kind!=L"gpu") throw std::runtime_error("Run with the standalone GPU example");
         ShowWindow(p.window,SW_HIDE);
         view.window=p.lens.handle();
@@ -112,6 +114,12 @@ struct RateSmoke {
         default: break;
         }
         view.preferDirect=phase!=windows;
+        if (pipeline && phase==reference) {
+            // Alternating AB/BA/AB for each input path. Never sample other
+            // windows or change the foreground application.
+            view.preferDirect=trial<6;
+            c.asyncGpu=std::array{false,true,true,false,false,true}[trial%6];
+        }
         // Simulate the worker viewports for a floating subregion and the
         // complete shared client. Do not cover the desktop or test Z-order.
         if (phase==crop || phase==fullStream || phase==manual) {
@@ -267,6 +275,23 @@ struct RateSmoke {
         if (samples.size()<goal || (phase==adaptive && elapsed<4200) ||
             (phase==automatic && elapsed<3000)) return;
         report(p.settings,s);
+        if (pipeline) {
+            for (const auto& f:samples) {
+                if (f.asyncGpu!=p.settings.asyncGpu || !f.fresh || f.frozen || !f.presented ||
+                    f.fenceMs<0 || f.overlapMs<0 || f.copyMs>f.afterAcquireMs ||
+                    std::abs(f.captureMs+f.afterAcquireMs+f.flipMs-f.frameMs)>.0001)
+                    throw std::runtime_error("Invalid pipeline timings or stale frame");
+            }
+            const timing::Report result(samples);
+            const auto& t=result.values;
+            log<<std::format("Pipeline {} {} n={} ms after={:.3f}/{:.3f} fence={:.3f}/{:.3f} "
+                             "flightCPU={:.3f} gpu={:.3f} age={:.3f} ageN={} dropped={} csv={}\n",
+                view.preferDirect ? "direct" : "windows",p.settings.asyncGpu ? "async" : "sync",
+                samples.size(),t[0].median,t[0].p95,t[5].median,t[5].p95,t[6].median,t[7].median,
+                t.back().median,t.back().count,result.dropped,timing::save(p.root,samples).string());
+            start(p,++trial<12 ? reference : closed);
+            return;
+        }
         start(p,Phase(int(phase)+1));
     }
 };

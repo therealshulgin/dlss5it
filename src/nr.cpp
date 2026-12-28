@@ -222,13 +222,13 @@ struct Engine::Impl {
     std::ostream& trace;
     unsigned w = 0, h = 0;
     unsigned capacityW=0,capacityH=0;
-    Texture motion, depth, input, result;
+    Texture motion, depth, estimatedDepth, input, result;
     bool fresh = true;
     Session session;
     Impl(Gpu& g, Blend& b, std::ostream& log) : gpu(g), mixer(b), trace(log), session(g, log) {}
 };
 
-Engine::Engine(Gpu& g, Blend& b, const ModelFile& file, const fs::path& cache, std::ostream& log)
+Engine::Engine(Gpu& g, Blend& b, const ModelFile& file, const fs::path& cache, std::ostream& log, AdapterV2)
     : impl_(std::make_unique<Impl>(g, b, log)) {
     impl_->session.start(file, cache);
 }
@@ -254,6 +254,7 @@ void Engine::resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capa
         p.capacityW=capacityW;
         p.capacityH=capacityH;
     }
+    p.estimatedDepth.Reset();
     p.motion = p.gpu.make(w,h,DXGI_FORMAT_R16G16_FLOAT);
     p.depth = p.gpu.make(w,h,DXGI_FORMAT_R32_FLOAT);
     p.input = p.gpu.make(w,h,colorFormat,true);
@@ -268,6 +269,22 @@ void Engine::resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capa
     p.w = w;
     p.h = h;
     p.fresh = true;
+}
+
+void Engine::setDepth(ID3D12Resource* map) {
+    auto& p = *impl_;
+    if (map==p.estimatedDepth.Get()) return;
+    if (map) {
+        const auto d=map->GetDesc();
+        Microsoft::WRL::ComPtr<ID3D12Device> owner;
+        if (!p.w || d.Width!=p.w || d.Height!=p.h || d.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+            d.DepthOrArraySize!=1 || d.MipLevels!=1 || d.SampleDesc.Count!=1 || d.Format!=DXGI_FORMAT_R32_FLOAT ||
+            (d.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) ||
+            FAILED(map->GetDevice(IID_PPV_ARGS(&owner))) || owner.Get()!=p.gpu.device())
+            throw std::invalid_argument("Depth must be readable R32F at model resolution on the same GPU device");
+    }
+    if (!map || !p.estimatedDepth) p.fresh=true;
+    p.estimatedDepth=map;
 }
 
 double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
@@ -287,8 +304,9 @@ double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
     if (!restart && feedback == 1.f) p.input.Swap(p.result);
     else mix = {&p.mixer, source, restart ? source : p.result.Get(), restart ? 0.f : feedback};
     if (p.fresh) p.trace << "nr.first.evaluate" << std::endl;
+    auto* depth=p.estimatedDepth ? p.estimatedDepth.Get() : p.depth.Get();
     const double ms = p.session.apply(p.input.Get(), p.result.Get(), vectors,
-                                      p.depth.Get(), e, restart || !temporal || resetHistoryOnly,
+                                      depth, e, restart || !temporal || resetHistoryOnly,
                                       false, separateFirst, mix, deferred);
     if (p.fresh) p.trace << (deferred ? "nr.first.recorded" : "nr.first.complete") << std::endl;
     p.fresh = false;
@@ -298,7 +316,7 @@ double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
 ID3D12Resource* Engine::output() const { return impl_->result.Get(); }
 
 void runModel(Gpu& gpu, const ModelFile& file, const fs::path& out,
-              ID3D12Resource* source, const Frame& control, std::ostream& log, const Experiment& e) {
+              ID3D12Resource* source, const Frame& control, std::ostream& log, const Experiment& e, AdapterV2) {
     const auto w = control.png.width;
     const auto h = control.png.height;
     NrSize{w,h}.requireSupported();

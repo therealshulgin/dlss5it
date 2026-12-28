@@ -17,6 +17,7 @@ std::atomic<int> color;
 using Pixels=std::vector<uint8_t>;
 std::atomic<std::shared_ptr<const Pixels>> displayed;
 std::atomic<int> allowed{1}, engines{0}, restarts{0};
+std::atomic<int> depthFrames{0}, submissions{0};
 struct ProbeContext {
     Gpu& gpu;
     void reset() {}
@@ -60,6 +61,13 @@ struct ProbeEngine {
             prior=gpu.make(w,h,colorFormat,true);
     }
     ID3D12Resource* output(){return prior.Get();}
+    void setDepth(ID3D12Resource* map) {
+        if (!map) return;
+        const auto d=map->GetDesc(), dst=prior->GetDesc();
+        if (d.Format!=DXGI_FORMAT_R32_FLOAT || d.Width!=dst.Width || d.Height!=dst.Height)
+            throw std::runtime_error("Mismatched depth map");
+        ++depthFrames;
+    }
     double step(ID3D12Resource* src,const Experiment&,float,bool,bool restart,ID3D12Resource*,bool,bool,
                 ID3D12GraphicsCommandList** deferred){
         if (restart) ++restarts;
@@ -75,14 +83,18 @@ struct ProbeSink {
     Texture t;
     ProbeSink(Gpu& g,HWND):gpu(g),t(gpu.make(testWidth,testHeight,testFormat,true)){}
     ID3D12Resource* target(unsigned,unsigned){return t.Get();}
-    double copy(ID3D12GraphicsCommandList*,ID3D12Resource* =nullptr){
-        auto ms=gpu.finish();
+    Gpu::Submission submit(ID3D12GraphicsCommandList*) {
+        ++submissions;
+        return gpu.submit();
+    }
+    double copy(ID3D12GraphicsCommandList*,ID3D12Resource* =nullptr){return gpu.finish();}
+    bool flip(){
+        if (gpu.pending()) throw std::runtime_error("Present before fence");
         const auto frame=std::make_shared<const Pixels>(gpu.read(t.Get()));
         color=frame->front();
         displayed.store(frame);
-        return ms;
+        return true;
     }
-    bool flip(){return true;}
 };
 BOOL fakeAffinity(HWND,DWORD* affinity){*affinity=WDA_EXCLUDEFROMCAPTURE;return TRUE;}
 }
@@ -202,6 +214,54 @@ void pausedLoop(const fs::path& root,bool half,int mfg,int ref) {
             "Recovery unexpectedly resumed the loop");
     std::cout<<"B1 half="<<half<<" mfg="<<mfg<<" ref="<<ref<<" iterations=3 calls=9 both ways\n";
 }
+void experiments(const fs::path& root) {
+    allowed=1;
+    duplicate=false;
+    submissions=depthFrames=0;
+    Studio s(root,{});
+    Settings c;
+    auto v=viewport();
+    c.livePasses=3;
+    s.update(c,v);
+    s.send(Task::Live);
+    wait(s,[](auto x){return x.firstFrame;});
+    const auto flat=displayed.load();
+    require(!submissions && !depthFrames,"Experiments enabled by default");
+    c.asyncGpu=c.estimatedDepth=true;
+    s.update(c,v);
+    wait(s,[](auto x){return x.inferences==6;});
+    require(depthFrames==1 && submissions==1 && *displayed.load()==*flat,"One map per evaluation chain");
+    const auto active=s.recentMeasurements();
+    require(active.size()==1 && active.front().asyncGpu && active.front().estimatedDepth &&
+            active.front().submissions>=4 && active.front().depthMs>=0,"Mixed diagnostic series");
+    allowed=7;
+    wait(s,[](auto x){return x.distinct==7;});
+    auto samples=s.recentMeasurements();
+    require(samples.size()==7 && s.recentMeasurements().size()==7 &&
+            depthFrames==7 && submissions==7,"Diagnostic snapshot consumed frames");
+    for (const auto& f:samples)
+        require(f.presented && f.fenceMs>=0 && f.overlapMs>=0 && f.copyMs<=f.afterAcquireMs &&
+                std::abs(f.captureMs+f.afterAcquireMs+f.flipMs-f.frameMs)<.00001,"Worker clock partition");
+    s.send(Task::Freeze);
+    const auto frozen=wait(s,[](auto x){return x.frozen;});
+    require(!s.recentMeasurements().back().asyncGpu,"Frozen frame should use the synchronous path");
+    c.asyncGpu=c.estimatedDepth=false;
+    s.update(c,v);
+    wait(s,[&](auto x){return x.frames>frozen.frames && x.inferences==frozen.inferences+3;});
+    require(depthFrames==7 && submissions==7 && !s.recentMeasurements().back().estimatedDepth,
+            "Could not return to the baseline");
+    s.send(Task::CloseLive);
+    wait(s,[](auto x){return !x.live;});
+    require(!s.recentMeasurements().empty(),"Closing capture should keep the last run");
+    auto other=viewport();
+    other.paused=true;
+    s.update(c,other);
+    s.send(Task::Live);
+    wait(s,[](auto x){return x.live && x.paused;});
+    require(s.recentMeasurements().empty() && !s.takeMeasurements().empty(),
+            "Waiting for a new target leaked or consumed the previous session");
+    std::cout<<"Async and depth Live switches, three passes, frozen baseline, diagnostic series OK\n";
+}
 void saveFailure(const fs::path& root) {
     allowed=1;
     duplicate=false;
@@ -264,6 +324,7 @@ int main() try {
         std::format("live-test-{}-{}",GetCurrentProcessId(),GetTickCount64());
     require(fs::create_directory(root),"Test directory exists");
     quarantine(root);
+    experiments(root);
     publications(root,false);
     publications(root,true);
     pausedLoop(root,false,1,0);

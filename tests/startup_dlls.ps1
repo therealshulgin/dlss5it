@@ -1,5 +1,5 @@
 # Interactive Windows smoke test. Run with PowerShell 7 on the built folder.
-param([Parameter(Mandatory)][string]$Bin)
+param([Parameter(Mandatory)][string]$Bin, [string]$IncompatibleBin)
 $ErrorActionPreference = 'Stop'
 $Bin = (Resolve-Path -LiteralPath $Bin).Path
 $scratch = Join-Path $PSScriptRoot "../build/Validation/Dlls-$([guid]::NewGuid().ToString('N'))"
@@ -55,7 +55,12 @@ function Wait-StartupWindow($Process, $Type) {
     throw "Expected $Type from process $($Process.Id). Exit $($Process.ExitCode)"
 }
 
-foreach ($case in 'both','adapter','model','retry','broken','ready') {
+$cases = 'both','adapter','model','retry','broken','ready'
+if ($IncompatibleBin) {
+    $oldAdapter = (Resolve-Path -LiteralPath "$IncompatibleBin/lens-nvngx.dll").Path
+    $cases += 'mixed'
+}
+foreach ($case in $cases) {
     $dir = Join-Path $scratch $case
     New-Item -ItemType Directory -Path "$dir/local/model","$dir/tools" | Out-Null
     # Keep projectRoot from discovering the developer's real model or profiles.
@@ -65,6 +70,7 @@ foreach ($case in 'both','adapter','model','retry','broken','ready') {
     $model = Join-Path $dir 'local\model\nvngx_dlssnr.dll'
     if ($case -in 'model','ready') { Copy-Item -LiteralPath "$Bin/lens-nvngx.dll" -Destination $dir }
     if ($case -eq 'broken') { Set-Content -LiteralPath $adapter -Value 'invalid' }
+    if ($case -eq 'mixed') { Copy-Item -LiteralPath $oldAdapter -Destination $dir }
     # Inert placeholder. Startup must not load a model before inference.
     if ($case -in 'adapter','ready') { New-Item -ItemType File -Path $model | Out-Null }
     if ($case -eq 'both') {
@@ -84,11 +90,11 @@ foreach ($case in 'both','adapter','model','retry','broken','ready') {
                 $text.Contains($model) -ne ($case -ne 'adapter') -or
                 ($case -eq 'both' -and !$text.Contains('Modèle manquant')) -or
                 ($case -eq 'model' -and !$text.Contains('Missing model')) -or
-                ($case -eq 'broken' -and !$text.Contains('Cannot load'))) {
+                ($case -in 'broken','mixed' -and !$text.Contains('Cannot load'))) {
                 throw "Unexpected message for $case. $text"
             }
             $command = 2 # IDCANCEL
-            if ($case -in 'model','broken') { $command = 1 } # IDOK
+            if ($case -in 'model','broken','mixed') { $command = 1 } # IDOK
             if ($case -eq 'retry') {
                 Copy-Item -LiteralPath "$Bin/lens-nvngx.dll" -Destination $dir
                 New-Item -ItemType File -Path $model | Out-Null

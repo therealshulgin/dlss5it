@@ -10,6 +10,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace lens {
 namespace fs = std::filesystem;
@@ -23,6 +24,7 @@ struct Settings {
     float split = 0.5f;
     float scale = 1.f;
     bool autoScale = false, halfRate = false;
+    bool asyncGpu = false, estimatedDepth = false;
     int targetFps = 60;
     int mfg = 1; // 0 follows monitor refresh, 1 bypasses, 2..6 fixed.
     int count = 10;
@@ -88,6 +90,16 @@ struct FrameSample {
     int generated=0, evaluations=0;
     bool reused=false;
     double synthesisMs=0;
+    // Wall times are exclusive slices of the worker iteration. GPU time
+    // and fence waits overlap them and must not be added to them again.
+    uint64_t series=0, submissions=0;
+    double captureMs=0, copyMs=0, fenceMs=0, overlapMs=0, depthMs=0;
+    double stabilityMs=0, previewMs=0, afterAcquireMs=0;
+    bool fresh=false, presented=false, asyncGpu=false, estimatedDepth=false;
+    uint32_t sourceWidth=0, sourceHeight=0;
+    uint64_t lossDelta=0;
+    double completedMs=0;
+    bool frozen=false, loop=false;
 };
 #ifdef LENS_STUDIO_PROBES
 struct TestProbe {
@@ -143,6 +155,7 @@ public:
     void update(const Settings&, const Viewport&);
     Status state();
     std::deque<FrameSample> takeMeasurements();
+    std::vector<FrameSample> recentMeasurements();
     void measureClip(HWND video, UINT markerOffsetY=0) {
         if (video) markerY_=markerOffsetY;
         measureClip_=video;
@@ -166,6 +179,7 @@ private:
     Status state_;
     std::deque<Request> requests_;
     std::deque<FrameSample> measurements_;
+    uint64_t series_=0;
     bool quit_ = false;
     std::atomic<bool> done_ = false;
     std::atomic<HWND> measureClip_ = nullptr;

@@ -68,6 +68,10 @@ struct DesignTest {
             const auto offset=frame-77;
             move(controls[offset/4]);
             io.AddMouseButtonEvent(0,offset%4==1);
+        } else if (frame>=102 && frame<122) {
+            const auto offset=frame-102;
+            move(p.timingPoints[offset/4]);
+            io.AddMouseButtonEvent(0,offset%4==1);
         }
         else move({1,1});
     }
@@ -188,6 +192,39 @@ struct DesignTest {
                 throw std::runtime_error("Compact performance controls did not preserve the pass count and scale");
             p.renderer.screenshot(p.root/"local"/std::format("rate-fr-{}.png",GetCurrentProcessId()));
             log<<"Compact Auto scale, Half Rate, 120 FPS and 6x selected independently\n";
+            p.revealExperiments=true;
+        }
+        if (frame==100) p.revealExperiments=false;
+        if (frame==113) {
+            if (!s.asyncGpu || !s.estimatedDepth || !p.timingPoints[4].x)
+                throw std::runtime_error("V2 switches or timing window unavailable");
+            // A held diagnostic fixture exercises the UI without any capture.
+            FrameSample sample{};
+            sample.fresh=sample.presented=sample.asyncGpu=sample.estimatedDepth=true;
+            sample.sourceWidth=1920;
+            sample.sourceHeight=1080;
+            sample.evaluations=1;
+            sample.submissions=3;
+            p.timingView.held=true;
+            for (int i=0;i<80;i++) {
+                sample.completedMs=i*16.;
+                sample.afterAcquireMs=5.+std::sin(double(i)*.35);
+                sample.gpuMs=sample.afterAcquireMs-.7;
+                sample.frameMs=sample.afterAcquireMs;
+                p.timingView.frames.push_back(sample);
+            }
+            p.timingView.report=timing::Report(p.timingView.frames);
+        }
+        if (frame==117) {
+            const auto& file=p.timingView.file;
+            if (file.empty() || !fs::exists(p.root/"local"/"diagnostics"/file))
+                throw std::runtime_error("Timing CSV export unavailable");
+            p.renderer.screenshot(p.root/"local"/std::format("timings-fr-{}.png",GetCurrentProcessId()));
+        }
+        if (frame==122) {
+            if (ui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel))
+                throw std::runtime_error("Timing modal did not close");
+            log<<"Compact async GPU, estimated depth, timing graph, CSV export and close OK\n";
             log<<"PASS\n";
             p.close=true;
         }

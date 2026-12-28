@@ -102,6 +102,7 @@ int main() try {
     s.autoScale=s.halfRate=true;
     s.targetFps=120;
     s.mfg=6;
+    s.asyncGpu=s.estimatedDepth=true;
     s.comparison.view=CompareView::Difference;
     s.comparison.amplify=16.f;
     s.comparison.zoom=16.f;
@@ -127,6 +128,7 @@ int main() try {
     auto loaded = Preferences::load(path);
     require(!loaded.english && loaded.encode()==expected && loaded.current.settings.scale==s.scale &&
             loaded.current.settings.autoScale && loaded.current.settings.halfRate &&
+            loaded.current.settings.asyncGpu && loaded.current.settings.estimatedDepth &&
             loaded.current.settings.targetFps==120 && loaded.current.settings.mfg==6 &&
             defaultPerformance(loaded.profiles[0].settings) &&
             loaded.profiles[1].settings.targetFps==30 && loaded.profiles[1].settings.halfRate &&
@@ -172,8 +174,8 @@ int main() try {
     reject([&]{ loaded.save(path); });
     reject([&]{ Preferences::decode(expected + " x"); });
     reject([&]{ Preferences::decode(expected.substr(0,expected.size()-3)); });
-    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"7")); });
-    const std::string header="DLSS5IT 6\n2 1 0 0 2 ";
+    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"8")); });
+    const std::string header="DLSS5IT 7\n2 1 0 0 2 ";
     require(expected.starts_with(header+"0\n"),"French language marker");
     for (const char* value : {"2","-1","fr",""})
         reject([&]{ Preferences::decode(std::string(expected).replace(header.size(),1,value)); });
@@ -184,17 +186,26 @@ int main() try {
                                 "69 0 -1 1 0", "69 0 0 1 0", "69 0 3 1 0", "123 0 2 1 0", "69 0 2 1",
                                 "69 0 2 2 0", "69 0 2 1 -1", "text", "4294967365 0 2 1 0"})
         reject([&]{ Preferences::decode(std::string(expected).replace(lineAt,shortcutLine.size()-1,invalid)); });
-    // Rebuild an older file without any of the four new fields per profile.
-    const std::string controls=" 1 120 1 6\n";
+    const std::string controls=" 1 120 1 6 1 1\n";
     const auto offset=expected.find(controls);
     require(offset!=std::string::npos,"Performance settings");
-    for (const char* invalid : {"-1 120 1 6","1 0 1 6","1 90 1 6","1 60 2 6","1 60 1 -1","1 60 1 7","1 60 1"})
+    for (const char* invalid : {"-1 120 1 6 1 1","1 0 1 6 1 1","1 90 1 6 1 1","1 60 2 6 1 1","1 60 1 -1 1 1",
+                                "1 60 1 7 1 1","1 60 1","1 60 1 1 2 0","1 60 1 1 0 -1"})
         reject([&]{ Preferences::decode(std::string(expected).replace(offset+1,controls.size()-2,invalid)); });
     auto oldFile=expected;
+    auto defaults=config;
+    size_t cursor=oldFile.find(shortcutLine)+shortcutLine.size();
+    for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
+        const auto end=oldFile.find('\n',cursor);
+        oldFile.erase(end-4,4);
+        cursor=end-3;
+        p->settings.asyncGpu=p->settings.estimatedDepth=false;
+    }
+    const auto v6=Preferences::decode(std::string(oldFile).replace(8,1,"6"));
+    require(v6.encode()==defaults.encode(),"Legacy v6 profiles must keep both V2 experiments off");
     for (const std::string tail : {" 1 120 1 6\n"," 0 60 0 1\n"," 0 30 1 0\n"," 1 120 1 6\n"})
         oldFile.erase(oldFile.find(tail),tail.size()-1);
     const auto v5=Preferences::decode(std::string(oldFile).replace(8,1,"5"));
-    auto defaults=config;
     for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
         p->settings.autoScale=p->settings.halfRate=false;
         p->settings.targetFps=60;

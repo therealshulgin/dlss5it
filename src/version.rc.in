@@ -3,6 +3,7 @@
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,0,0
  PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,0,0
+ FILEFLAGS VS_FF_PRERELEASE
  FILEOS VOS_NT_WINDOWS32
  FILETYPE @file_type@
 BEGIN
@@ -11,11 +12,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "@description@"
-            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "FileVersion", "@DLSS5IT_BUILD_VERSION@"
             VALUE "InternalName", "@target@"
             VALUE "OriginalFilename", "@filename@"
             VALUE "ProductName", "@PROJECT_NAME@"
-            VALUE "ProductVersion", "@PROJECT_VERSION@"
+            VALUE "ProductVersion", "@DLSS5IT_BUILD_VERSION@"
         END
     END
     BLOCK "VarFileInfo"

@@ -43,7 +43,7 @@ struct Profile {
 // Only numerical settings are persisted. In particular there is no HWND,
 // application title, file path, capture, or flag that starts live processing.
 struct Preferences {
-    static constexpr int formatVersion = 6;
+    static constexpr int formatVersion = 7;
     Profile current;
     std::array<Profile,3> profiles{};
     int slot = 0;
@@ -102,7 +102,8 @@ struct Preferences {
             const auto& c=s.comparison;
             out << ' ' << int(c.view) << ' ' << c.amplify << ' ' << c.zoom
                 << ' ' << c.centerX << ' ' << c.centerY << ' ' << s.referencePass
-                << ' ' << s.autoScale << ' ' << s.targetFps << ' ' << s.halfRate << ' ' << s.mfg << '\n';
+                << ' ' << s.autoScale << ' ' << s.targetFps << ' ' << s.halfRate << ' ' << s.mfg
+                << ' ' << s.asyncGpu << ' ' << s.estimatedDepth << '\n';
         };
         write(current);
         for (const auto& p : profiles) write(p);
@@ -151,6 +152,7 @@ struct Preferences {
                 c.view=CompareView(view);
             }
             if (version>=6) input >> s.autoScale >> s.targetFps >> s.halfRate >> s.mfg;
+            if (version>=7) input >> s.asyncGpu >> s.estimatedDepth;
         };
         read(result.current);
         for (auto& p : result.profiles) read(p);

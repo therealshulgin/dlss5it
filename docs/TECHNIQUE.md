@@ -1,4 +1,4 @@
-# DLSS5IT 1.3 · Dossier technique
+# DLSS5IT · Dossier technique
 
 [Accueil](../README.md) · [Guide utilisateur](STUDIO.md) · [Feuille de route](../ROADMAP.md) · [Nouveautés de la 1.3](../ROADMAP.md#version-1-3)
 
@@ -7,6 +7,16 @@
 Les [mesures de latence](LATENCE.md) distinguent les essais sur le jeu de test Gate Run, le lecteur vidéo et la capture Windows. Le [plan d’essais de la 1.0](PLAN-1.0.md) fixe le périmètre initial. Les [jalons](../ROADMAP.md) et le [rapport de validation](VALIDATION.md#stabilite) précisent les contrôles exécutés et leurs limites. Les cibles [nvof-tests](OPTICAL-FLOW.md) et [lens-hud](DERIVES.md) isolent les expériences hors écran. L’option `LENS_OPTICAL=ON` active le chemin matériel dans l’application. Elle requiert les en-têtes NVIDIA Optical Flow et le kit CUDA à la compilation.
 
 [Modes](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Mesures](#mesures) · [Limites et reprise](#risques)
+
+## Branche locale 2.0-dev
+
+La [feuille de route](../ROADMAP.md#v2) distingue les expériences locales des versions publiées. La version déclarée par CMake est 2.0 et le suffixe de développement donne `2.0-dev` dans les métadonnées et `dlss5it-2.0-dev` à NGX. L’interface de l’adaptateur change avec la structure du contexte D3D12. Le marqueur [AdapterV2](../src/nr.hpp) modifie les symboles importés pour qu’une paire 1.3 et 2.0-dev incompatible soit détectée au démarrage.
+
+- [Mesures et soumission GPU](PIPELINE-V2.md). Une file de 1 024 observations alimente le graphique et l’export local. Le dernier lot peut avancer pendant la préparation de la prochaine capture Windows. La clôture précède la présentation et la réutilisation des ressources.
+- [Profils par application](PROFILS.md). La sélection d’une fenêtre identifie le chemin de son exécutable et recherche son empreinte dans le dossier local. Le rappel préserve les réglages globaux. Le format 7 ajoute `asyncGpu` et `estimatedDepth` aux profils. La migration des formats antérieurs les désactive.
+- [Profondeur](PROFONDEUR.md). Une passe de calcul D3D12 génère une carte relative avant la chaîne neuronale. La carte est partagée entre les passes de la même évaluation. L’adaptateur garde le témoin constant en l’absence de carte.
+
+Les [contrôles de la branche](VALIDATION.md#v2) précisent les limites des essais. Les sections historiques qui suivent décrivent le fonctionnement publié en 1.3.
 
 ## Version 1.3 · Cadence, partage GPU et comparaison
 

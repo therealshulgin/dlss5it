@@ -1,6 +1,16 @@
-# DLSS5IT 1.3 · Guide d’utilisation
+# DLSS5IT · Guide d’utilisation
 
 [Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#j4)
+
+## Essayer la 2.0-dev en local
+
+La branche de développement garde les trois modes dans **Direct**. Conserver l’exécutable et l’adaptateur `lens-nvngx.dll` de la même compilation. L’application cherche le modèle privé à l’emplacement habituel.
+
+- **Rendu → Performances → Durées par image** affiche les [durées et les débits](PIPELINE-V2.md). Figer la courbe permet d’exporter les valeurs sans interrompre le traitement.
+- **Profil par application** se trouve en bas du panneau de droite. Sélectionner une fenêtre et [lier les réglages](PROFILS.md) pour les rappeler à la prochaine sélection.
+- Les interrupteurs **GPU asynchrone** et [**Profondeur estimée**](PROFONDEUR.md) sont indépendants. Ils sont éteints à la première utilisation. Pour une comparaison, changer une seule option à la fois.
+
+La 2.0-dev lit d’abord `local/preferences-v7.txt`, puis les formats 6 à 1 si ce fichier manque. Elle écrit dans le format 7 et préserve le fichier de la 1.3. Les associations d’applications restent séparées dans `local/app-profiles/`. Revenir à la version publique en lançant sa propre paire exécutable et adaptateur.
 
 ## Installer la version 1.3
 
@@ -197,7 +207,7 @@ Les images du bureau restent en mémoire, sauf export volontaire. Les journaux d
 
 ## Compiler et vérifier
 
-Le [rapport de validation](VALIDATION.md#comparaison-live) détaille les essais de comparaison, de gel et de partage GPU. Les commandes ci-dessous créent une compilation de test de la version 1.3. Pour reconstruire également l’extension, consulter le [guide de compilation ReShade](FLUX-GPU.md#jeux).
+Le [rapport de validation](VALIDATION.md#comparaison-live) détaille les essais de comparaison, de gel et de partage GPU. Les commandes ci-dessous créent une compilation de test de la branche courante. Pour reconstruire également l’extension, consulter le [guide de compilation ReShade](FLUX-GPU.md#jeux).
 
 Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit CUDA. L’option `-Optical` prépare également les en-têtes NVIDIA. Sans cette option, seul l’interrupteur matériel devient indisponible. Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
 
