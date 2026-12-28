@@ -72,9 +72,15 @@ fs::path executableDirectory() {
 }
 
 fs::path projectRoot(const fs::path& here=executableDirectory()) {
+    // Portable installs only use their own local/ folder. A model in an
+    // unrelated parent directory must never become the selected runtime.
     std::error_code ec;
-    for (auto p = here; p != p.root_path(); p = p.parent_path()) {
-        if (fs::exists(p / modelPath,ec) || fs::exists(p / "tools/lab.ps1",ec)) return p;
+    if (fs::is_directory(here/"local",ec)) return here;
+    if (!fs::is_regular_file(here/"CMakeCache.txt",ec) &&
+        !fs::is_regular_file(here.parent_path()/"CMakeCache.txt",ec)) return here;
+    for (auto p = here.parent_path(); p != p.root_path(); p = p.parent_path()) {
+        if (fs::is_regular_file(p/"tools/lab.ps1",ec) &&
+            fs::is_regular_file(p/"CMakeLists.txt",ec)) return p;
     }
     return here;
 }
@@ -232,8 +238,8 @@ bool checkStartupDlls(const fs::path& here, const fs::path& root, bool interacti
     for (;;) {
         std::error_code ec;
         const bool missingAdapter=!fs::is_regular_file(adapter,ec);
-        // Only check presence here. ModelFile validates the exact bytes before
-        // the first inference. The model must never be loaded as a probe.
+        // Check presence only. Validate the PE and resolve the NGX API on
+        // the first inference request, never load the model as a startup probe.
         const bool missingModel=interactive && !fs::is_regular_file(model,ec);
         const HRESULT result=missingAdapter ? S_OK : loadAdapter(adapter);
         if (!missingAdapter && SUCCEEDED(result) && !missingModel) return true;
@@ -2037,7 +2043,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         fs::path testModel;
 #ifdef LENS_UI_TEST
         if (mode==L"--missing-test" || mode==L"--variant-test")
-            testModel=root/"local/model-test"/(mode==L"--missing-test" ? "missing" : "variant")/"nvngx_dlssnr.dll";
+            testModel=here/(mode==L"--missing-test" ? "missing-model" : "test-model")/"nvngx_dlssnr.dll";
 #endif
         Panel p(hwnd,root,testModel);
         p.init();

@@ -1,4 +1,4 @@
-# DLSS5IT 1.4 · Compatibilité des trois modes
+# DLSS5IT 1.4.1 · Compatibilité des trois modes
 
 [Guide](STUDIO.md) · [Validation](VALIDATION.md) · [Performances](PERFORMANCES.md) · [Sources](SOURCES.md)
 
@@ -6,7 +6,9 @@
 
 ## Cartes graphiques
 
-Sous Windows 11 x64, DLSS5IT 1.4 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont la compatibilité avec le [modèle requis](../README.md#add-your-own-dll) est probable. Les tests matériels ont porté sur la **GeForce RTX 4090**. Il reste à confirmer le rendu et les performances sur les autres cartes.
+Sous Windows 11 x64, DLSS5IT 1.4.1 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont la compatibilité avec le modèle testé est probable. Les tests matériels ont porté sur la **GeForce RTX 4090**. Il reste à confirmer le rendu et les performances sur les autres cartes.
+
+La compatibilité dépend aussi du pilote et de la [DLL communautaire choisie](STUDIO.md#changer-de-modèle-communautaire). La version 1.4.1 accepte les modèles x64 qui prennent en charge la fonctionnalité 18 de NGX sous D3D12. L’empreinte du fichier sert à identifier le modèle dans les journaux.
 
 ## Capture Windows et GPU direct
 

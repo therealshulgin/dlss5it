@@ -1,6 +1,12 @@
-# DLSS5IT · De la 1.4 à la 2.0
+# DLSS5IT · De la 1.4.1 à la 2.0
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.4 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.4.1 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.4.1/DLSS5IT-1.4.1-windows-x64.zip) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+
+<a id="version-1-4-1"></a>
+
+## 1.4.1 · Modèles communautaires
+
+Le [correctif 1.4.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) accepte les [DLL communautaires compatibles](README.md#add-your-own-dll) sans liste blanche ni confirmation. Fermer l’application, remplacer `local/model/nvngx_dlssnr.dll` puis rouvrir DLSS5IT suffit pour changer de modèle. L’adaptateur vérifie les cinq fonctions NGX D3D12 requises avant d’initialiser le modèle. Le modèle de la 1.4 et les profils existants restent utilisables. [Résultats des tests](docs/VALIDATION.md#version-1-4-1).
 
 <a id="version-1-4"></a>
 
@@ -91,7 +97,7 @@ Après la 1.4, reprendre la **1.6**, achever les comparaisons de la **1.7**, pui
 
 Le [panneau reste ouvert](docs/STUDIO.md#indicateurs) en plein écran. Le raccourci de l’effet, le témoin DLSS5 ON et le compteur FPS / ms GPU sont configurables. Les deux indicateurs sont facultatifs et indépendants.
 
-Le [diagnostic des DLL au démarrage](docs/STUDIO.md#dll-au-démarrage) indique où remettre l’adaptateur et le modèle. Le panneau peut s’ouvrir sans modèle et la vérification d’empreinte reste obligatoire avant le premier calcul.
+Le [diagnostic des DLL au démarrage](docs/STUDIO.md#dll-au-démarrage) indique où remettre l’adaptateur et le modèle. Le panneau peut s’ouvrir sans modèle. Les versions publiques 1.3 et 1.4 exigent une empreinte précise avant le premier calcul.
 
 **Stabilité après la [revue contradictoire](docs/reviews/2d2b5da/README.md).** Les huit défauts reproduits ont un correctif et des [tests de régression](docs/VALIDATION.md#stabilite). Depuis l’incident GPU, Direct affiche la source originale si le plafond de calcul donne exactement 64 × 64 pixels. La cause de la perte du périphérique reste à établir avant toute levée de cette protection.
 

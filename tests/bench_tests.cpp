@@ -55,10 +55,42 @@ void testModelGuard() {
         {
             std::ofstream fixture(path, std::ios::binary);
             fixture.exceptions(std::ios::failbit | std::ios::badbit);
-            fixture << "Not the approved model";
+            fixture << "Truncated model";
             fixture.close();
         }
-        expectFailure("SHA-256", inspect);
+        expectFailure("PE header", inspect);
+        // Header-only fixtures exercise file inspection without loading code.
+        IMAGE_DOS_HEADER dos{};
+        dos.e_magic = IMAGE_DOS_SIGNATURE;
+        dos.e_lfanew = sizeof(dos);
+        IMAGE_NT_HEADERS64 pe{};
+        pe.Signature = IMAGE_NT_SIGNATURE;
+        pe.FileHeader.Machine = IMAGE_FILE_MACHINE_I386;
+        pe.FileHeader.Characteristics = IMAGE_FILE_DLL;
+        pe.OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+        const auto write = [&] {
+            std::ofstream fixture(path, std::ios::binary);
+            fixture.exceptions(std::ios::failbit | std::ios::badbit);
+            fixture.write(reinterpret_cast<const char*>(&dos), sizeof(dos));
+            fixture.write(reinterpret_cast<const char*>(&pe), sizeof(pe));
+            fixture.close();
+        };
+        write();
+        expectFailure("x64 PE DLL", inspect);
+        pe.FileHeader.Machine = IMAGE_FILE_MACHINE_AMD64;
+        pe.FileHeader.Characteristics = IMAGE_FILE_EXECUTABLE_IMAGE;
+        write();
+        expectFailure("x64 PE DLL", inspect);
+        pe.FileHeader.Characteristics |= IMAGE_FILE_DLL;
+        write();
+        const auto first = lens::ModelFile(path).info();
+        pe.FileHeader.TimeDateStamp++;
+        write();
+        const lens::ModelFile second(path);
+        if (first.find("SHA-256 ") == std::string::npos || first == second.info())
+            throw std::runtime_error("Expected distinct model fingerprints in the log");
+        if (std::ofstream(path, std::ios::binary | std::ios::app))
+            throw std::runtime_error("Model opened for writing during a session");
     } catch (...) {
         std::error_code ec;
         fs::remove(path, ec);
@@ -67,7 +99,7 @@ void testModelGuard() {
     }
     fs::remove(path);
     fs::remove(folder);
-    std::cout << "Missing model and wrong SHA-256 rejected\n";
+    std::cout << "Model file checks passed for missing, invalid and distinct x64 files\n";
 }
 
 void testGpuCopy() {

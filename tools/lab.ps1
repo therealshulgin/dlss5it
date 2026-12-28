@@ -1,4 +1,4 @@
-# Run the pinned local model and create a private, reproducible experiment.
+# Run the selected local model and create a private, reproducible experiment.
 [CmdletBinding(DefaultParameterSetName='Generated')]
 param(
     [Parameter(ParameterSetName='Generated')] [ValidateSet('lake','canal','chart')] [string]$Scene = 'canal',

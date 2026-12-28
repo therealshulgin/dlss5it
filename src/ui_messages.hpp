@@ -121,7 +121,7 @@ inline std::string uiMessage(std::string_view text, bool english) {
         {"Impossible de lire le modèle (","Cannot read model file ("},
         {"Impossible de trouver le modèle (erreur ","Cannot resolve model file (error "},
         {"Impossible d’ouvrir le modèle (","Cannot open model file ("},
-        {"Empreinte SHA-256 du modèle inattendue · ","Unexpected model file SHA-256: "},
+        {"Impossible de charger la DLL du modèle (","Cannot load model DLL ("},
         {"Fonction exportée manquante · ","Missing export: "}
     };
     for (const auto& m : prefixes) {

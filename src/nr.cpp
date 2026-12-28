@@ -99,6 +99,7 @@ class Session {
     Handle* guided = nullptr;
     unsigned capacityW=0,capacityH=0;
     bool core = false, nr = false;
+    Create create = nullptr;
     decltype(&NVSDK_NGX_D3D12_Shutdown1) stop = nullptr;
     decltype(&NVSDK_NGX_D3D12_EvaluateFeature) evaluate = nullptr;
     decltype(&NVSDK_NGX_D3D12_ReleaseFeature) release = nullptr;
@@ -142,12 +143,17 @@ public:
         check(log, "core.allocate", NVSDK_NGX_D3D12_AllocateParameters(&params));
         if (!params) throw std::runtime_error("NGX returned no parameters");
         log << "Loading explicitly selected NR runtime\n";
+        const DWORD previous = GetThreadErrorMode();
+        SetThreadErrorMode(previous | SEM_FAILCRITICALERRORS, nullptr);
         module = LoadLibraryExW(file.path().c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!module) throw std::runtime_error(std::format("LoadLibraryExW: {}", GetLastError()));
+        const DWORD loadError = GetLastError();
+        SetThreadErrorMode(previous, nullptr);
+        if (!module) throw std::runtime_error(std::format("Cannot load model DLL (Win32 {})", loadError));
         const auto init = symbol<Init>(module, "NVSDK_NGX_D3D12_Init_Ext");
         evaluate = symbol<decltype(evaluate)>(module, "NVSDK_NGX_D3D12_EvaluateFeature");
         release = symbol<decltype(release)>(module, "NVSDK_NGX_D3D12_ReleaseFeature");
         stop = symbol<decltype(stop)>(module, "NVSDK_NGX_D3D12_Shutdown1");
+        create = symbol<Create>(module, "NVSDK_NGX_D3D12_CreateFeature");
         check(log, "nr.init", init(0, out.c_str(), gpu.device(), NVSDK_NGX_Version_API, nullptr));
         nr = true;
     }
@@ -163,7 +169,6 @@ public:
             check(log, "nr.release", release(std::exchange(handle, nullptr)));
             params->Reset();
         }
-        const auto create = symbol<Create>(module, "NVSDK_NGX_D3D12_CreateFeature");
         dimensions(*params, width, height);
         log << "Creating feature 18\n";
         auto* list = gpu.begin();
@@ -184,7 +189,6 @@ public:
         if (separateFirst && !guided) {
             params->Reset();
             dimensions(*params,capacityW,capacityH);
-            auto create=symbol<Create>(module,"NVSDK_NGX_D3D12_CreateFeature");
             auto* createList=gpu.begin();
             Handle* other=nullptr;
             check(log,"nr.create.guided",create(createList,feature,params,&other));

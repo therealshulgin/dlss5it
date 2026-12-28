@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(DLSS5IT VERSION 1.4 LANGUAGES CXX RC)
+project(DLSS5IT VERSION 1.4.1 LANGUAGES CXX RC)
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Use MSVC on Windows x64")
 endif()
@@ -230,6 +230,11 @@ if(LENS_STUDIO)
   if(BUILD_TESTING)
     target_compile_definitions(DLSS5IT PRIVATE LENS_UI_TEST=1)
     target_include_directories(DLSS5IT PRIVATE tests)
+    # --variant-test uses an inert x64 fixture, never a private model.
+    add_library(incomplete-model SHARED tests/incomplete_model.cpp)
+    set_target_properties(incomplete-model PROPERTIES OUTPUT_NAME nvngx_dlssnr
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:DLSS5IT>/test-model")
+    add_dependencies(DLSS5IT incomplete-model)
   endif()
 endif()
 

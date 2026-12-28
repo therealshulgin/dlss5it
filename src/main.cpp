@@ -125,7 +125,7 @@ int wmain(int argc, wchar_t** argv) {
                   << "           [--debug] [--model PATH_TO_nvngx_dlssnr.dll]\n"
                   << "           [--passes 1..100 [--series all|T1|T2|T3|T4] [--style 0..2] [--mask 0|1]\n"
                   << "            [--intensity N] [--tone N] [--structure N]] (strengths -10..10)\n"
-                  << "Default: controls only. --model explicitly opts into the pinned model DLL.\n";
+                  << "Default: controls only. --model loads your local x64 NGX model DLL.\n";
         return argc == 1 ? 2 : 0;
     }
     std::ofstream log;

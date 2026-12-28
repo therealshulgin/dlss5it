@@ -23,7 +23,7 @@ Le script `get-ngx.ps1` vérifie les empreintes des cinq fichiers issus de [NVID
 
 ## Une passe avec témoin
 
-Le modèle utilisé sur cette machine est `local/model/nvngx_dlssnr.dll`. Il provient du RAR communautaire fourni localement. Seule [l’empreinte du candidat](TECHNIQUE.md#inventaire) est admise. La vérification Authenticode de cette version signale `HashMismatch`. Le fichier est modifié et le contrôle de son identité ne garantit pas sa sûreté. Aucune découverte automatique et aucun chargement du modèle sans `--model`.
+L’option `--model` indique le chemin de la DLL à charger. Sans cette option, le banc exécute uniquement le témoin. Pour tester un modèle communautaire, utiliser une DLL x64 nommée `nvngx_dlssnr.dll` compatible avec la [fonctionnalité 18 de NGX sous D3D12](TECHNIQUE.md#modele). Le banc exécute son code sans confirmation. Choisir une source de confiance. L’empreinte SHA-256 et le statut Authenticode consignés dans `run.log` permettent de distinguer les essais.
 
 ```powershell
 $bench = '.\build\Release-ON\Release\lens-bench.exe'
