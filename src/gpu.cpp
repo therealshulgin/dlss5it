@@ -3,10 +3,12 @@
 
 #include <d3d12sdklayers.h>
 
+#include <chrono>
 #include <cstring>
 #include <format>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace lens {
 namespace {
@@ -105,6 +107,15 @@ Gpu::Gpu(bool debug) : debug_(debug) {
     adapter_ = selectAdapter();
     check(D3D12CreateDevice(adapter_.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device_)),
           "D3D12CreateDevice");
+    createQueue();
+}
+
+Gpu::Gpu(const Gpu& owner, SeparateQueue)
+    : adapter_(owner.adapter_), device_(owner.device_), debug_(owner.debug_) {
+    createQueue();
+}
+
+void Gpu::createQueue() {
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     check(device_->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue_)), "CreateCommandQueue");
@@ -120,12 +131,16 @@ Gpu::Gpu(bool debug) : debug_(debug) {
     }
     D3D12_QUERY_HEAP_DESC queries{};
     queries.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-    queries.Count = 4; // List start, optional range start and end, list end.
+    queries.Count = 5; // Start, optional preparation end, optional range, end.
     check(device_->CreateQueryHeap(&queries, IID_PPV_ARGS(&timestamps_)), "CreateQueryHeap");
     ticks_ = buffer(device(), D3D12_HEAP_TYPE_READBACK, queries.Count * sizeof(uint64_t));
 }
 
+Gpu::~Gpu() { discard(); }
+
 ID3D12GraphicsCommandList* Gpu::begin() {
+    if (pending_) throw std::logic_error("A command list is still in flight");
+    if (deferredFailure_) std::rethrow_exception(std::exchange(deferredFailure_, {}));
     if (queryCount_) {
         throw std::logic_error("A command list is already open");
     }
@@ -133,36 +148,103 @@ ID3D12GraphicsCommandList* Gpu::begin() {
     check(list_->Reset(allocator_.Get(), nullptr), "CommandList::Reset");
     list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
     queryCount_ = 1;
+    hasPreparation_ = false;
     return list_.Get();
 }
 
+void Gpu::endPreparation() {
+    if (queryCount_!=1 || hasPreparation_) throw std::logic_error("Expected a single preparation prefix");
+    list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, queryCount_++);
+    hasPreparation_=true;
+}
+
 void Gpu::beginTimedRange() {
-    if (queryCount_ != 1) throw std::logic_error("Expected an open list with no timed range");
+    if (queryCount_ != 1+int(hasPreparation_)) throw std::logic_error("Expected an open list with no timed range");
     list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, queryCount_++);
 }
 
 void Gpu::endTimedRange() {
-    if (queryCount_ != 2) throw std::logic_error("No timed range is open");
+    if (queryCount_ != 2+int(hasPreparation_)) throw std::logic_error("No timed range is open");
     list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, queryCount_++);
 }
 
-double Gpu::finish() {
+Gpu::Submission::Submission(Gpu& owner, uint8_t end, Texture source, Texture destination) noexcept
+    : owner_(&owner), end_(end), source_(std::move(source)), destination_(std::move(destination)) {
+    owner.pending_ = this;
+}
+
+Gpu::Submission::~Submission() {
+    if (owner_) owner_->discard();
+}
+
+bool Gpu::Submission::ready() const noexcept {
+    return !owner_ || owner_->fence_->GetCompletedValue() >= owner_->serial_;
+}
+
+double Gpu::Submission::wait() {
+    if (!owner_) throw std::logic_error("Submission already retired");
+    return owner_->retire();
+}
+
+Gpu::Submission Gpu::submit(Texture source, Texture destination) {
     if (!queryCount_) {
         throw std::logic_error("No command list is open");
     }
-    const UINT end = queryCount_;
+    const auto end = queryCount_;
     list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, end);
     list_->ResolveQueryData(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, end + 1, ticks_.Get(), 0);
+    queryCount_ = 0;
     check(list_->Close(), "CommandList::Close");
     ID3D12CommandList* work[] = {list_.Get()};
     queue_->ExecuteCommandLists(1, work);
-    check(queue_->Signal(fence_.Get(), ++serial_), "CommandQueue::Signal");
-    // A null event requests a synchronous wait. Keep this off the UI thread.
-    check(fence_->SetEventOnCompletion(serial_, nullptr), "Fence::SetEventOnCompletion");
-    check(device_->GetDeviceRemovedReason(), "D3D12 device status");
-    queryCount_ = 0;
+    const auto hr = queue_->Signal(fence_.Get(), ++serial_);
+    if (FAILED(hr)) {
+        // Execute already owns borrowed resources. Get a marker behind this
+        // batch before throwing, or end the local device if it cannot signal.
+        while (SUCCEEDED(device_->GetDeviceRemovedReason())) {
+            if (SUCCEEDED(queue_->Signal(fence_.Get(), serial_))) {
+                waitFence();
+                break;
+            }
+            ComPtr<ID3D12Device5> device5;
+            if (SUCCEEDED(device_.As(&device5))) {
+                device5->RemoveDevice();
+                break;
+            }
+            Sleep(1);
+        }
+        check(hr, "CommandQueue::Signal");
+    }
+    return Submission(*this, end, std::move(source), std::move(destination));
+}
 
-    uint64_t ticks[4]{};
+HRESULT Gpu::waitFence() noexcept {
+    if (fence_->GetCompletedValue() >= serial_) return S_OK;
+    using Clock = std::chrono::steady_clock;
+    const auto start = Clock::now();
+    // A null event requests a synchronous wait on this worker only.
+    const auto hr = fence_->SetEventOnCompletion(serial_, nullptr);
+    if (FAILED(hr)) {
+        // A failed wait does not cancel the commands. Do not release their
+        // resources before the fence advances or the device is lost.
+        while (fence_->GetCompletedValue() < serial_ && SUCCEEDED(device_->GetDeviceRemovedReason()))
+            Sleep(1);
+    }
+    waitMs_ += std::chrono::duration<double, std::milli>(Clock::now()-start).count();
+    return hr;
+}
+
+double Gpu::retire() {
+    const auto hr = waitFence();
+    auto* token = std::exchange(pending_, nullptr);
+    const UINT end = token->end_;
+    token->owner_ = nullptr;
+    token->source_.Reset();
+    token->destination_.Reset();
+    check(device_->GetDeviceRemovedReason(), "D3D12 device status");
+    check(hr, "Fence::SetEventOnCompletion");
+
+    uint64_t ticks[5]{};
     const D3D12_RANGE readRange{0, (end + 1) * sizeof(uint64_t)};
     const D3D12_RANGE noWrites{};
     void* mapped = nullptr;
@@ -174,10 +256,22 @@ double Gpu::finish() {
     };
     const double total = ms(ticks[end] - ticks[0]);
     elapsedMs_ += total;
-    return end == 1 ? total : ms(ticks[2] - ticks[1]);
+    if (hasPreparation_) preparationMs_+=ms(ticks[1]-ticks[0]);
+    const UINT first=hasPreparation_ ? 2 : 1;
+    return end==first ? total : ms(ticks[first+1]-ticks[first]);
+}
+
+double Gpu::finish() {
+    return submit().wait();
 }
 
 void Gpu::discard() noexcept {
+    if (pending_) {
+        // Never replace an exception already unwinding the worker. Surface
+        // a failed implicit wait on the next attempt to use this context.
+        try { retire(); }
+        catch (...) { deferredFailure_ = std::current_exception(); }
+    }
     if (!queryCount_) return;
     list_->Close();
     queryCount_ = 0;

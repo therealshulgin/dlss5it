@@ -1,8 +1,23 @@
-# DLSS5IT 1.3 · Cadence de rendu
+# DLSS5IT · Cadence de rendu
 
 [Guide de Direct](STUDIO.md) · [Roadmap](../ROADMAP.md) · [Mesures de latence](LATENCE.md)
 
-Les trois réglages expérimentaux sont indépendants. À la première utilisation ou lors de la migration des profils de la 1.2, DLSS5IT démarre à échelle manuelle, à pleine cadence et sans interpolation.
+La 1.4 ajoute le rendu découplé et un budget pour la génération d’images. Ces deux options sont désactivées par défaut. Les réglages de la 1.3 restent disponibles.
+
+<a id="rendu-decouple"></a>
+
+## Rendu découplé
+
+Dans **Direct → Rendu**, activer **Rendu découplé** sur une source animée. Commencer sans génération et sans stabilisation. Surveiller ensemble le débit de la source, le débit du modèle, l’âge de la correction et le délai après acquisition. Une présentation rapide de pixels bruts seule ne valide pas le rendu.
+
+1. Une [seconde file D3D12](../src/neural_stream.hpp) exécute le modèle sur le même GPU que l’affichage. Une seule image est en calcul. La capture garde la plus récente pour le prochain départ. Il n’y a aucune file d’attente d’images à traiter. Les échanges utilisent des copies GPU privées des textures source et résultat, en état `COMMON`, après la clôture du producteur.
+2. Pendant le calcul, l’affichage présente la capture courante. Quand le modèle termine, l’application conserve le couple formé par son entrée brute et sa sortie FP16. Sur une image fixe, le résultat exact peut apparaître sans nouvelle capture. Un délai de 40 ms sans nouvelle image, ou de 150 ms avec génération, évite de doubler inutilement les présentations sur source animée.
+3. La [reprojection](../src/anchor_motion.hpp) compare directement la dernière capture à l’entrée du calcul terminé. La recherche par blocs couvre ±15 pixels par axe dans la grille du modèle. L’option **NVIDIA Optical Flow** emploie le chemin matériel sur la même paire, sans historique de mouvement. La correction locale perd du poids sur les pixels qui ne correspondent plus. Son âge est l’écart entre les horodatages des deux captures. Une zone révélée peut perdre le détail neuronal.
+4. Au démarrage, après une coupe, en cas de correspondance invalide ou au-delà de 150 ms entre les deux captures, l’application affiche la source brute. Une image réécrite à horodatage égal ne peut pas recevoir le résultat exact de l’ancienne copie. Changer de source, de taille ou de modèle invalide le calcul. Une chaîne de passes peut s’arrêter entre deux passes. Une commande GPU déjà soumise doit se terminer.
+
+La demi-cadence et l’historique neuronal entre captures sont suspendus. Réinjection et historique entre passes restent utilisables. La profondeur est calculée une fois sur la capture du modèle. La stabilisation et la génération utilisent des vecteurs séparés entre captures consécutives. L’échelle automatique s’appuie sur les coûts observés lorsqu’un calcul revient. La somme des coûts des deux files sert d’estimation prudente de charge. Les deux files se partagent les mêmes unités matérielles.
+
+Figer, comparer ou lancer une boucle rend la main au calcul synchrone. La session neuronale change de file après clôture, avec remise à zéro de l’historique. Le premier démarrage à froid peut prendre plusieurs secondes. À charge très élevée, une longue chaîne peut dépasser systématiquement la durée de validité sur une source animée. Réduire les passes ou l’échelle si **Source brute** persiste.
 
 ## Chaîne de traitement
 
@@ -36,6 +51,14 @@ Une coupe détectée, un changement de résolution ou de source, une reprise et 
 
 ## Génération d’images
 
+**Budget MFG** réserve une durée maximale pour planifier les intermédiaires entre la fin de l’acquisition et l’envoi de l’image réelle. Le choix initial est de 20 ms, réglable de 8 à 100 ms. Le calcul déduit le travail déjà engagé et une marge de 0,5 ms. Si un créneau ne tient plus, le moteur l’abandonne. Avec budget ou découplage, il vérifie aussi la disponibilité d’une nouvelle capture Windows ou GPU pendant l’attente, par tranches de 2 ms au maximum. Le compteur d’annulations ne compte que les créneaux déjà planifiés. Les appels GPU et DXGI et le temps de composition de Windows peuvent encore dépasser la limite.
+
+Le [shader D3D12](../src/synthesis.hlsl) recherche les bords mobiles voisins sur les axes et partage une recherche de mouvement diagonal par tuile de 8 × 8 pixels. Un mobile peut traverser une zone dont le fond est identique sur les deux captures. Le shader vérifie le déplacement projeté et les couleurs, puis écarte les lectures dont l’empreinte touche le HUD protégé. Des mouvements concurrents dans une tuile, les transparences et les déplacements très rapides restent à évaluer en jeu.
+
+La compilation intègre le shader dans le binaire. Le [moteur](../src/studio.cpp) prépare les ressources D3D12 au premier besoin, avant l’acquisition, pour le rendu découplé, la demi-cadence ou la génération. Le premier créneau n’attend plus une compilation HLSL. Le pilote peut encore prendre du temps pour créer le pipeline à l’activation.
+
+La comparaison avec d’autres moteurs demeure ouverte. L’environnement local dispose des interfaces Optical Flow et CUDA. L’inspection des dépendances du projet et des emplacements de runtime accessibles n’a trouvé ni NvFRUC, ni modèle RIFE, ni TensorRT utilisable. Les composants DLSS-G du pilote ne démontrent aucune exécution sur la sortie externe. Aucun moteur supplémentaire n’est requis pour utiliser les deux nouvelles commandes.
+
 Le [contrôleur de nombre d’images](../third_party/MFG-Unlocker/xefg_dynamic_count.h) et les [statistiques de cadence](../third_party/MFG-Unlocker/cadence_stats.h) proviennent de [MFG-Unlocker v1.8.2](https://github.com/dashdogy/MFG-Unlocker/tree/v1.8.2/source/native/xess) sous [licence MIT](../third_party/MFG-Unlocker/LICENSE). Le choix de travailler sur des images sans profondeur s’appuie sur leur [mode 2D](https://github.com/dashdogy/MFG-Unlocker/blob/v1.8.2/docs/scene-feed.md). L’intégration au jeu décrite dans ce projet ne fournit pas d’API autonome acceptant deux textures de bureau. DLSS5IT emploie son propre interpolateur D3D12. Aucun générateur NVIDIA DLSS-G ou Intel XeFG n’est chargé.
 
 **Auto** ajuste le nombre d’intermédiaires de zéro à cinq selon la cadence estimée et la fréquence du moniteur. Les valeurs 2× à 6× fixent un maximum. Le [planificateur](../src/cadence.hpp) conserve les créneaux disponibles à l’écran et corrige son estimation des intervalles avec les captures perdues. Sur une sortie 60 Hz, une source à 60 i/s laisse normalement zéro créneau libre, une source à 30 i/s en laisse un et une source à 10 i/s en laisse cinq. Si Windows ne fournit pas la fréquence du moniteur, la valeur de repli est 60 Hz.
@@ -43,6 +66,25 @@ Le [contrôleur de nombre d’images](../third_party/MFG-Unlocker/xefg_dynamic_c
 Les fractions de créneau sont reportées entre les paires. Le planificateur réinitialise ce crédit après une interruption ou un changement de fréquence. À 32 entrées/s et 60 Hz en régime stable, 1 000 intervalles donnent 1 875 présentations planifiées, dont 875 intermédiaires. Le temps GPU disponible peut réduire ce nombre. Le planificateur donne la priorité aux images source.
 
 Les fractions intermédiaires suivent le mouvement entre deux compositions. Le shader vérifie les limites, les désaccords de couleur et les masques du HUD. Les pixels protégés restent sur la composition précédente jusqu’à la prochaine image source. Les coupes, les paires incomplètes et les longues interruptions suspendent la génération. Une minuterie haute résolution espace les présentations. Les créneaux périmés sont abandonnés. La présentation de l’image courante peut donc être retardée de plusieurs intervalles d’affichage. La limite appliquée aux attentes planifiées ne borne pas les attentes du pilote.
+
+<a id="validation-14"></a>
+
+## Comparaison locale en 1.4
+
+RTX 4090, pilote 621.01, sortie à 60 Hz. Orbit animé, 1 920 × 1 080 par partage GPU. Les essais utilisent le modèle privé et les flux de capture du moteur de production. Le délai va de la fin de l’acquisition au début du dernier appel à `Present`. Les débits sont ceux d’un court échantillon après chauffe.
+
+| Essai | Images source | Captures/s | Envois/s | Délai médian / p95 | Âge médian de la correction |
+|---|---:|---:|---:|---:|---:|
+| 5 passes synchrones | 100 | 42,20 | 42,20 | 23,16 / 25,86 ms | Même capture |
+| 5 passes découplées | 100 | 60,15 | 60,15 | 1,85 / 5,79 ms | 34,34 ms |
+| 1 passe découplée, source 30 i/s | 60 | 29,99 | 29,99 | 1,20 / 2,21 ms | 33,38 ms |
+| Même source, maximum 6× et budget 20 ms | 60 | 30,00 | 58,98 | 18,94 / 19,50 ms | 33,36 ms |
+
+Le calcul synchrone à cinq passes a enregistré 42 pertes. En découplé, le lecteur n’en a enregistré aucune. Les 250 passes terminées correspondent à 50 calculs complets. Les 100 captures ont toutes utilisé une correction. Le résultat varie avec la charge. L’essai précédent comptait 96 captures corrigées sur 100. Le délai après acquisition mesure la réactivité de la couche présentée, tandis que l’âge de la correction décrit la fraîcheur des détails neuronaux.
+
+À 30 entrées/s, la génération a ajouté 58 intermédiaires aux 60 captures. La même comparaison montre le coût en délai pour les images réelles. En mode synchrone à environ 10 entrées/s sans budget, le test 6× a envoyé 77 intermédiaires sur 16 captures. Ces envois ne garantissent pas autant d’images visibles. Le test du recadrage flottant et du client complet utilise une fenêtre de test, sans recouvrir tout le bureau. Les 16 captures de chaque cadrage ont utilisé une correction avec Optical Flow, profondeur, stabilisation et HUD. Le budget de 20 ms a laissé zéro créneau intermédiaire sur ces deux séries. Journal local sous `runs/sources-20261228-104545-652-63868/`.
+
+Sur mire à mouvement connu, `synthesis-tests.exe --timing` mesure uniquement la commande d’interpolation D3D12, barrières comprises. Sur 120 intermédiaires après 20 de chauffe, médiane et p95 atteignent 0,027 et 0,028 ms à 1080p, 0,093 et 0,095 ms à 4K. Ces durées excluent le modèle, le mouvement, la capture, la copie et la présentation.
 
 ## Reproduire les essais
 

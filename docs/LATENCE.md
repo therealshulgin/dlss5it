@@ -2,19 +2,81 @@
 
 [Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole initial](PERFORMANCES.md)
 
+**Version 1.4.** Le [premier essai](PIPELINE.md#essai) mesurait un âge de texture supérieur à 21 ms. Le [nouveau banc Orbit](PIPELINE.md#orbit) associe les présentations du producteur et du lecteur à la même image. En déplaçant l’attente DXGI avant le dessin chez le producteur, le délai de présentation à présentation passe de 21,19 à 5,99 ms en médiane sur les deux séries courtes en GPU direct. Le lecteur 1.3 profite autant de ce changement que le 1.4. Les essais suivants sur Gate Run utilisent un autre producteur.
+
 Les essais sur Gate Run et sur le lecteur vidéo en fenêtre flottante datent du développement de DLSS5IT 1.2. Ils mesurent les délais entre les appels de présentation des applications sur la configuration indiquée. Les mesures de la 1.0 en suivi de fenêtre figurent en fin de rapport. La latence physique à l’écran et les délais sur d’autres jeux restent à mesurer. [Pistes pour la V2](../ROADMAP.md#v2).
 
 **Développement de la 1.3.** Le [banc de cadence](CADENCE.md#banc-anime) isole la demi-cadence, la résolution automatique et l’interpolation sur la source GPU Orbit. Son horloge de départ est la publication de la texture, différente du marqueur de présentation de Gate Run.
 
 <a id="jeux-reels"></a>
 
-## Jeux réels · protocole à exécuter
+## THE FINALS · Terrain d’entraînement
 
-Le retour sur *THE FINALS* concerne une RTX 4090. Le débit de départ, la résolution, les réglages et la charge du jeu sont inconnus. Aucun résultat de Gate Run ne vaut mesure de ce jeu.
+**Le ralentissement est reproductible en 4K.** Sur la RTX 4090, à l’entrée du terrain d’entraînement, le suivi avec une passe à pleine définition tombe à 21,16 images distinctes par seconde. Sur la même scène, une passe à 50 % sur chaque axe donne environ 46 images/s avec une sortie toujours en 4K. La configuration exacte du premier signalement utilisateur reste inconnue.
+
+### Conditions et périmètre
+
+Essai local du 28 décembre 2026 avec la 1.4, Windows 11, pilote 621.01 et écran à 60 Hz. *THE FINALS* (Steam, build 27392362) est en mode sans bordure. La zone cliente et la sortie suivie font toutes deux 3 840 × 2 160. Qualité Épique, DLAA Transformer, éclairage global dynamique Épique, Reflex activé, VSync désactivée, fréquence illimitée et génération d’images du jeu désactivée. Le compteur natif du jeu seul a indiqué ponctuellement 52, 55 et 62 FPS. Ces lectures ponctuelles ne constituent pas une moyenne.
+
+La caméra reste au point de départ, face à la cour, avec l’arme, les reflets, les animations, le HUD et le compteur de performances du jeu visibles. Le test porte sur le terrain d’entraînement en temps réel. Il ne couvre ni une partie multijoueur ni les destructions et rotations rapides en combat.
+
+Le [banc de suivi](../tests/real_game.hpp) utilise la capture Windows de la seule fenêtre identifiée par son PID et son HWND. Aucune extension installée dans le jeu. Sortie visible, option **Bureau à distance** active, panneau de test réduit et verrouillé, aperçu inactif. Une passe synchrone, sans historique, génération, boucle, masque, stabilisation ni Optical Flow. La profondeur reste constante sauf mention contraire. Le témoin **effet coupé** continue de capturer, copier et présenter le jeu.
+
+Les FPS désignent les images distinctes reçues par DLSS5IT. Les durées vont de la fin de l’acquisition au début du dernier appel à `Present` de DLSS5IT. La file de capture Windows, le délai de simulation du jeu, le balayage et la diffusion éventuelle restent hors mesure. Les images écartées comptent les rejets observés par le lecteur. Les valeurs d’Orbit entre deux appels à `Present` ne sont pas directement comparables.
+
+### Trois répétitions d’une minute avec et sans effet
+
+Chaque paire commence avec le suivi seul, puis active une passe à 50 %. Dix secondes de chauffe précèdent chaque relevé de 60 s. La sortie reste visible en 4K. Les percentiles regroupent les images individuelles de chaque réglage. Le débit regroupe les durées des blocs sans les intervalles de chauffe ni les transitions.
+
+| Réglage | Images/s par bloc | Débit cumulé | Après acquisition, médiane / p95 | Sous 20 ms | Écartées |
+|---|---|---:|---:|---:|---:|
+| Effet coupé | 59,28 · 59,60 · 59,48 | 59,45 i/s | 2,29 / 6,39 ms | 10 703/10 705 | 1 |
+| 50 % · 1 920 × 1 080 | 46,02 · 46,59 · 46,22 | 46,28 i/s | 18,96 / 26,56 ms | 4 671/8 335 | 1 950 |
+
+En 1080p interne, le débit distinct baisse de **22,2 %** face au suivi sans effet. La médiane après acquisition passe sous 20 ms, mais seulement **56,0 % des images** y parviennent. Les temps médians du GPU et du rendu neuronal atteignent respectivement 14,75 et 14,54 ms. L’attente CPU de la clôture GPU atteint 17,01 ms et recouvre ce calcul. Les additionner surestimerait le délai. La lecture de capture de l’itération et l’appel à `Present` durent respectivement 0,51 et 1,29 ms en médiane.
+
+La charge globale moyenne de la 4090 monte de 69,7 % à 92,3 %. Les 87 et 96 échantillons de `nvidia-smi` proviennent d’un relevé indépendant toutes les deux secondes environ, en écartant les dix premières secondes observées par bloc. La télémétrie a commencé pendant le premier bloc. Ces chiffres décrivent la charge de la machine, pas un coût attribuable intégralement à DLSS5IT.
+
+**Réglage conseillé sur cette scène.** Commencer par une passe à 50 % pour conserver davantage de détail. Passer à 33 % pour mieux régulariser les délais. Aucun de ces réglages ne maintient 60 images/s avec effet, ni un p95 sous 20 ms. Ces mesures précèdent le [rendu découplé](CADENCE.md#rendu-decouple). Le prochain essai comparera les deux modes à échelle constante, sans modifier le plafond du jeu. Relever aussi la part de captures corrigées et l’âge de la correction.
+
+### Échelles et coût du traitement
+
+Deux séries exploratoires. Cinq secondes de chauffe précèdent chaque bloc mesuré. Les résultats suivent l’ordre des essais. Le p95 est la durée sous laquelle se trouvent 95 % des observations.
+
+| Calcul interne | Durée | Images/s | GPU médian (ms) | Après acquisition, médiane / p95 (ms) | Sous 20 ms | Écartées |
+|---|---:|---:|---:|---:|---:|---:|
+| Effet coupé | 12 s | 58,40 | 0,11 | 2,61 / 6,64 | 702/702 | 0 |
+| 50 % · 1 920 × 1 080 | 12 s | 45,69 | 14,84 | 19,33 / 27,29 | 305/550 | 129 |
+| 67 % · 2 560 × 1 440 | 12 s | 35,82 | 21,18 | 26,24 / 34,55 | 116/431 | 210 |
+| 100 % · 3 840 × 2 160 | 12 s | 21,16 | 40,07 | 45,66 / 59,85 | 0/255 | 237 |
+| 50 % · profondeur estimée | 12 s | 44,40 | 14,95 | 19,31 / 27,46 | 287/534 | 132 |
+| 33 % · 1 280 × 720 | 15 s | 50,29 | 9,72 | 14,22 / 21,36 | 678/756 | 28 |
+| 50 % · demi-cadence | 15 s | 49,68 | 3,85 | 13,71 / 28,70 | 532/747 | 99 |
+| 50 % · 1 920 × 1 080 | 15 s | 45,68 | 13,69 | 18,04 / 26,56 | 429/687 | 120 |
+| 33 % · 1 280 × 720 | 15 s | 50,18 | 10,83 | 14,75 / 21,50 | 669/754 | 41 |
+
+En 4K native, la plage GPU du rendu neuronal atteint 39,67 ms en médiane et l’appel à `Present` 1,20 ms. Le temps GPU inclut la concurrence avec le jeu. La charge globale de la carte relevée par `nvidia-smi` approche 96 % en moyenne sur ce bloc. Le coût augmente fortement avec le nombre de pixels. La capture Windows ajoute aussi un délai en amont qui n’est pas quantifiable avec les seuls compteurs disponibles dans ce jeu.
+
+En demi-cadence, DLSS5IT calcule **24,84 rendus neuronaux/s**. Sur 747 images distinctes, les 374 évaluées demandent 21,44 ms en médiane après acquisition et les 373 réutilisées 9,34 ms. Le p95 de toutes les images atteint encore 28,70 ms. À débit proche, les deux blocs à 33 % présentent des durées plus régulières, avec des détails et des textes visiblement moins nets. L’essai de profondeur mesure son coût sur cette scène, sans établir de gain visuel.
+
+### Refaire la mesure sur une fenêtre de jeu
+
+Utiliser PowerShell 7.4 ou ultérieur et la [compilation de test](VALIDATION.md#version-1-4). Ouvrir d’abord le jeu et charger une scène autorisée. Relever son identifiant de processus dans le Gestionnaire des tâches. Le [script](../tools/real-game.ps1) ne lance pas le jeu. Il ouvre la version de test de DLSS5IT, suit la fenêtre et réduit son propre panneau. Garder le jeu au premier plan. Ctrl + Alt + X arrête le suivi.
+
+```powershell
+$gameId = Read-Host 'PID du jeu'
+.\tools\real-game.ps1 -GamePid $gameId -Phases off,50,67,100,depth -Seconds 12
+.\tools\real-game.ps1 -GamePid $gameId -Phases 33,half,50,33 -Seconds 15
+.\tools\real-game.ps1 -GamePid $gameId -Phases off,50,off,50,off,50 -Seconds 60
+```
+
+Le banc impose la voie Windows. Il vérifie le premier plan, la taille et la visibilité de la sortie et interrompt une série si les mesures perdent leur continuité. Les blocs de 60 s ou plus ont 10 s de chauffe. Le journal de chaque essai est dans `runs/wgc-game-*/measurements.log`. Les fichiers numériques par bloc restent dans `local/diagnostics/`. Le [lecteur des CSV](../tools/report-real-game.ps1) contrôle le chemin de capture et les dimensions avant de recalculer les percentiles. Les fichiers de mesure restent hors Git.
+
+### Protocole pour la suite
 
 1. Relever le GPU, le pilote, la définition et la fréquence de l’écran, la limite de FPS, la synchronisation, les réglages du jeu, le mode de présentation et la présence éventuelle d’une diffusion distante. Commencer en fenêtré sans bordure, avec la capture Windows et **Priorité au GPU direct** désactivée. Ne pas installer d’extension dans *THE FINALS*.
 2. Choisir un parcours répétable, par exemple dans la zone d’entraînement. Répéter trois fois la même minute après échauffement. Garder la même définition et la même limite de FPS du jeu. Mesurer le jeu seul, puis DLSS5IT en suivi avec effet coupé, puis une passe à 1 920 × 1 080 internes. Sur une cible 4K, choisir 50 % sur chaque axe. Vérifier la taille de calcul annoncée. La sortie reste à la taille du jeu.
-3. Couper **Boucle en direct**, historique, comparaison, protection du HUD, stabilisation et Optical Flow. La boucle limite aussi la fréquence d’acquisition, à 5 images/s dans son réglage initial. Comparer ensuite 50 %, 67 % et 100 % à une passe, puis réactiver une option à la fois. Refaire une série avec le panneau réduit manuellement. Si le jeu sature le GPU, essayer un plafond inférieur dans le jeu et répéter la série de référence.
+3. Couper **Boucle en direct**, historique, comparaison, protection du HUD, stabilisation et Optical Flow. La boucle limite aussi la fréquence d’acquisition, à 5 images/s dans son réglage initial. Comparer ensuite 50 %, 67 % et 100 % à une passe, puis réactiver une option à la fois. Refaire une série avec le panneau réduit manuellement. Pour tester la voie découplée à 50 % sans modifier le jeu, utiliser `-Phases off,50,decoupled,budget` dans [le banc Windows](../tools/real-game.ps1). La dernière phase active Auto avec un budget de 20 ms. Contrôler `Corrected`, `CorrectionAgeP50`, `CorrectionAgeP95`, `Generated` et les envois.
 4. Consigner séparément les FPS du jeu, la cadence d’images distinctes de DLSS5IT, les ms GPU et le p95, le délai après acquisition et les images écartées. Noter les changements de cadence sur les rotations rapides et les soucis de HUD. Le compteur de la lentille ne mesure ni les FPS internes du moteur du jeu ni le délai entre la souris et l’écran. Pour ce dernier, utiliser une mesure physique.
 
 Sur un jeu hors ligne compatible qui autorise ReShade, répéter le protocole avec [l’entrée GPU directe](FLUX-GPU.md#jeux). Confirmer la voie active dans la barre d’état à chaque essai.

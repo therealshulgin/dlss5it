@@ -11,6 +11,11 @@ param(
     [switch] $FixtureMouse,
     [switch] $DirectGpu,
     [switch] $WindowsFirst,
+    [switch] $LegacyGpuSource,
+    [ValidateSet('Direct','Async','Depth','Windows','Decoupled','DecoupledWindows')] [string] $OrbitInput='Direct',
+    [ValidateSet(1,2)] [int] $OrbitSync=1,
+    [ValidateSet(0,30)] [int] $OrbitFps=0,
+    [switch] $LongOrbit,
     [switch] $Check,
     [string] $CompareApp,
     [string] $GameDirectory,
@@ -33,7 +38,10 @@ if ($DirectGpu -and ($Source.Count -ne 1 -or $Source[0] -ne 'video')) { throw 'D
 if ($VulkanMailbox -and ($Source -notcontains 'game' -or $GameApi -ne 'Vulkan')) { throw 'VulkanMailbox nécessite -Source game -GameApi Vulkan.' }
 if ($PSBoundParameters.ContainsKey('VulkanFps') -and !$VulkanMailbox) { throw 'VulkanFps nécessite -VulkanMailbox.' }
 if ($WindowsFirst -and !($CompareApp -and $DirectGpu)) { throw 'WindowsFirst nécessite -CompareApp et -DirectGpu.' }
-if ('gpu' -in $Source -and ($Check -or $Argument -notin '--gpu-source-test','--rate-test')) { throw 'Utiliser -Source gpu -Argument --gpu-source-test ou --rate-test.' }
+if ('gpu' -in $Source -and ($Check -or $Argument -notin '--gpu-source-test','--rate-test','--pipeline-test','--orbit-latency-test')) { throw 'Utiliser -Source gpu avec un scénario GPU.' }
+if (($Argument -eq '--orbit-latency-test' -or $LegacyGpuSource) -and ($Source.Count -ne 1 -or $Source[0] -ne 'gpu')) {throw 'Utiliser -Source gpu pour Orbit.'}
+if (($LongOrbit -or $PSBoundParameters.ContainsKey('OrbitInput') -or $PSBoundParameters.ContainsKey('OrbitSync') -or $PSBoundParameters.ContainsKey('OrbitFps')) -and $Argument -ne '--orbit-latency-test') {throw 'Utiliser -Argument --orbit-latency-test.'}
+if ($LongOrbit -and !$PSBoundParameters.ContainsKey('Timeout')) { $Timeout=360 }
 if ('game' -in $Source -and ($Check -or $Source.Count -ne 1 -or $Argument -notin '--game-capture-test','--game-benchmark' -or !$GameDirectory)) {
     throw 'Utiliser -Source game -Argument --game-capture-test ou --game-benchmark -GameDirectory <dossier de Gate Run avec ReShade>.'
 }
@@ -222,6 +230,7 @@ function Invoke-LensSource([string]$Kind,[string]$Folder) {
         $arguments=if ($Argument -eq '--game-benchmark') { '--benchmark' } else { '--test' }
     }
     $variables = @{}
+    if ($Kind -eq 'gpu') { $variables.DLSS5IT_TEST_ORBIT_LEGACY=[string][int][bool]$LegacyGpuSource }
     if ($Kind -eq 'game' -and $GameApi -eq 'Vulkan') {
         # Restrict the optional layer to this fixture process. Never register
         # the layer system-wide or change the environment of the reader.
@@ -283,7 +292,7 @@ HideMenu = TRUE
             $window = [LensTestTarget]::Find($target.Id,$isEmulator)
         } until ($window -ne [IntPtr]::Zero -or [DateTime]::UtcNow -gt $limit)
         if ($window -eq [IntPtr]::Zero) {throw "Fenêtre $Kind absente"}
-        if ($Argument -ne '--rate-test') { $null = [LensTestTarget]::SetForegroundWindow($window) }
+        if ($Argument -notin '--rate-test','--pipeline-test','--orbit-latency-test') { $null = [LensTestTarget]::SetForegroundWindow($window) }
         Start-Sleep -Milliseconds $(if ($isEmulator) {1700} else {300})
         $target.Refresh()
         if ($target.HasExited) {throw "Cible fermée $($target.Id) code=$($target.ExitCode)"}
@@ -324,6 +333,13 @@ HideMenu = TRUE
             }
         } else {
             $envs = @{DLSS5IT_TEST_SOURCE=$Kind;DLSS5IT_TEST_PID="$($target.Id)";DLSS5IT_TEST_HWND="$window"}
+            if ($Argument -eq '--orbit-latency-test') {
+                $envs.DLSS5IT_TEST_ORBIT_INPUT=$OrbitInput
+                $envs.DLSS5IT_TEST_ORBIT_SYNC=[string]$OrbitSync
+                $envs.DLSS5IT_TEST_ORBIT_CAP=[string]$OrbitFps
+                $envs.DLSS5IT_TEST_ORBIT_LEGACY=$variables.DLSS5IT_TEST_ORBIT_LEGACY
+                $envs.DLSS5IT_TEST_ORBIT_LONG=[string][int][bool]$LongOrbit
+            }
             # Keep the same player and presentation clock across both builds.
             $destination = $Folder
             foreach ($binaryPath in @($App,$CompareApp)) {

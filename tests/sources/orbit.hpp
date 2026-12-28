@@ -105,6 +105,13 @@ float3 trace(float3 ray) {
 }
 
 float4 ps(float4 pos : SV_Position) : SV_Target {
+    // Test build only. A nonzero fourth constant enables ClipCounter's
+    // 16-bit pixel code. Ordinary animation always supplies zero.
+    if (padding>0 && pos.y>=12 && pos.y<21 && pos.x>=12 && pos.x<140) {
+        uint bit=(uint(pos.x)-12)/8;
+        float value=float((uint(padding)>>bit)&1);
+        return float4(value,value,value,1);
+    }
     float2 uv = (pos.xy - 0.5 * dimensions) * float2(1, -1) / dimensions.y;
     float2 delta = float2(0.25, 0.25) / dimensions.y;
     float3 color = trace(normalize(float3(uv - delta, 1.35)))

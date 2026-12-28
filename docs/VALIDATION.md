@@ -2,6 +2,88 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="version-1-4"></a>
+
+## 1.4 · État des contrôles locaux
+
+**Distribution Windows x64.** La compilation de publication utilise la configuration Release sans les outils de test. L’application, la source de démonstration, l’adaptateur et le module ReShade indiquent la version 1.4 sans marqueur de préversion. Les 15 fichiers extraits du ZIP ont chacun la même empreinte SHA-256 que leur original. Le modèle privé est absent.
+
+La compilation de test correspondante a réussi 20 tests sur 20, dont 11 sur GPU, ainsi que les scénarios d’interface et de profils. Sur l’archive extraite, les [sept scénarios de démarrage](../tests/startup_dlls.ps1) couvrent les deux fichiers absents ensemble ou séparément, la nouvelle tentative, un adaptateur endommagé, le démarrage normal et un adaptateur de la 1.3.
+
+<a id="correctifs-14"></a>
+
+### Correctifs de la revue · `bade0d8`
+
+Le 28 décembre 2026, compilation Release x64 de la 1.4 avec et sans instrumentation. **20 tests CTest réussis, dont 11 GPU.** Les cinq tests ciblés ont aussi réussi trois exécutions consécutives. Les [relevés expurgés](reviews/67e8c6f/evidence/fixes-bade0d8.txt) incluent les contrôles du panneau FR/EN, des profils, des sept scénarios de DLL et des deux fichiers CSV. Les quatre pertes de périphérique simulées pendant une chaîne de 100 passes aboutissent à une fermeture ou à la reprise attendue. Aucune panne physique provoquée.
+
+| Point de la [revue](reviews/67e8c6f/README.md) | Correction et preuve |
+|---|---|
+| B1 · Mouvement diagonal | Le [shader](../src/synthesis.hlsl) partage une recherche diagonale par tuile. Le [test de synthèse](../tests/synthesis_tests.cpp) vérifie 52 trajectoires, 780 intermédiaires pour le HUD et 412 positions entières hors HUD. Zéro écart aux positions entières, y compris les carrés de 8 × 8 qui disparaissaient sur les deux grilles. Sur barres mobiles, médiane du calcul GPU et des barrières sur 120 images, 0,0266 → 0,0307 ms à 1080p et 0,0932 → 0,1085 ms à 4K. |
+| A1 · Première interpolation | Précompilation HLSL à la construction et préparation du pipeline avant acquisition. Le [travailleur](../tests/live_worker_tests.cpp) vérifie que la première paire disponible produit déjà un intermédiaire. Mesure détaillée ci-dessous. |
+| B2 et B4 · Témoin et raccourci | Les [tests du témoin](../tests/preferences_tests.cpp) distinguent source brute, correction, refus de présentation, gel et métriques. Les [profils](../tests/app_profiles_tests.cpp) préservent la touche globale en cas de conflit, après enregistrement et relance, lors d’un changement de cible ou d’un choix explicite. Le conflit de réservation est simulé. |
+| B3 · Âge des corrections | Le [banc de cadence](../tests/rate_smoke.hpp) publie le nombre corrigé sur le nombre de captures et le p50 au rang inférieur pour une série paire. Les [tests](../tests/diagnostics_tests.cpp) couvrent série mixte, résultat exact d’âge zéro et absence de correction. |
+| R1 et R2 · Cible silencieuse et refus | Aucune première image, correction ou miniature de l’ancienne génération en attente. Un refus simulé sur une image fixe récupère le pixel 91 sans nouvelle passe. Un refus persistant limite les renvois à trois, espacés de 50, 100 puis 200 ms. L’export PNG est bloqué pendant le refus et disponible après reprise. Aucun refus non fatal établi avec DXGI réel. |
+| R3 et B5 · Paires interrompues | Sur une modification de budget après le deuxième intermédiaire, le récepteur et les relevés concordent sur 8 envois, 1 annulation et 12 passes. Gel après le premier intermédiaire, 7 envois, 2 annulations et 12 passes. Le [fichier complémentaire](PIPELINE.md) conserve les événements après changement de série et exclut ceux de la cible précédente. |
+
+**Premier créneau planifié sans capture concurrente.** Test hors écran 128 × 96 avec modèle et présentateur de substitution, horodatage 30 Hz, plafond 2×, budget de 20 ms, cinq lancements indépendants par variante. On retient la première paire planifiée à partir de la quatrième capture, parfois la cinquième. Médiane entre fin d’acquisition et début du dernier appel de présentation simulé.
+
+| Synthèse | Délai médian | Intermédiaires acceptés |
+|---|---:|---:|
+| Fichier de synthèse de `67e8c6f` avec création au premier usage | 98,36 ms | 0/5 |
+| Nouveau shader compilé lors de la première interpolation | 76,08 ms | 0/5 |
+| Nouveau shader précompilé et pipeline prêt | 18,47 ms | 5/5 |
+
+La création du pipeline a pris jusqu’à 33,48 ms avant acquisition lors d’une mesure isolée. Du démarrage du travailleur au premier pixel relu, les médianes de 698,46 et 693,41 ms pour l’ancienne et la nouvelle synthèse sont proches au regard de la dispersion. Aucun gain global au lancement n’est établi.
+
+**Orbit 1080p avec le modèle réel et sortie DXGI cachée.** Deux passages du banc de cadence ont réussi. Sur le dernier, en partage GPU à cinq passes, 96 captures corrigées sur 100 pour 48 chaînes terminées. L’âge p50 des corrections est de 34,67 ms. À une passe, environ 30 entrées/s et 20 ms de budget, 58 intermédiaires sur 60 captures, 58,93 envois/s, médiane et p95 de 18,97 et 19,77 ms de la fin de l’acquisition au début du dernier `Present`. Les trois essais courts en capture Windows, recadrage et client complet ont chacun 16 corrections sur 16 captures. La profondeur reste sans différence de sortie sur les scènes contrôlées. Ni le délai de l’écran ni une partie en jeu ne sont mesurés ici.
+
+### Témoins antérieurs aux correctifs
+
+**[Revue contradictoire du 28 décembre 2026](reviews/67e8c6f/README.md) sur `v1.3..67e8c6f`.** La compilation isolée a réussi les [20 tests CTest dont 11 GPU](reviews/67e8c6f/evidence/ctest.txt), les [essais du panneau, des profils et des DLL](reviews/67e8c6f/evidence/controls.txt), la [profondeur](reviews/67e8c6f/evidence/depth.txt) et la [cadence sur Orbit](reviews/67e8c6f/evidence/cadence.txt). Les sondes complémentaires ont isolé six points à corriger. Les [essais sur copies](reviews/67e8c6f/essais.md) n’ont pas modifié le produit.
+
+En partage GPU à cinq passes, la série de revue a obtenu 97 captures corrigées sur 100. Le p50 d’âge de cette série inclut les trois brutes avec un âge de zéro (B3). Ne pas l’utiliser comme médiane des corrections. Les séries antérieures entièrement corrigées restent interprétables. Le pic à froid A1 concerne le travailleur hors écran avec modèle de substitution. Les contrôles de référence ci-dessous précèdent la contre-revue. Les essais sur THE FINALS ont été réalisés avant l’intégration du rendu découplé.
+
+Deux compilations x64 Release sous MSVC avec NGX, Studio, Optical Flow, Vulkan et l’extension ReShade. La compilation de test active `BUILD_TESTING`. La compilation à essayer dans `build/1.4-Local/Release` le désactive. Les binaires et le modèle restent hors Git.
+
+La version 1.4 a été vérifiée sur l’application, l’adaptateur, la source autonome, l’extension et le banc en ligne de commande. Les tests de démarrage et du panneau utilisent les binaires renumérotés. Le premier comparatif court sur Orbit précède la correction de version. Les séries marquées et les mesures de profondeur à échelle variable ont été effectuées sur la branche 1.4.
+
+| Contrôle | Résultat observé | Périmètre |
+|---|---|---|
+| CTest | 20/20 dont 11 sur GPU | Sans le modèle privé. Inclut les préférences, l’export, les clôtures GPU, le changement de cible pendant l’attente, trois passes avec profondeur et le retour synchrone sur image figée. |
+| [Démarrage](../tests/startup_dlls.ps1) | 7/7 | Deux fichiers absents, adaptateur seul absent, modèle seul absent, nouvelle tentative, fichier invalide, fichiers présents, adaptateur 1.3 avec exécutable 1.4. Fichiers factices dans des dossiers isolés. |
+| [Profils](PROFILS.md) | Scénario panneau réussi | Trois emplacements, association explicite, relecture après changement de titre, réglages globaux préservés, suppression sans démarrer la capture. L’alternance entre deux applications utilise des identités simulées dans CTest. |
+| [Panneau compact](../tests/design_test.hpp) | Clics et export réussis | Langues, raccourci, cadence, options expérimentales, ouverture du graphique, export et fermeture. Les 80 lignes de la vérification d’interface sont synthétiques. |
+| [Découplage](../tests/live_worker_tests.cpp) | Quatre répétitions consécutives de `gpu-live-worker` réussies | Modèle de test bloqué, quatre captures présentées en mémoire avant libération, correction déplacée à 50 ms, expiration après 150 ms, horodatages répétés, ancienne source en erreur, erreur active, image fixe, interruption de 100 passes, gel puis reprise sans recréer le moteur. |
+| [Génération](../tests/synthesis_tests.cpp) | 50 positions sur champs discontinus et 15 fractions de 2× à 6× | Barres, diagonales, fond révélé, détails fixes, protection du HUD au pixel près, vecteurs invalides et grille réduite. Les tests de cadence couvrent le budget Auto et fixe. Le moteur de test vérifie l’abandon des intermédiaires lorsqu’une capture attend. |
+| [Banc de cadence](CADENCE.md#validation-14) | Vérifié en 1080p avec le modèle local | Capture Windows, partage GPU, retour en synchrone et sorties DXGI de test pour les trois cadrages. Envoi à DXGI sans comptage des images réellement visibles à l’écran. |
+| [Orbit avec et sans découplage](PIPELINE.md#orbit-decouple) | Quatre séries de 540 marqueurs à 1080p et 60 Hz | Une passe, sans génération. Les deux séries découplées ont chacune 540 corrections sur 540 captures. Entre les appels à `Present`, 151/540 sous 20 ms en capture Windows découplée et 540/540 en GPU direct découplé. |
+| [Comparaison 1080p](PIPELINE.md#essai) | 24 séries de 100 images | Modèle privé, fenêtre Orbit animée, une passe, deux entrées et deux voies. Les distributions courtes ne justifient pas un changement du réglage par défaut. |
+| [Profondeur](PROFONDEUR.md) | Aucun écart FP16 sur les trois séquences en variant uniquement la profondeur | Modèle privé à 512 × 512. Image fixe et panoramique, occultations entre deux plans, parallaxe entre trois plans, trois styles et deux réglages du masque. La suppression de l’historique sert de témoin positif. |
+
+**Précautions de reproduction.** Sur une image réécrite à horodatage égal, le test attend la publication effective de la correction. Le calcul suivant peut déjà avoir démarré à cet instant. Pour les mesures à froid, séparer le temps de chargement du modèle des débits après chauffe. Une série qui ne présente que la source brute ne permet pas de conclure sur le rendu découplé.
+
+**Essais antérieurs au découplage.** Le [banc Orbit](PIPELINE.md#orbit) associe chaque image aux deux appels à `Present` par un marqueur. Les trois configurations longues totalisent 32 409 images sans code manqué dans les blocs. Les trois séquences du [banc de profondeur](PROFONDEUR.md) et les deux évaluations de contrôle vérifient 320 liaisons de texture avec la DLL locale. Après regroupement de la profondeur et de la première passe, les contrôles à 1080p portent sur six séries de 540 images, dont deux en capture Windows avec la 1.4.
+
+Six séries supplémentaires de 540 images séparent le temps de lecture et le traitement après acquisition à deux intervalles DXGI, puis avec la source limitée à 30 images/s. Le [lecteur des traces Orbit](../tools/orbit-report.ps1) a rejeté sept cas de corruption simulés localement. Les cas couverts sont un changement d’intervalle DXGI en cours de bloc, une durée non finie, une durée négative, un marqueur répété, un bloc hors séquence, une fréquence invalide et une série tronquée.
+
+Depuis la racine du dépôt sous PowerShell 7, les commandes suivantes supposent les deux compilations locales et l’archive publique 1.3 déjà extraite pour le cas de mélange d’adaptateurs. Omettre `-IncompatibleBin` pour les six scénarios ordinaires.
+
+```powershell
+ctest --test-dir build/1.4-Tests -C Release --output-on-failure
+ctest --test-dir build/1.4-Tests -C Release -R '^gpu-live-worker$' --repeat until-fail:4 --output-on-failure
+.\tests\startup_dlls.ps1 -Bin build/1.4-Local/Release -IncompatibleBin build/dist-1.3/windows-x64
+```
+
+Le [banc de Direct](PIPELINE.md) et le [protocole de profondeur](PROFONDEUR.md) restent séparés de CTest. La comparaison au lecteur 1.3 sur Orbit et un premier [essai sur THE FINALS](LATENCE.md#jeux-reels) sont disponibles. Il reste à qualifier les trois modes dans la durée et à mesurer les scènes rapides en jeu. Aucun résultat de cette section ne mesure le délai physique de l’écran ou du bureau distant.
+
+### Jeu réel en capture Windows
+
+Le terrain d’entraînement de *THE FINALS* a servi de source au suivi de fenêtre avec sortie visible en 3 840 × 2 160. Le [scénario de test](../tests/real_game.hpp) n’existe que dans la compilation de test. Il laisse les préférences et profils de l’utilisateur de côté. Les essais ont utilisé la DLL privée locale. Les exports contiennent des durées et des compteurs, sans image, titre du jeu, chemin d’exécutable ni identifiant de processus.
+
+Les deux premières séries courtes ont couvert l’effet coupé, les quatre préréglages d’échelle, la profondeur estimée et la demi-cadence. Le [rapport](LATENCE.md#jeux-reels) précise les résolutions et les limites de l’essai. Les journaux locaux `runs/wgc-game-20261228-075703/` et `runs/wgc-game-20261228-075919/` identifient les neuf CSV. Les relevés externes de charge GPU de ces deux séries sont des échantillons espacés d’environ une seconde, regroupés par phase et hors des cinq premiers échantillons. Ils couvrent l’ensemble de la carte, jeu inclus.
+
+La série `runs/wgc-game-20261228-080108-450/` ajoute six blocs de 60 s en alternant le suivi sans effet et une passe à 50 %. Sur ces 19 040 observations, la fenêtre suivie est restée en 4K, sans aperçu, boucle, gel ni génération. Une relecture indépendante des 15 CSV a vérifié la chronologie, les résolutions, les présentations, les pertes, les débits, les médianes et les p95 des journaux. Le [lecteur PowerShell](../tools/report-real-game.ps1) a également rejeté 16 altérations de ces mesures lors de contrôles sur des copies de test.
+
 ## Version 1.3 · Cadence et stabilité
 
 <a id="stabilite"></a>
@@ -74,7 +156,7 @@ Après intégration de l’extension, les cinq parcours passent à nouveau. Le c
 
 ## Version 1.3 · Panneau, raccourci et indicateurs
 
-Contrôles du 27 décembre 2026 après les retours sur la 1.2, RTX 4090, Windows 11, écran 3 840 × 2 160 à 250 %. Les tests manipulent les fenêtres du banc et ses préférences isolées. Les mesures sur *THE FINALS* restent [à réaliser](LATENCE.md#jeux-reels).
+Contrôles du 27 décembre 2026 après les retours sur la 1.2, RTX 4090, Windows 11, écran 3 840 × 2 160 à 250 %. Les tests manipulent les fenêtres du banc et ses préférences isolées. Les [mesures sur THE FINALS](LATENCE.md#jeux-reels) ont suivi en 1.4.
 
 | Scénario | Contrôle réussi |
 |---|---|

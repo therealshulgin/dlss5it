@@ -1,0 +1,164 @@
+BASELINE
+B1 dx=12 dy=0 width=8 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=8 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=0 width=8 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=0 width=8 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=0 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=0 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=2 HUD_errors=0 integer_shift_errors=36 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=3 HUD_errors=0 integer_shift_errors=96
+B1 dx=12 dy=12 width=8 factor=4 HUD_errors=0 integer_shift_errors=108 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=12 width=8 factor=6 HUD_errors=0 integer_shift_errors=180 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=12 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=12 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=2 HUD_errors=0 integer_shift_errors=36 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=3 HUD_errors=0 integer_shift_errors=96
+B1 dx=12 dy=-12 width=8 factor=4 HUD_errors=0 integer_shift_errors=108 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=-12 width=8 factor=6 HUD_errors=0 integer_shift_errors=180 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=-12 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=-12 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B2 cold distinct=1 processed=0 passes=1 corrected=0 pixel=64 track_ON=1 monitor_ON=1 free_ON=0
+B2 exact distinct=1 processed=1 passes=1 corrected=1 pixel=91 track_ON=1 monitor_ON=1 free_ON=0
+B2 expired distinct=12 processed=1 passes=1 corrected=0 pixel=75 track_ON=1 monitor_ON=1 free_ON=0
+B2 64x64 distinct=12 processed=1 passes=0 corrected=0 pixel=75 track_ON=0 monitor_ON=0 free_ON=0
+B2 recovery distinct=12 processed=2 passes=1 corrected=1 pixel=93 track_ON=1 monitor_ON=1 free_ON=0
+B2 off distinct=12 processed=2 passes=0 corrected=0 pixel=75 track_ON=0 monitor_ON=0 free_ON=0
+B3 corrected=5/5 correctionAgeP50=60.000 corrected_only_lower_median=60
+B3 corrected=3/5 correctionAgeP50=20.000 corrected_only_lower_median=40
+B3 corrected=2/5 correctionAgeP50=0.000 corrected_only_lower_median=20
+B4 leave conflict=0 global_before=Ctrl + Alt + E runtime=Ctrl + Alt + E global_reloaded=Ctrl + Alt + E
+B4 unlink conflict=0 global_before=Ctrl + Alt + E runtime=Ctrl + Alt + E global_reloaded=Ctrl + Alt + E
+B4 leave conflict=1 global_before=Ctrl + Alt + E runtime=F8 global_reloaded=F8
+B4 unlink conflict=1 global_before=Ctrl + Alt + E runtime=F8 global_reloaded=F8
+SYNTHESIS v1.3
+B1 dx=12 dy=0 width=8 factor=2 HUD_errors=0 integer_shift_errors=1364 midpoint_lost=620 midpoint_trail=744
+B1 dx=12 dy=0 width=8 factor=3 HUD_errors=0 integer_shift_errors=1736
+B1 dx=12 dy=0 width=8 factor=4 HUD_errors=0 integer_shift_errors=2852 midpoint_lost=620 midpoint_trail=744
+B1 dx=12 dy=0 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=0 width=8 factor=6 HUD_errors=0 integer_shift_errors=3968 midpoint_lost=620 midpoint_trail=744
+B1 dx=12 dy=0 width=26 factor=2 HUD_errors=0 integer_shift_errors=1364 midpoint_lost=620 midpoint_trail=744
+B1 dx=12 dy=0 width=26 factor=3 HUD_errors=0 integer_shift_errors=1488
+B1 dx=12 dy=0 width=26 factor=4 HUD_errors=0 integer_shift_errors=2480 midpoint_lost=620 midpoint_trail=744
+B1 dx=12 dy=0 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=0 width=26 factor=6 HUD_errors=0 integer_shift_errors=3596 midpoint_lost=620 midpoint_trail=744
+B1 dx=12 dy=12 width=8 factor=2 HUD_errors=0 integer_shift_errors=118 midpoint_lost=58 midpoint_trail=58
+B1 dx=12 dy=12 width=8 factor=3 HUD_errors=0 integer_shift_errors=190
+B1 dx=12 dy=12 width=8 factor=4 HUD_errors=0 integer_shift_errors=274 midpoint_lost=58 midpoint_trail=58
+B1 dx=12 dy=12 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=12 width=8 factor=6 HUD_errors=0 integer_shift_errors=420 midpoint_lost=58 midpoint_trail=58
+B1 dx=12 dy=12 width=26 factor=2 HUD_errors=0 integer_shift_errors=511 midpoint_lost=235 midpoint_trail=274
+B1 dx=12 dy=12 width=26 factor=3 HUD_errors=0 integer_shift_errors=627
+B1 dx=12 dy=12 width=26 factor=4 HUD_errors=0 integer_shift_errors=995 midpoint_lost=235 midpoint_trail=274
+B1 dx=12 dy=12 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=12 width=26 factor=6 HUD_errors=0 integer_shift_errors=1467 midpoint_lost=235 midpoint_trail=274
+B1 dx=12 dy=-12 width=8 factor=2 HUD_errors=0 integer_shift_errors=118 midpoint_lost=58 midpoint_trail=58
+B1 dx=12 dy=-12 width=8 factor=3 HUD_errors=0 integer_shift_errors=190
+B1 dx=12 dy=-12 width=8 factor=4 HUD_errors=0 integer_shift_errors=274 midpoint_lost=58 midpoint_trail=58
+B1 dx=12 dy=-12 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=-12 width=8 factor=6 HUD_errors=0 integer_shift_errors=420 midpoint_lost=58 midpoint_trail=58
+B1 dx=12 dy=-12 width=26 factor=2 HUD_errors=0 integer_shift_errors=511 midpoint_lost=235 midpoint_trail=274
+B1 dx=12 dy=-12 width=26 factor=3 HUD_errors=0 integer_shift_errors=627
+B1 dx=12 dy=-12 width=26 factor=4 HUD_errors=0 integer_shift_errors=995 midpoint_lost=235 midpoint_trail=274
+B1 dx=12 dy=-12 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=-12 width=26 factor=6 HUD_errors=0 integer_shift_errors=1467 midpoint_lost=235 midpoint_trail=274
+VARIANTS
+B1 dx=12 dy=0 width=8 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=8 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=0 width=8 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=0 width=8 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=0 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=0 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=3 HUD_errors=0 integer_shift_errors=24
+B1 dx=12 dy=12 width=8 factor=4 HUD_errors=0 integer_shift_errors=22 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=12 width=8 factor=6 HUD_errors=0 integer_shift_errors=40 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=12 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=12 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=3 HUD_errors=0 integer_shift_errors=24
+B1 dx=12 dy=-12 width=8 factor=4 HUD_errors=0 integer_shift_errors=22 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=-12 width=8 factor=6 HUD_errors=0 integer_shift_errors=40 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=-12 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=-12 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B2 cold distinct=1 processed=0 passes=1 corrected=0 pixel=64 track_ON=0 monitor_ON=0 free_ON=0
+B2 exact distinct=1 processed=1 passes=1 corrected=1 pixel=91 track_ON=1 monitor_ON=1 free_ON=0
+B2 expired distinct=12 processed=1 passes=1 corrected=0 pixel=75 track_ON=0 monitor_ON=0 free_ON=0
+B2 64x64 distinct=12 processed=1 passes=0 corrected=0 pixel=75 track_ON=0 monitor_ON=0 free_ON=0
+B2 recovery distinct=12 processed=2 passes=1 corrected=1 pixel=93 track_ON=1 monitor_ON=1 free_ON=0
+B2 off distinct=12 processed=2 passes=0 corrected=0 pixel=75 track_ON=0 monitor_ON=0 free_ON=0
+B3 corrected=5/5 correctionAgeP50=60.000 corrected_only_lower_median=60
+B3 corrected=3/5 correctionAgeP50=40.000 corrected_only_lower_median=40
+B3 corrected=2/5 correctionAgeP50=20.000 corrected_only_lower_median=20
+B4 leave conflict=0 global_before=Ctrl + Alt + E runtime=Ctrl + Alt + E global_reloaded=Ctrl + Alt + E
+B4 unlink conflict=0 global_before=Ctrl + Alt + E runtime=Ctrl + Alt + E global_reloaded=Ctrl + Alt + E
+B4 leave conflict=1 global_before=Ctrl + Alt + E runtime=F8 global_reloaded=Ctrl + Alt + E
+B4 unlink conflict=1 global_before=Ctrl + Alt + E runtime=F8 global_reloaded=Ctrl + Alt + E
+SYNTHESIS TESTS
+Half Rate RGB residual, BGRA conversion, occlusions and edges OK
+Half Rate FP16 range, fractional gain and confidence gradient OK
+2x to 6x, scaled flow, subpixel motion, occlusion and HUD OK
+Discontinuous half-size flow, thin occluders and uncovered background OK
+Static details, single-pixel HUD edges and invalid-vector fallback OK
+DENSE
+B1 dx=12 dy=0 width=8 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=8 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=0 width=8 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=0 width=8 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=0 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=0 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=12 width=8 factor=4 HUD_errors=0 integer_shift_errors=2 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=12 width=8 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=12 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=12 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=-12 width=8 factor=4 HUD_errors=0 integer_shift_errors=2 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=-12 width=8 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=-12 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=-12 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+R1 BASELINE
+R1 sharedFlag=0 detached=1 target=1 empty_polls>=140 report_rows=0 state_gen=0 first=1 corrected=1 same_preview=1 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R1 sharedFlag=1 detached=1 target=1 empty_polls>=140 report_rows=0 state_gen=0 first=1 corrected=1 same_preview=1 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R1 sharedFlag=0 detached=0 target=1 empty_polls>=140 report_rows=0 state_gen=0 first=1 corrected=0 same_preview=1 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R1 PUBLISH
+R1 sharedFlag=0 detached=1 target=1 empty_polls>=140 report_rows=0 state_gen=1 first=0 corrected=0 same_preview=0 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R1 sharedFlag=1 detached=1 target=1 empty_polls>=140 report_rows=0 state_gen=1 first=0 corrected=0 same_preview=0 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R1 sharedFlag=0 detached=0 target=1 empty_polls>=140 report_rows=0 state_gen=1 first=0 corrected=0 same_preview=0 refresh_first=0 resumed_gen=1 resumed_pixel=92

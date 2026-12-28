@@ -1,6 +1,5 @@
 #include "synthesis.hpp"
 
-#include <d3dcompiler.h>
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -24,100 +23,7 @@ struct Arguments {
 constexpr UINT words = sizeof(Arguments)/sizeof(UINT);
 static_assert(maxHudRegions == 4 && words == 20);
 
-constexpr char shader[] = R"HLSL(
-Texture2D<float4> previous : register(t0);
-Texture2D<float4> current : register(t1);
-Texture2D<float2> motion : register(t2);
-Texture2D<float4> processed : register(t3);
-RWTexture2D<float4> result : register(u0);
-SamplerState bilinear : register(s0);
-cbuffer Arguments : register(b0) {
-    uint2 size;
-    float t;
-    uint count;
-    uint4 hud[4];
-};
-
-float errorRGB(float3 a, float3 b) {
-    float3 d=abs(a-b);
-    return max(d.x,max(d.y,d.z));
-}
-
-bool valid(float2 p) {
-    return all(p >= 0) && all(p <= float2(size-1));
-}
-
-float3 reuse(float2 p, float2 uv) {
-    float3 fresh=current.SampleLevel(bilinear,uv,0).rgb;
-    float2 old=p+motion.Load(int3(p,0));
-    [branch] if (!valid(old)) return fresh;
-    float2 at=(old+.5)/size;
-    float3 base=previous.SampleLevel(bilinear,at,0).rgb;
-    float confidence=1-smoothstep(.012,.10,errorRGB(fresh,base));
-    [branch] if (confidence==0) return fresh;
-
-    // Blend applies gain later, so keep the signed FP16 range even when
-    // just one channel of an otherwise trusted sample has changed.
-    float3 prior=processed.SampleLevel(bilinear,at,0).rgb;
-    [branch] if (confidence==1) {
-        precise float3 transported=prior+(fresh-base);
-        return transported;
-    }
-    // Retain the original bound at low confidence. As confidence tends
-    // to one, release it continuously even for residuals larger than one.
-    float3 residual=prior-base;
-    float bound=lerp(.08,1.0,confidence)/min(1.0,2.0*(1.0-confidence));
-    return fresh+confidence*clamp(residual,-bound,bound);
-}
-
-bool touchesHud(float2 p) {
-    // Include every texel in the bilinear footprint. The integer case uses
-    // only one texel, including for single-pixel HUD rectangles.
-    [loop] for (uint i=0;i<count;++i)
-        if (all(ceil(p)>=float2(hud[i].xy)) && all(floor(p)<float2(hud[i].zw))) return true;
-    return false;
-}
-
-float3 interpolate(float2 p, float2 uv) {
-    float3 a=previous.Load(int3(p,0)).rgb;
-    [branch] if (count && touchesHud(p)) return a;
-    float3 b=current.Load(int3(p,0)).rgb;
-    uint2 grid;
-    motion.GetDimensions(grid.x,grid.y);
-    float2 scale=float2(size)/grid;
-
-    // The field lives at the second endpoint. Approximate its inverse at
-    // the intermediate pixel, then sample both endpoints along that track.
-    float2 initial=motion.SampleLevel(bilinear,uv,0)*scale;
-    float2 v=motion.SampleLevel(bilinear,uv-(1-t)*initial/size,0)*scale;
-    float2 first=p+t*v, last=p-(1-t)*v;
-    float3 still=lerp(a,b,t);
-    [branch] if (count && (touchesHud(first) || touchesHud(last))) return still;
-    if (!valid(first) && !valid(last)) return still;
-    float3 old=previous.SampleLevel(bilinear,(first+.5)/size,0).rgb;
-    float3 fresh=current.SampleLevel(bilinear,(last+.5)/size,0).rgb;
-    if (!valid(first)) return fresh;
-    if (!valid(last)) return old;
-
-    // Compare the moving and stationary hypotheses. In disocclusions a
-    // large disagreement is safer to resolve from the nearer endpoint.
-    float warpedError=errorRGB(old,fresh);
-    float fixedError=errorRGB(a,b);
-    float trust=1-smoothstep(.015,.09,warpedError-fixedError);
-    float3 warped=lerp(old,fresh,t);
-    float uncertain=smoothstep(.08,.30,min(warpedError,fixedError));
-    float3 nearest=t<.5 ? a : b;
-    return lerp(lerp(still,warped,trust),nearest,uncertain);
-}
-
-[numthreads(8,8,1)]
-void main(uint3 id : SV_DispatchThreadID) {
-    if (any(id.xy>=size)) return;
-    float2 p=id.xy, uv=(p+.5)/size;
-    [branch] if (t==0) result[id.xy]=float4(reuse(p,uv),1);
-    else result[id.xy]=float4(interpolate(p,uv),1);
-}
-)HLSL";
+#include "synthesis_cs.hpp"
 
 void check(HRESULT hr,const char* stage) {
     if (FAILED(hr)) throw std::runtime_error(std::format("Synthesis {} (0x{:08X})",stage,unsigned(hr)));
@@ -169,14 +75,9 @@ struct Synthesis::Impl {
         ComPtr<ID3DBlob> code,error;
         check(D3D12SerializeRootSignature(&signature,D3D_ROOT_SIGNATURE_VERSION_1,&code,&error),"signature");
         check(d->CreateRootSignature(0,code->GetBufferPointer(),code->GetBufferSize(),IID_PPV_ARGS(&root)),"root");
-        auto hr=D3DCompile(shader,sizeof(shader)-1,"synthesis.hlsl",nullptr,nullptr,"main","cs_5_1",
-                           D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3,0,
-                           code.ReleaseAndGetAddressOf(),error.ReleaseAndGetAddressOf());
-        if (FAILED(hr) && error) throw std::runtime_error(static_cast<const char*>(error->GetBufferPointer()));
-        check(hr,"shader");
         D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature=root.Get();
-        desc.CS={code->GetBufferPointer(),code->GetBufferSize()};
+        desc.CS={synthesisBytecode,sizeof(synthesisBytecode)};
         check(d->CreateComputePipelineState(&desc,IID_PPV_ARGS(&pipeline)),"pipeline");
     }
 
@@ -228,6 +129,10 @@ struct Synthesis::Impl {
 Synthesis::Synthesis(Gpu& gpu) : gpu_(gpu) {}
 Synthesis::~Synthesis()=default;
 
+void Synthesis::prepare() {
+    if (!impl_) impl_=std::make_unique<Impl>(gpu_);
+}
+
 void Synthesis::reuse(ID3D12Resource* prevRaw, ID3D12Resource* prevProcessed,
                       ID3D12Resource* currentRaw, ID3D12Resource* vectors, ID3D12Resource* dst) {
     validate(prevRaw,DXGI_FORMAT_UNKNOWN);
@@ -237,7 +142,7 @@ void Synthesis::reuse(ID3D12Resource* prevRaw, ID3D12Resource* prevProcessed,
     validate(dst,fp16,true);
     if (!sameSize(prevProcessed,dst) || !sameSize(vectors,dst))
         throw std::invalid_argument("Inconsistent Half Rate model dimensions");
-    if (!impl_) impl_=std::make_unique<Impl>(gpu_);
+    prepare();
     impl_->run(prevRaw,currentRaw,vectors,prevProcessed,dst,0.f,{});
 }
 
@@ -249,7 +154,7 @@ void Synthesis::interpolate(ID3D12Resource* prev, ID3D12Resource* current, ID3D1
     validate(dst,rgba,true);
     if (!(fraction>0 && fraction<1) || !sameSize(prev,dst) || !sameSize(current,dst))
         throw std::invalid_argument("Invalid interpolation interval");
-    if (!impl_) impl_=std::make_unique<Impl>(gpu_);
+    prepare();
     impl_->run(prev,current,vectors,prev,dst,fraction,hud);
 }
 } // namespace lens

@@ -34,6 +34,16 @@ Texture scalar(ID3D12Device* device, bool cpu) {
 const char* detail(ID3DBlob* errors) {
     return errors ? static_cast<const char*>(errors->GetBufferPointer()) : "";
 }
+
+void validate(ID3D12Resource* raw, unsigned width, unsigned height) {
+    if (!raw || !width || !height || width>8192 || height>8192)
+        throw std::invalid_argument("Optical Flow · dimensions invalides.");
+    const auto d = raw->GetDesc();
+    if (d.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D || d.DepthOrArraySize!=1 || d.MipLevels!=1 ||
+        d.SampleDesc.Count!=1 || (d.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) ||
+        (d.Format!=DXGI_FORMAT_B8G8R8A8_UNORM && d.Format!=DXGI_FORMAT_R8G8B8A8_UNORM))
+        throw std::invalid_argument("Optical Flow · image SDR RGBA8 ou BGRA8 requise.");
+}
 } // namespace
 
 struct OpticalFlow::Impl {
@@ -51,7 +61,7 @@ struct OpticalFlow::Impl {
         auto* device = gpu.device();
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heap.NumDescriptors = 2;
+        heap.NumDescriptors = 4;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         check(device->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&slots)),"descriptor heap");
         const D3D12_DESCRIPTOR_RANGE ranges[] = {
@@ -108,16 +118,24 @@ struct OpticalFlow::Impl {
         }
     }
 
-    ID3D12GraphicsCommandList* begin(bool stabilize) {
+    void bindFrame(ID3D12GraphicsCommandList* cmd, bool anchor) {
+        auto& s = *session;
+        auto table = slots->GetGPUDescriptorHandleForHeapStart();
+        if (anchor) table.ptr += 2 * gpu.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        const auto frame = anchor ? 1-s.current : s.current;
+        cmd->SetComputeRootDescriptorTable(0,table);
+        cmd->SetComputeRootShaderResourceView(1,s.frames[1-frame].buffer->GetGPUVirtualAddress());
+        cmd->SetComputeRootUnorderedAccessView(3,s.frames[frame].buffer->GetGPUVirtualAddress());
+    }
+
+    ID3D12GraphicsCommandList* begin(bool stabilize, bool anchor = false) {
         auto& s = *session;
         auto* cmd = gpu.begin();
         ID3D12DescriptorHeap* heaps[] = {slots.Get()};
         cmd->SetDescriptorHeaps(1,heaps);
         cmd->SetComputeRootSignature(root.Get());
-        cmd->SetComputeRootDescriptorTable(0,slots->GetGPUDescriptorHandleForHeapStart());
-        cmd->SetComputeRootShaderResourceView(1,s.frames[1-s.current].buffer->GetGPUVirtualAddress());
+        bindFrame(cmd,anchor);
         cmd->SetComputeRootShaderResourceView(2,s.field.buffer->GetGPUVirtualAddress());
-        cmd->SetComputeRootUnorderedAccessView(3,s.frames[s.current].buffer->GetGPUVirtualAddress());
         cmd->SetComputeRootUnorderedAccessView(4,score->GetGPUVirtualAddress());
         const UINT constants[] = {s.w,s.h,s.paddedW,s.paddedH,UINT(stabilize),s.cell};
         cmd->SetComputeRoot32BitConstants(5,UINT(std::size(constants)),constants,0);
@@ -125,7 +143,7 @@ struct OpticalFlow::Impl {
     }
 
     MotionResult analyze(ID3D12Resource* raw, unsigned w, unsigned h,
-                         bool reset, bool stabilize, bool quality) {
+                         bool reset, bool stabilize, bool quality, ID3D12Resource* anchor) {
         optical::Driver::ScopedContext scope(driver);
         const auto cell = quality ? 1u : 4u;
         if (!session || w!=session->w || h!=session->h || cell!=session->cell) {
@@ -135,19 +153,34 @@ struct OpticalFlow::Impl {
         }
         auto& s = *session;
         const auto d = raw->GetDesc();
-        reset |= !s.valid || d.Width!=last.Width || d.Height!=last.Height || d.Format!=last.Format;
+        if (!anchor) reset |= !s.valid || d.Width!=last.Width || d.Height!=last.Height || d.Format!=last.Format;
         auto* current = s.frames[s.current].buffer.Get();
         auto* previous = s.frames[1-s.current].buffer.Get();
         auto* device = gpu.device();
         auto slot = slots->GetCPUDescriptorHandleForHeapStart();
-        device->CreateShaderResourceView(raw,nullptr,slot);
-        slot.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        device->CreateUnorderedAccessView(s.vectors.Get(),nullptr,nullptr,slot);
+        const auto stride = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        for (auto* tex : {raw,anchor}) {
+            if (!tex) break;
+            device->CreateShaderResourceView(tex,nullptr,slot);
+            slot.ptr += stride;
+            device->CreateUnorderedAccessView(s.vectors.Get(),nullptr,nullptr,slot);
+            slot.ptr += stride;
+        }
 
-        auto* cmd = begin(stabilize);
+        // Pack both endpoints on the same list. Distinct descriptor tables
+        // keep the anchor's SRV intact when recording the current dispatch.
+        auto* cmd = begin(stabilize,anchor!=nullptr);
+        cmd->SetPipelineState(pack.Get());
+        if (anchor) {
+            transition(cmd,anchor,idle,read);
+            transition(cmd,previous,idle,write);
+            cmd->Dispatch((s.paddedW+15)/16,(s.paddedH+15)/16,1);
+            transition(cmd,previous,write,idle);
+            transition(cmd,anchor,read,idle);
+            bindFrame(cmd,false);
+        }
         transition(cmd,raw,idle,read);
         transition(cmd,current,idle,write);
-        cmd->SetPipelineState(pack.Get());
         cmd->Dispatch((s.paddedW+15)/16,(s.paddedH+15)/16,1);
         transition(cmd,raw,read,idle);
         if (!reset) {
@@ -176,6 +209,12 @@ struct OpticalFlow::Impl {
             readback->Unmap(0,&noWrites);
             result.cut = result.score >= 0.16f;
         }
+        if (anchor) {
+            s.valid = false;
+            if (result.cut) return result;
+            // Same CUDA stream as the current upload and nvOFExecute.
+            s.frames[1-s.current].transfer(driver,s.input,s.paddedW,s.paddedH,false);
+        }
         s.run(reset || result.cut);
         if (!reset && !result.cut) {
             cmd = begin(stabilize);
@@ -194,7 +233,7 @@ struct OpticalFlow::Impl {
         }
         last = d;
         s.current = 1-s.current;
-        s.valid = true;
+        s.valid = !anchor;
         return result;
     }
 };
@@ -205,17 +244,24 @@ void OpticalFlow::clear() { impl_.reset(); }
 
 MotionResult OpticalFlow::analyze(ID3D12Resource* raw, unsigned width, unsigned height,
                                   bool reset, bool stabilize, bool quality) {
-    if (!raw || !width || !height || width>8192 || height>8192)
-        throw std::invalid_argument("Optical Flow · dimensions invalides.");
-    const auto d = raw->GetDesc();
-    if (d.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D || d.DepthOrArraySize!=1 || d.MipLevels!=1 ||
-        d.SampleDesc.Count!=1 || (d.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) ||
-        (d.Format!=DXGI_FORMAT_B8G8R8A8_UNORM && d.Format!=DXGI_FORMAT_R8G8B8A8_UNORM))
-        throw std::invalid_argument("Optical Flow · image SDR RGBA8 ou BGRA8 requise.");
+    return evaluate(raw,width,height,reset,stabilize,quality,nullptr);
+}
+
+MotionResult OpticalFlow::analyzePair(ID3D12Resource* anchor, ID3D12Resource* raw,
+                                      unsigned width, unsigned height, bool quality) {
+    validate(anchor,width,height);
+    return evaluate(raw,width,height,false,true,quality,anchor);
+}
+
+MotionResult OpticalFlow::evaluate(ID3D12Resource* raw, unsigned width, unsigned height,
+                                   bool reset, bool stabilize, bool quality, ID3D12Resource* anchor) {
+    validate(raw,width,height);
+    if (anchor && (anchor->GetDesc().Width!=raw->GetDesc().Width || anchor->GetDesc().Height!=raw->GetDesc().Height))
+        throw std::invalid_argument("Optical Flow · tailles d’images incompatibles.");
     const auto started = std::chrono::steady_clock::now();
     if (!impl_) impl_ = std::make_unique<Impl>(gpu_);
     try {
-        auto result = impl_->analyze(raw,width,height,reset,stabilize,quality);
+        auto result = impl_->analyze(raw,width,height,reset,stabilize,quality,anchor);
         result.ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
         return result;
     } catch (...) {

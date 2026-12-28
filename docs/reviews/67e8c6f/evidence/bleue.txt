@@ -1,0 +1,64 @@
+67e8c6f / Windows x64 / MSVC Release / D3D12 hors écran / adaptateur et modèle privés absents du banc
+Deux exécutions identiques de blue.exe puis témoins preferences, app-profiles, diagnostics et synthesis.
+Sortie standard sans chemin, identifiant machine, image, QPC ou titre de fenêtre.
+B1 dx=12 dy=0 width=8 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=8 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=0 width=8 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=0 width=8 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=0 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=0 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=0 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=2 HUD_errors=0 integer_shift_errors=36 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=3 HUD_errors=0 integer_shift_errors=96
+B1 dx=12 dy=12 width=8 factor=4 HUD_errors=0 integer_shift_errors=108 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=12 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=12 width=8 factor=6 HUD_errors=0 integer_shift_errors=180 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=12 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=12 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=12 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=2 HUD_errors=0 integer_shift_errors=36 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=3 HUD_errors=0 integer_shift_errors=96
+B1 dx=12 dy=-12 width=8 factor=4 HUD_errors=0 integer_shift_errors=108 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=-12 width=8 factor=5 HUD_errors=0
+B1 dx=12 dy=-12 width=8 factor=6 HUD_errors=0 integer_shift_errors=180 midpoint_lost=36 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=2 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=3 HUD_errors=0 integer_shift_errors=0
+B1 dx=12 dy=-12 width=26 factor=4 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B1 dx=12 dy=-12 width=26 factor=5 HUD_errors=0
+B1 dx=12 dy=-12 width=26 factor=6 HUD_errors=0 integer_shift_errors=0 midpoint_lost=0 midpoint_trail=0
+B2 cold distinct=1 processed=0 passes=1 corrected=0 pixel=64 track_ON=1 monitor_ON=1 free_ON=0
+B2 exact distinct=1 processed=1 passes=1 corrected=1 pixel=91 track_ON=1 monitor_ON=1 free_ON=0
+B2 expired distinct=12 processed=1 passes=1 corrected=0 pixel=75 track_ON=1 monitor_ON=1 free_ON=0
+B2 64x64 distinct=12 processed=1 passes=0 corrected=0 pixel=75 track_ON=0 monitor_ON=0 free_ON=0
+B2 recovery distinct=12 processed=2 passes=1 corrected=1 pixel=93 track_ON=1 monitor_ON=1 free_ON=0
+B2 off distinct=12 processed=2 passes=0 corrected=0 pixel=75 track_ON=0 monitor_ON=0 free_ON=0
+B3 corrected=5/5 correctionAgeP50=60.000 corrected_only_lower_median=60
+B3 corrected=3/5 correctionAgeP50=20.000 corrected_only_lower_median=40
+B3 corrected=2/5 correctionAgeP50=0.000 corrected_only_lower_median=20
+B4 leave conflict=0 global_before=Ctrl + Alt + E runtime=Ctrl + Alt + E global_reloaded=Ctrl + Alt + E
+B4 unlink conflict=0 global_before=Ctrl + Alt + E runtime=Ctrl + Alt + E global_reloaded=Ctrl + Alt + E
+B4 leave conflict=1 global_before=Ctrl + Alt + E runtime=F8 global_reloaded=F8
+B4 unlink conflict=1 global_before=Ctrl + Alt + E runtime=F8 global_reloaded=F8
+B5 freeze=0 intermediate_accepted=5 status_generated=5 rows_generated=5 status_cancelled=0 rows_cancelled=0
+B5 freeze=1 intermediate_accepted=1 status_generated=1 rows_generated=0 status_cancelled=4 rows_cancelled=0
+C1 mfg=0 slots_last_pair_budget_off_8_20_100=5,0,1,5
+C1 mfg=2 slots_last_pair_budget_off_8_20_100=1,0,1,1
+C1 mfg=3 slots_last_pair_budget_off_8_20_100=2,0,1,2
+C1 mfg=4 slots_last_pair_budget_off_8_20_100=3,0,1,3
+C1 mfg=5 slots_last_pair_budget_off_8_20_100=4,0,1,4
+C1 mfg=6 slots_last_pair_budget_off_8_20_100=5,0,1,5
+Preferences OK: v1-v7 migration, decoupled rendering, generation budget, shortcut, indicator, Live comparisons, geometry, malformed data, atomic writes
+Explicit association and separate profiles for equal executable names OK
+Reload, change of source, global isolation and key conflict OK
+Invalid save, damaged file, replacement, unlink and source loss OK
+Timing percentiles, rates, invalid ages and sanitized CSV OK
+Half Rate RGB residual, BGRA conversion, occlusions and edges OK
+Half Rate FP16 range, fractional gain and confidence gradient OK
+2x to 6x, scaled flow, subpixel motion, occlusion and HUD OK
+Discontinuous half-size flow, thin occluders and uncovered background OK
+Static details, single-pixel HUD edges and invalid-vector fallback OK

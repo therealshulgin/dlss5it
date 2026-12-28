@@ -10,10 +10,13 @@ class CaptureContext {
     friend class Capture;
     struct Shared;
     Gpu& gpu_;
+    const bool managedReads_;
     std::shared_ptr<Shared> device_;
     std::shared_ptr<Shared> acquire();
 public:
-    explicit CaptureContext(Gpu& gpu) : gpu_(gpu) {}
+    // Opt in only if every crop read is submitted with Gpu::submit/finish.
+    // A caller using the native queue directly needs the full handshake.
+    explicit CaptureContext(Gpu& gpu, bool managedReads=false) : gpu_(gpu),managedReads_(managedReads) {}
     CaptureContext(const CaptureContext&)=delete;
     CaptureContext& operator=(const CaptureContext&)=delete;
     void reset() { device_.reset(); }
@@ -39,6 +42,8 @@ public:
     // Keep at most one recent WGC frame pending without replacing the
     // frozen source texture being compared in a paused live loop.
     void refreshPending();
+    // Nonblocking. Preserve the published crop and any arriving frame.
+    bool framePending();
     ID3D12Resource* texture() const;
     int64_t time100ns() const;
     // Per Capture, zero before the first copy. Advances when the visible

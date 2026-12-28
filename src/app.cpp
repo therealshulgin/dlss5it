@@ -3,7 +3,9 @@
 #include "landscape.hpp"
 #include <type_traits>
 #include "preferences.hpp"
+#include "app_profiles.hpp"
 #include "live_controls.hpp"
+#include "diagnostics.hpp"
 #include "nr_size.hpp"
 #include "ui_messages.hpp"
 #include "window_source.hpp"
@@ -291,6 +293,8 @@ struct Panel {
     std::string lastSaved, preferenceNotice;
     ULONGLONG noticeUntil=0, nextAffinityCheck=0;
     WindowSource selectedWindow;
+    AppWindow profileWindow;
+    AppProfiles appProfiles;
     std::vector<WindowSource> choices;
     WindowState location = WindowState::Ready;
     Visual after, planTexture;
@@ -310,6 +314,8 @@ struct Panel {
     fs::path testPreferencePath;
     ImVec2 featureToggles[3]{}, editorTop{}, editorBottom{};
     ImVec2 rateToggles[2]{},targetPoint{},mfgPoint{},sixPoint{};
+    ImVec2 decouplePoint{},budgetPoint{};
+    enum class Reveal { None, Top, Advanced } reveal=Reveal::None;
     ImVec2 openPoint{},freezePoint{},languagePoints[2]{},resetPoint{},bindingPoint{};
     static ImVec2 itemCenter() {
         const auto min=ui::GetItemRectMin(),max=ui::GetItemRectMax();
@@ -328,6 +334,8 @@ struct Panel {
     }
 
     void restorePreferences() {
+        appProfiles={};
+        profileWindow={};
         persistence=true;
         autoSave=false;
         try {
@@ -356,8 +364,9 @@ struct Panel {
             next.direct=true;
             next.stats=showStats;
             next.manual=lens.manualRect();
-            const auto encoded=next.encode();
-            if (explicitSave || encoded!=lastSaved) next.save(preferencePath());
+            const auto global=appProfiles.forDisk(next);
+            const auto encoded=global.encode();
+            if (explicitSave || encoded!=lastSaved) global.save(preferencePath());
             prefs=next;
             lastSaved=encoded;
             autoSave=true;
@@ -427,6 +436,10 @@ struct Panel {
     }
 
     bool editingHud() const { return settings.effect && settings.protectHud && editHud && !modelPage; }
+    bool decoupling() const {
+        return settings.effect && settings.decoupled && !settings.liveLoop && !(state.live && state.frozen)
+            && (!settings.compareLive || editingHud());
+    }
     void updateWorker() {
         auto active=settings;
         if (editingHud()) active.compareLive=false;
@@ -449,6 +462,7 @@ struct Panel {
         mode=win ? ViewMode::Track : ViewMode::Free;
         location=WindowState::Ready;
         warning.clear();
+        syncAppProfile();
         return true;
     }
 
@@ -467,9 +481,12 @@ struct Panel {
             listeningUntil=0;
             keyProblem=KeyProblem::None;
             lens.open(mode==ViewMode::Track ? selectedWindow.handle : nullptr,mode==ViewMode::Free,streaming,prefs.shortcut);
+            if (!appProfiles.retryKey(prefs,[&](Shortcut key){return lens.bindEffect(key);}))
+                keyProblem=KeyProblem::Taken;
             if (lens.following()) follow();
             if (mode==ViewMode::Monitor) lens.fullscreen();
             lens.syncUnderlay();
+            syncAppProfile();
             waiting=true;
             launched=GetTickCount64();
             nextAffinityCheck=launched+1000;
@@ -484,6 +501,7 @@ struct Panel {
         listeningUntil=0;
         badge.hide();
         lens.hide();
+        syncAppProfile();
         finishing = true;
         waiting=false;
         if (activate) {
@@ -496,7 +514,7 @@ struct Panel {
         if (!choice.valid()) { keyProblem=KeyProblem::Invalid; return; }
         if (!lens.bindEffect(choice)) { keyProblem=KeyProblem::Taken; return; }
         keyProblem=KeyProblem::None;
-        prefs.shortcut=choice;
+        appProfiles.chooseKey(prefs,choice);
         savePreferences();
     }
     bool captureKey(UINT message,WPARAM key,LPARAM flags) {
@@ -610,7 +628,8 @@ struct Panel {
                 warning = msg.empty() ? "Aucune image reçue. Vérifier la source et relancer." : msg;
             }
         }
-        const bool on=prefs.showEffect && mode!=ViewMode::Free && settings.effect && state.livePasses>0;
+        syncAppProfile();
+        const bool on=prefs.showEffect && effectIndicator(mode,settings,state);
         if ((on || prefs.metrics) && lens.active() && showIndicators(state,lens.current(state),
             IsWindowVisible(lens.handle())!=FALSE,lens.view().dragging)) {
             badge.sync(lens.handle(),prefs.indicator,streaming,on,prefs.metrics,
@@ -799,7 +818,9 @@ struct Panel {
         else ui::TextColored(muted,"{original}");
         if (lens.current(state)) {
             ui::SameLine(0,u(14));
+            ui::BeginDisabled(state.presentRejected);
             if (button(tr("Save PNG","Enregistrer PNG"),prefs.english ? 104.f : 154.f,0,30)) saveFrame();
+            ui::EndDisabled();
             if (ui::IsItemHovered() && !state.exportError.empty())
                 ui::SetTooltip("%s",uiMessage(state.exportError,prefs.english).c_str());
             else if (ui::IsItemHovered())
@@ -1176,9 +1197,13 @@ struct Panel {
                               "Après capture : de l’acquisition à l’appel de présentation.\n"
                               "Hors délai de la source, du compositeur et de l’écran. Âge de l’image %+.1f ms."),state.age);
         const bool rates=settings.effect && !state.sizeBlocked && !state.frozen && !settings.liveLoop &&
-                         (!settings.compareLive || editingHud()) && (settings.halfRate || settings.mfg!=1);
+                         (!settings.compareLive || editingHud()) &&
+                         (state.decoupled || settings.halfRate || settings.mfg!=1);
         if (rates) {
-            if (compact)
+            if (state.decoupled) {
+                ui::TextColored(cyan,tr("Neural %.1f/s · Sent %.1f/s","Modèle %.1f/s · Envoi %.1f/s"),
+                                state.neuralFps,state.presentedFps);
+            } else if (compact)
                 ui::TextColored(cyan,tr("Neural %.1f/s · Sent %.1f/s · %llu generated",
                                         "Modèle %.1f/s · Envoi %.1f/s · %llu générées"),
                                 state.neuralFps,state.presentedFps,state.generated);
@@ -1189,11 +1214,26 @@ struct Panel {
             if (ui::IsItemHovered())
                 ui::SetTooltip(tr("FPS counts distinct source images. Neural counts images processed by the model.\n"
                                   "Sent includes generated frames submitted to DXGI. Your screen may display fewer.\n"
+                                  "%llu generated · %llu cancelled before submission\n"
                                   "%llu sources · %llu dropped · %llu model calls · %u MiB VRAM · %u MiB RAM",
                                   "Les i/s comptent les sources distinctes. Modèle compte les images traitées par le réseau.\n"
                                   "Les envois à DXGI incluent les images générées. L’écran peut en afficher moins.\n"
+                                  "%llu générées · %llu annulées avant envoi\n"
                                   "%llu sources · %llu écartées · %llu appels du modèle · %u Mio VRAM · %u Mio RAM"),
-                               state.distinct,state.dropped,state.inferences,state.vram,state.ram);
+                               state.generated,state.cancelledGenerated,state.distinct,state.dropped,
+                               state.inferences,state.vram,state.ram);
+            if (state.decoupled) {
+                ui::SameLine();
+                if (state.corrected)
+                    ui::TextColored(cyan,tr("· Correction age %.1f ms","· Âge correction %.1f ms"),
+                                    state.correctionAgeMs);
+                else ui::TextColored(warn,"%s",tr("· Raw source","· Source brute"));
+                if (ui::IsItemHovered())
+                    ui::SetTooltip("%s",tr("Age of the neural correction applied to the latest source.\n"
+                                          "The raw source is shown until a usable correction is ready.",
+                                          "Âge de la correction neuronale appliquée à la dernière source.\n"
+                                          "La source brute reste visible en attendant une correction utilisable."));
+            }
         } else {
             ui::TextColored(muted,tr("%llu unique  ·  %llu dropped  ·  %u MiB VRAM  ·  %u MiB RAM",
                                      "%llu distinctes  ·  %llu écartées  ·  %u Mio VRAM  ·  %u Mio RAM"),
@@ -1327,7 +1367,7 @@ struct Panel {
         prefs.indicator=Indicator::Right;
         listeningUntil=0;
         keyProblem=KeyProblem::None;
-        if (!lens.active() || lens.bindEffect({})) prefs.shortcut={};
+        if (!lens.active() || lens.bindEffect({})) appProfiles.chooseKey(prefs,{});
         else keyProblem=KeyProblem::Taken;
         updateWorker();
         savePreferences(); // Current session only, never overwrite a named profile.
@@ -1344,6 +1384,8 @@ struct Panel {
         preferenceNotice="Profil chargé";
         noticeUntil=GetTickCount64()+2200;
     }
+#include "profile_controls.hpp"
+#include "diagnostic_controls.hpp"
     void profileControls() {
         const char* names[]{tr("Live","Direct"),tr("Still image","Image fixe"),tr("Experimental","Expérimental")};
         ui::SetNextItemWidth(u(avail()-161));
@@ -1454,11 +1496,15 @@ struct Panel {
                   "Adapter l’échelle de calcul au temps GPU disponible.\n"
                   "Le curseur fixe le plafond. À 50 % ou moins, l’échelle reste fixe."),(avail()-16)*.5f);
         ui::SameLine(0,u(16));
+        ui::BeginDisabled(decoupling());
         toggle(tr("Half Rate","Demi-cadence"),settings.halfRate,
+               decoupling() ? tr("Half Rate pauses during decoupled rendering.",
+                                 "Demi-cadence en pause pendant le rendu découplé.") :
                tr("Run the model on alternate captures. Motion guides reuse of the previous effect.\n"
                   "Scene changes trigger a fresh pass.",
                   "Traiter une capture sur deux. Le mouvement guide la réutilisation de l’effet précédent.\n"
                   "Un changement de scène relance le calcul."));
+        ui::EndDisabled();
         if (settings.autoScale) {
             ui::AlignTextToFramePadding();
             ui::TextColored(muted,"%s",tr("Target FPS","Cible i/s"));
@@ -1509,10 +1555,10 @@ struct Panel {
                                    "Interpolation GPU locale limitée par la fréquence de l’écran.\n"
                                    "6× insère jusqu’à cinq images. Les zones protégées du HUD restent intactes."));
         ui::PushFont(captionFont);
-        if (hold && (settings.autoScale || settings.halfRate || settings.mfg!=1))
-            caption(tr("Rate controls pause on loop or freeze.","Réglages en pause en boucle et en gel."));
-        else if (compare && (settings.halfRate || settings.mfg!=1))
-            caption(tr("Compare uses full rate without MFG.","Comparaison à plein débit sans MFG."));
+        if (hold && (settings.autoScale || settings.halfRate || settings.mfg!=1 || settings.decoupled))
+            caption(tr("Loop or freeze · sync, no MFG","Boucle ou gel · synchrone, sans MFG"));
+        else if (compare && (settings.halfRate || settings.mfg!=1 || settings.decoupled))
+            caption(tr("Compare · sync, no MFG","Comparaison · synchrone, sans MFG"));
         else if (settings.mfg!=1) {
             if (running) {
                 ui::TextColored(cyan,"%d×",state.activeMultiplier);
@@ -1521,6 +1567,43 @@ struct Panel {
             ui::TextColored(warn,"%s",tr("Local interpolation adds latency.","Interpolation locale avec latence."));
         }
         ui::PopFont();
+        if (settings.mfg!=1) {
+            bool limited=settings.generationBudgetMs!=0;
+            if (toggle(tr("MFG budget","Budget MFG"),limited,
+                       tr("Skip intermediate frames that would exceed the time budget after capture.\n"
+                          "This does not guarantee display latency. Off keeps the original pacing.",
+                          "Écarter les images intermédiaires qui dépasseraient le budget après capture.\n"
+                          "La latence à l’écran reste variable. Désactiver pour garder la cadence initiale.")))
+                settings.generationBudgetMs=limited ? 20 : 0;
+#ifdef LENS_UI_TEST
+            budgetPoint=itemCenter();
+#endif
+            if (limited)
+                level(tr("Limit","Limite"),settings.generationBudgetMs,8,100,"%d ms");
+            if (running && !compare) {
+                ui::PushFont(captionFont);
+                ui::TextColored(muted,tr("MFG · %llu sent · %llu cancelled","MFG · %llu envoyées · %llu annulées"),
+                                state.generated,state.cancelledGenerated);
+                ui::PopFont();
+            }
+        }
+        toggle(tr("Decoupled rendering","Rendu découplé"),settings.decoupled,
+               tr("Show the newest source while the model works on one frame at a time.\n"
+                  "Start with raw frames, then reproject the latest correction using motion.\n"
+                  "Half Rate and neural history across frames pause. Stabilization remains available.",
+                  "Afficher la dernière source pendant que le modèle traite une seule image à la fois.\n"
+                  "Après la source brute, le mouvement guide la reprojection de la dernière correction.\n"
+                  "Demi-cadence et historique inter-images en pause. Stabilisation disponible."));
+#ifdef LENS_UI_TEST
+        decouplePoint=itemCenter();
+        if (reveal==Reveal::Advanced) ui::SetScrollHereY(.5f);
+        if (reveal==Reveal::Top) ui::SetScrollY(0.f);
+#endif
+        if (decoupling() && settings.halfRate) {
+            ui::PushFont(captionFont);
+            caption(tr("Half Rate paused","Demi-cadence en pause"));
+            ui::PopFont();
+        }
     }
 
     void constrainZoom() {
@@ -1628,6 +1711,11 @@ struct Panel {
 #endif
             toggle("NVIDIA Optical Flow",settings.optical,
 #ifdef LENS_OPTICAL
+                   decoupling() ?
+                   tr("Guide correction reprojection with NVIDIA Optical Flow.\n"
+                      "When off, the GPU estimates motion between frames.",
+                      "Guider la reprojection avec NVIDIA Optical Flow.\n"
+                      "Sinon, le GPU estime le mouvement entre les images.") :
                    tr("Use hardware motion estimates to guide the first pass.\nHistory turns on automatically for this pass.",
                       "Guide la première passe par le mouvement matériel.\nL’historique de cette passe est activé automatiquement.")
 #else
@@ -1676,6 +1764,8 @@ struct Panel {
                 ui::EndDisabled();
             }
             ui::EndDisabled();
+            group(tr("PERFORMANCE","PERFORMANCES"));
+            diagnosticControls();
         } else {
             ui::BeginDisabled(!settings.effect);
             const float high=extreme ? 10.f : 1.f;
@@ -1704,19 +1794,28 @@ struct Panel {
             }
             group(tr("HISTORY","HISTORIQUE"));
             const bool multi=settings.livePasses>1 && !settings.liveLoop;
+            const bool pausedHistory=decoupling() && !multi;
+            ui::BeginDisabled(pausedHistory);
             toggle(multi ? tr("History between passes","Historique entre les passes") :
                            tr("Temporal history","Historique temporel"),settings.temporal,
-                   settings.optical ?
+                   pausedHistory ? tr("Frame history pauses during decoupled rendering.",
+                                      "Historique inter-images en pause pendant le rendu découplé.") :
+                   settings.optical && !decoupling() ?
                    tr("Optical Flow retains history for the first pass.",
                       "Le guidage optique conserve son historique sur la première passe.") :
                    tr("Preserve the model’s internal state between evaluations.",
                       "Garder l’état interne du modèle entre les évaluations."));
-            ui::BeginDisabled(!settings.temporal || multi || settings.optical);
+            ui::EndDisabled();
+            ui::BeginDisabled(!settings.temporal || multi || settings.optical || pausedHistory);
             toggle(tr("Standard motion estimation","Estimation standard"),settings.motion,
                    tr("Use 16 px blocks to estimate motion. Enable history with\na single pass or a live loop. Optical Flow takes priority.",
                       "Guidage par blocs de 16 px. Activer l’historique à une passe\nou en boucle. Optical Flow est prioritaire."));
             ui::EndDisabled();
-            if (settings.optical)
+            if (decoupling()) {
+                ui::PushFont(captionFont);
+                caption(tr("No neural history across frames.","Historique inter-images en pause."));
+                ui::PopFont();
+            } else if (settings.optical)
                 caption(tr("Optical Flow guides the first pass.","Optical Flow guide la première passe."));
             group(tr("OUTPUT","SORTIE"));
             slider(tr("Output gain","Gain externe"),settings.gain,0.f,4.f,"%.2f ×");
@@ -1727,6 +1826,10 @@ struct Panel {
         }
         group(tr("LOCAL PROFILES","PROFILS LOCAUX"));
         profileControls();
+        if (persistence) {
+            group(tr("APPLICATION PROFILE","PROFIL PAR APPLICATION"));
+            appProfileControls();
+        }
     }
 
     void draw() {
@@ -1791,6 +1894,10 @@ struct Panel {
             else if (GetTickCount64()<noticeUntil) ui::TextColored(cyan,"%s",uiMessage(preferenceNotice,prefs.english).c_str());
             else if (state.live && state.passesDone)
                 ui::TextColored(accent,"%s  %d / %d",tr("Processing","Calcul"),state.passesDone,state.passesTarget);
+            else if (state.live && state.presentRejected)
+                ui::TextColored(warn,"%s",tr("Waiting for display","En attente d’affichage"));
+            else if (state.live && state.firstFrame && state.decoupled && !state.corrected)
+                ui::TextColored(warn,"%s",tr("Live · Raw source","Direct · Source brute"));
             else if (state.live && state.firstFrame && state.livePasses)
                 ui::TextColored(cyan,"%s  ·  %d %s",state.frozen ? tr("Frozen","Image figée") : tr("Live","Direct"),state.livePasses,
                                 state.livePasses==1 ? tr("pass","passe") : "passes");
@@ -1891,8 +1998,10 @@ HWND createPanel(HINSTANCE instance) {
 #include "controlled_source.hpp"
 #include "game_capture_test.hpp"
 #include "game_benchmark.hpp"
+#include "real_game.hpp"
 #include "gpu_source_test.hpp"
 #include "rate_smoke.hpp"
+#include "orbit_latency.hpp"
 #include "stream_test.hpp"
 #include "benchmark.hpp"
 #include "features_test.hpp"
@@ -1945,12 +2054,17 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         std::unique_ptr<StreamTest> streamTest;
         std::unique_ptr<GpuSourceTest> gpuTest;
         std::unique_ptr<RateSmoke> rateTest;
+        std::unique_ptr<OrbitLatency> orbitTest;
+        if (mode==L"--orbit-latency-test") orbitTest=std::make_unique<OrbitLatency>(p);
         std::unique_ptr<GameCaptureTest> gameTest;
         std::unique_ptr<GameBenchmark> gameBenchmark;
+        std::unique_ptr<RealGame> realGame;
+        if (mode==L"--wgc-game-test") realGame=std::make_unique<RealGame>(p);
         if (mode==L"--game-benchmark") gameBenchmark=std::make_unique<GameBenchmark>(p);
         if (mode==L"--game-capture-test") gameTest=std::make_unique<GameCaptureTest>(p);
         if (mode==L"--gpu-source-test") gpuTest=std::make_unique<GpuSourceTest>(p);
-        if (mode==L"--rate-test") rateTest=std::make_unique<RateSmoke>(p);
+        if (mode==L"--rate-test" || mode==L"--pipeline-test")
+            rateTest=std::make_unique<RateSmoke>(p,mode==L"--pipeline-test");
         if (mode==L"--stream-test" || compareTest) streamTest=std::make_unique<StreamTest>(p,compareTest);
         std::unique_ptr<Smoke> test;
         std::unique_ptr<WindowSmoke> windowTest;
@@ -1990,9 +2104,10 @@ int run(HINSTANCE instance, std::wstring_view mode) {
             if (p.close) break;
             try {
 #ifdef LENS_UI_TEST
-                if (rateTest) {
+                if (rateTest || orbitTest) {
                     p.state=p.studio.state();
-                    rateTest->poll(p);
+                    if (orbitTest) orbitTest->poll(p);
+                    else rateTest->poll(p);
                     MsgWaitForMultipleObjectsEx(0,nullptr,4,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
                     continue;
                 }
@@ -2023,6 +2138,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
                 if (gpuTest) gpuTest->poll(p);
                 if (gameTest) gameTest->poll(p);
                 if (gameBenchmark) gameBenchmark->poll(p);
+                if (realGame) realGame->poll(p);
                 if (peerTest) peerTest->poll(p);
                 if (bench) bench->poll(p);
                 if (features) features->poll(p);

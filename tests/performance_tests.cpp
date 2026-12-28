@@ -96,6 +96,37 @@ void checkSlotBudget(int setting,double interval,double hz,double cost) {
         check(total==2*count,"30 fps no longer fills a 60 Hz display");
     if (interval<=1000./hz) check(total==count,"oversubscribed source produced extra frames");
 }
+void checkLatencyBudget() {
+    // At 40 fps on a 240 Hz display, five intermediate slots fit at most.
+    // A 14 ms ceiling with 4 ms of work leaves only two slots.
+    for (int setting : {0,2,3,4,5,6}) {
+        lens::Cadence c;
+        const int cap=setting ? setting : 6;
+        int peak=1;
+        for (int i=0;i<1200;++i) {
+            const auto plan=c.next(setting,i*25.,25.,240.,0.,4.,14.);
+            check(plan.frames>=1 && plan.frames<=std::min(cap,3),"latency cap ignored");
+            if (plan.frames>1) {
+                check(plan.spacingMs>=1000./240.,"latency cap compressed a refresh");
+                check(4.+(plan.frames-1)*plan.spacingMs<=14.+1e-8,"real frame missed its deadline");
+            }
+            peak=std::max(peak,plan.frames);
+        }
+        check(peak==std::min(cap,3),"latency cap left available slots unused");
+        for (double cost : {9.9,14.,19.}) {
+            const auto plan=c.next(setting,30000.+cost,25.,240.,0.,cost,14.);
+            check(plan.frames==1 && plan.spacingMs==0,"insufficient budget delayed a real frame");
+        }
+        const auto recovered=c.next(setting,30050.,25.,240.,0.,4.,0.);
+        check(recovered.frames==cap,"disabled ceiling did not restore throughput");
+    }
+    lens::Cadence c;
+    check(c.next(6,0.,50.,200.,0.,5.,10.).frames==2,"exact final slot dropped");
+    check(c.next(6,50.,50.,200.,0.,5.,9.99).frames==1,"overdue final slot retained");
+    for (double invalid : {-1.,std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity()}) {
+        check(c.next(6,100.,50.,200.,0.,5.,invalid).frames==1 && c.period==0,"invalid latency cap");
+    }
+}
 void checkCadence() {
     lens::Cadence cadence;
     for (int n=1;n<=6;++n) {
@@ -162,6 +193,7 @@ void checkCadence() {
 int main() try {
     checkScale();
     checkCadence();
+    checkLatencyBudget();
     std::cout << "Live performance policies OK\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

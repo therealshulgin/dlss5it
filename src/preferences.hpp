@@ -35,6 +35,7 @@ struct Profile {
             && in(s.scale,.125f,1) && in(s.liveBeta,0,1)
             && (s.targetFps==30 || s.targetFps==60 || s.targetFps==120)
             && s.mfg>=0 && s.mfg<=6
+            && (s.generationBudgetMs==0 || (s.generationBudgetMs>=8 && s.generationBudgetMs<=100))
             && s.count>=1 && s.count<=100 && s.livePasses>=1 && s.livePasses<=maxLivePasses
             && s.hz>=1 && s.hz<=60;
     }
@@ -43,7 +44,7 @@ struct Profile {
 // Only numerical settings are persisted. In particular there is no HWND,
 // application title, file path, capture, or flag that starts live processing.
 struct Preferences {
-    static constexpr int formatVersion = 6;
+    static constexpr int formatVersion = 8;
     Profile current;
     std::array<Profile,3> profiles{};
     int slot = 0;
@@ -102,7 +103,9 @@ struct Preferences {
             const auto& c=s.comparison;
             out << ' ' << int(c.view) << ' ' << c.amplify << ' ' << c.zoom
                 << ' ' << c.centerX << ' ' << c.centerY << ' ' << s.referencePass
-                << ' ' << s.autoScale << ' ' << s.targetFps << ' ' << s.halfRate << ' ' << s.mfg << '\n';
+                << ' ' << s.autoScale << ' ' << s.targetFps << ' ' << s.halfRate << ' ' << s.mfg
+                << ' ' << s.asyncGpu << ' ' << s.estimatedDepth
+                << ' ' << s.decoupled << ' ' << s.generationBudgetMs << '\n';
         };
         write(current);
         for (const auto& p : profiles) write(p);
@@ -151,6 +154,8 @@ struct Preferences {
                 c.view=CompareView(view);
             }
             if (version>=6) input >> s.autoScale >> s.targetFps >> s.halfRate >> s.mfg;
+            if (version>=7) input >> s.asyncGpu >> s.estimatedDepth;
+            if (version>=8) input >> s.decoupled >> s.generationBudgetMs;
         };
         read(result.current);
         for (auto& p : result.profiles) read(p);

@@ -121,6 +121,53 @@ struct ProfileSmoke {
            <<box.right<<','<<box.bottom<<" passes="<<p.settings.livePasses<<'\n';
     }
 
+    void appBinding(Panel& p) {
+        // Use a separate test root and the panel's own real process identity.
+        // It is never offered as a capture target or sent to the worker.
+        p.testPreferencePath=settingsFile(file.parent_path()/"app-test");
+        const auto local=p.preferencePath().parent_path();
+        expect(!fs::exists(local),"Unexpected profile directory");
+        const auto source=AppWindow::inspect(p.window);
+        const auto id=source.identify();
+        expect(bool(id),"Cannot resolve process of test panel");
+        const auto select=[&] {
+            p.mode=ViewMode::Track;
+            p.selectedWindow={p.window,source.pid,source.thread,
+                              GetClassLongPtrW(p.window,GCW_ATOM),"Test window"};
+            p.syncAppProfile();
+        };
+        p.restorePreferences();
+        p.prefs.english=false;
+        p.settings.livePasses=2;
+        select();
+        expect(p.appProfiles.target()==id && !p.appProfiles.linked(),"Premature binding");
+        p.settings.livePasses=7;
+        p.settings.estimatedDepth=p.settings.asyncGpu=true;
+        p.prefs.metrics=true;
+        p.appProfiles.link(local,p.currentAppProfile());
+        p.settings.livePasses=13;
+        p.selectedWindow.label="Changed title";
+        p.syncAppProfile();
+        expect(p.settings.livePasses==13,"New title reloaded a profile");
+        p.savePreferences();
+        const auto global=Preferences::load(p.testPreferencePath);
+        expect(global.current.settings.livePasses==2 && !global.metrics &&
+               !global.english && fs::is_regular_file(id.file(local)),"Global settings leak");
+        expect(p.selectWindow(nullptr) && p.settings.livePasses==2,"Global settings not restored");
+        p.restorePreferences();
+        select();
+        expect(p.settings.livePasses==7 && p.settings.estimatedDepth && p.settings.asyncGpu &&
+               p.prefs.metrics && !p.prefs.english && p.mode==ViewMode::Track &&
+               !p.lens.active() && !p.state.live,"Automatic recall failed or started capture");
+        const auto previous=p.appProfiles.unlink(local);
+        expect(previous && !fs::exists(id.file(local)),"App profile not removed");
+        p.applyAppProfile(*previous);
+        expect(p.settings.livePasses==2 && !p.prefs.metrics && !p.lens.active(),"Unlink retained profile");
+        p.selectWindow(nullptr);
+        p.testPreferencePath=file;
+        log<<"App identity, opt-in, recall, title change, global isolation and unlink OK\n";
+    }
+
     void poll(Panel& p) {
         expect(GetTickCount64()-start<20000,"Profile test timeout");
         expect(p.preferencePath()==file,"Profile test path changed");
@@ -146,6 +193,7 @@ struct ProfileSmoke {
             if (phase>7) verify(p,expected[phase-8]); // Survived a complete panel frame.
             if (phase==10) {
                 p.renderer.screenshot(file.parent_path()/"extended.png");
+                appBinding(p);
                 p.persistence=false; // Leave the auto-saved session available for inspection.
                 log<<"All three slots survived auto-save. Capture stayed off.\nOK\n";
                 p.close=true;

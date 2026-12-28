@@ -1,6 +1,7 @@
 #include "nr.hpp"
 #include "nr_size.hpp"
 #include "blend.hpp"
+#include "depth.hpp"
 #include <nvsdk_ngx.h>
 #include <algorithm>
 #include <array>
@@ -81,6 +82,7 @@ struct InputMix {
     ID3D12Resource* source = nullptr;
     ID3D12Resource* previous = nullptr;
     float feedback = 0.f;
+    DepthEstimator* preparedDepth = nullptr;
 };
 
 // The driver supplies parameter storage. The feature DLL owns its feature handle.
@@ -89,7 +91,7 @@ class Session {
     using Init = Result(NVSDK_CONV*)(unsigned long long, const wchar_t*, ID3D12Device*,
                                      NVSDK_NGX_Version, const Params*);
     using Create = Result(NVSDK_CONV*)(List*, NVSDK_NGX_Feature, const Params*, Handle**);
-    Gpu& gpu;
+    Gpu* context_;
     std::ostream& log;
     HMODULE module = nullptr;
     Params* params = nullptr;
@@ -101,12 +103,22 @@ class Session {
     decltype(&NVSDK_NGX_D3D12_EvaluateFeature) evaluate = nullptr;
     decltype(&NVSDK_NGX_D3D12_ReleaseFeature) release = nullptr;
 public:
-    Session(Gpu& device, std::ostream& output) : gpu(device), log(output) {}
+#ifdef LENS_NR_PROBES
+    ID3D12Resource* expectedDepth=nullptr;
+#endif
+    Session(Gpu& device, std::ostream& output) : context_(&device), log(output) {}
+    Gpu& context() const { return *context_; }
+    void bindQueue(Gpu& next) {
+        if (context_->device()!=next.device() || !context_->retired() || !next.retired())
+            throw std::logic_error("Model queue transfer requires two retired queues on the same device");
+        context_=&next;
+    }
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
     ~Session() { close(); }
 
     bool close() noexcept {
+        auto& gpu=context();
         bool ok = true;
         const auto report = [&](const char* label, Result code) {
             log << label << " -> 0x" << std::hex << unsigned(code) << std::dec << '\n';
@@ -122,6 +134,7 @@ public:
     }
 
     void start(const ModelFile& file, const fs::path& out) {
+        auto& gpu=context();
         log << "NGX API " << unsigned(NVSDK_NGX_Version_API) << ", feature 18, project " << project << '\n';
         check(log, "core.init", NVSDK_NGX_D3D12_Init_with_ProjectID(project, NVSDK_NGX_ENGINE_TYPE_CUSTOM,
               "dlss5it-" DLSS5IT_VERSION, out.c_str(), gpu.device()));
@@ -140,6 +153,7 @@ public:
     }
 
     void configure(unsigned width, unsigned height) {
+        auto& gpu=context();
         NrSize{width,height}.requireSupported();
         log << "nr.configure " << width << 'x' << height << std::endl;
         capacityW=width;
@@ -164,6 +178,7 @@ public:
     double apply(ID3D12Resource* src, ID3D12Resource* dst, ID3D12Resource* mv, ID3D12Resource* depth,
                  const Experiment& e, bool reset, bool verbose = true, bool separateFirst = false,
                  InputMix mix = {}, List** deferred = nullptr) {
+        auto& gpu=context();
         // Keep the first pass of a guided chain temporally adjacent to the
         // *first* pass of the previous capture, never the final feedback pass.
         if (separateFirst && !guided) {
@@ -193,13 +208,26 @@ public:
         params->Set("DLSSNR.UseAutoMask", e.mask);
         params->Set("DLSSNR.Style", e.style);
         params->Set("DLSSNR.UICorrection", 0);
+#ifdef LENS_NR_PROBES
+        if (auto* expected=std::exchange(expectedDepth,nullptr)) {
+            ID3D12Resource* bound=nullptr;
+            int inverted=0;
+            if (params->Get("DLSSNR.Depth",&bound)!=NVSDK_NGX_Result_Success || bound!=expected ||
+                params->Get("DLSSNR.DepthInverted",&inverted)!=NVSDK_NGX_Result_Success || inverted!=1)
+                throw std::runtime_error("Mismatched NGX depth binding");
+        }
+#endif
         auto* list = gpu.begin();
+        if (mix.preparedDepth) {
+            mix.preparedDepth->record(list,mix.source,depth);
+            gpu.endPreparation();
+        }
         if (mix.mixer) {
             // Guided feature creation above needs its own list. Prepare the
             // input only now, then time just NR as in the direct-feedback path.
             mix.mixer->recordMix(list, mix.source, mix.previous, src, mix.feedback);
         }
-        if (mix.mixer || deferred) gpu.beginTimedRange();
+        if (mix.mixer || deferred || mix.preparedDepth) gpu.beginTimedRange();
         for (auto* tex : {src, mv, depth}) transition(list, tex, idle, reading);
         transition(list, dst, idle, writing);
         auto code = evaluate(list, separateFirst ? guided : handle, params, nullptr);
@@ -217,22 +245,29 @@ public:
 } // namespace
 
 struct Engine::Impl {
-    Gpu& gpu;
-    Blend& mixer;
+    Blend* mixer;
     std::ostream& trace;
     unsigned w = 0, h = 0;
     unsigned capacityW=0,capacityH=0;
-    Texture motion, depth, input, result;
+    Texture motion, depth, estimatedDepth, input, result;
     bool fresh = true;
     Session session;
-    Impl(Gpu& g, Blend& b, std::ostream& log) : gpu(g), mixer(b), trace(log), session(g, log) {}
+    Impl(Gpu& g, Blend& b, std::ostream& log) : mixer(&b), trace(log), session(g, log) {}
 };
 
-Engine::Engine(Gpu& g, Blend& b, const ModelFile& file, const fs::path& cache, std::ostream& log)
+Engine::Engine(Gpu& g, Blend& b, const ModelFile& file, const fs::path& cache, std::ostream& log, AdapterV3)
     : impl_(std::make_unique<Impl>(g, b, log)) {
     impl_->session.start(file, cache);
 }
 Engine::~Engine() = default;
+
+void Engine::bindQueue(Gpu& next,Blend& blend) {
+    auto& p=*impl_;
+    p.session.bindQueue(next);
+    p.mixer=&blend;
+    p.estimatedDepth.Reset();
+    p.fresh=true;
+}
 
 void Engine::resize(unsigned w, unsigned h) {
     resizeWithin(w,h,w,h);
@@ -254,25 +289,51 @@ void Engine::resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capa
         p.capacityW=capacityW;
         p.capacityH=capacityH;
     }
-    p.motion = p.gpu.make(w,h,DXGI_FORMAT_R16G16_FLOAT);
-    p.depth = p.gpu.make(w,h,DXGI_FORMAT_R32_FLOAT);
-    p.input = p.gpu.make(w,h,colorFormat,true);
-    p.result = p.gpu.make(w,h,colorFormat,true);
+    p.estimatedDepth.Reset();
+    auto& gpu=p.session.context();
+    p.motion = gpu.make(w,h,DXGI_FORMAT_R16G16_FLOAT);
+    p.depth = gpu.make(w,h,DXGI_FORMAT_R32_FLOAT);
+    p.input = gpu.make(w,h,colorFormat,true);
+    p.result = gpu.make(w,h,colorFormat,true);
     const size_t n = size_t(w) * h;
     p.trace << "nr.upload.motion" << std::endl;
-    p.gpu.upload(p.motion.Get(), std::vector<uint8_t>(4*n,0));
+    gpu.upload(p.motion.Get(), std::vector<uint8_t>(4*n,0));
     std::vector<float> z(n,0.5f);
     p.trace << "nr.upload.depth" << std::endl;
-    p.gpu.upload(p.depth.Get(), {reinterpret_cast<const uint8_t*>(z.data()), 4*n});
+    gpu.upload(p.depth.Get(), {reinterpret_cast<const uint8_t*>(z.data()), 4*n});
     p.trace << "nr.upload.done" << std::endl;
     p.w = w;
     p.h = h;
     p.fresh = true;
 }
 
+void Engine::setDepth(ID3D12Resource* map) {
+    auto& p = *impl_;
+    if (map==p.estimatedDepth.Get()) return;
+    if (map) {
+        const auto d=map->GetDesc();
+        Microsoft::WRL::ComPtr<ID3D12Device> owner;
+        if (!p.w || d.Width!=p.w || d.Height!=p.h || d.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+            d.DepthOrArraySize!=1 || d.MipLevels!=1 || d.SampleDesc.Count!=1 || d.Format!=DXGI_FORMAT_R32_FLOAT ||
+            (d.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) ||
+            FAILED(map->GetDevice(IID_PPV_ARGS(&owner))) || owner.Get()!=p.session.context().device())
+            throw std::invalid_argument("Depth must be readable R32F at model resolution on the same GPU device");
+    }
+    if (!map || !p.estimatedDepth) p.fresh=true;
+    p.estimatedDepth=map;
+}
+
+#ifdef LENS_NR_PROBES
+void Engine::expectDepthForTest(ID3D12Resource* map) {
+    auto& p=*impl_;
+    if (!p.depth || p.session.expectedDepth) throw std::logic_error("Invalid depth probe sequence");
+    p.session.expectedDepth=map ? map : p.depth.Get();
+}
+#endif
+
 double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
                     bool temporal, bool restart, ID3D12Resource* vectors,
-                    bool separateFirst, bool resetHistoryOnly, List** deferred) {
+                    bool separateFirst, bool resetHistoryOnly, List** deferred,DepthEstimator* preparedDepth) {
     auto& p = *impl_;
     if (!p.w || !source) throw std::logic_error("Engine has no input");
     restart |= p.fresh;
@@ -285,10 +346,13 @@ double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
     // Rebind the previous output directly, without a conversion or a copy.
     InputMix mix;
     if (!restart && feedback == 1.f) p.input.Swap(p.result);
-    else mix = {&p.mixer, source, restart ? source : p.result.Get(), restart ? 0.f : feedback};
+    else mix = {p.mixer, source, restart ? source : p.result.Get(), restart ? 0.f : feedback};
+    mix.source=source;
+    mix.preparedDepth=preparedDepth;
     if (p.fresh) p.trace << "nr.first.evaluate" << std::endl;
+    auto* depth=p.estimatedDepth ? p.estimatedDepth.Get() : p.depth.Get();
     const double ms = p.session.apply(p.input.Get(), p.result.Get(), vectors,
-                                      p.depth.Get(), e, restart || !temporal || resetHistoryOnly,
+                                      depth, e, restart || !temporal || resetHistoryOnly,
                                       false, separateFirst, mix, deferred);
     if (p.fresh) p.trace << (deferred ? "nr.first.recorded" : "nr.first.complete") << std::endl;
     p.fresh = false;
@@ -298,7 +362,7 @@ double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
 ID3D12Resource* Engine::output() const { return impl_->result.Get(); }
 
 void runModel(Gpu& gpu, const ModelFile& file, const fs::path& out,
-              ID3D12Resource* source, const Frame& control, std::ostream& log, const Experiment& e) {
+              ID3D12Resource* source, const Frame& control, std::ostream& log, const Experiment& e, AdapterV3) {
     const auto w = control.png.width;
     const auto h = control.png.height;
     NrSize{w,h}.requireSupported();

@@ -9,7 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.3/DLSS5IT-1.3-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
+  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
+  <a href="#get-started-on-windows">Get started</a> ·
   <a href="#live">Live</a> ·
   <a href="#build">Build</a> ·
   <a href="#add-your-own-dll">Bring your own DLL</a> ·
@@ -20,13 +21,56 @@
 
 [![DLSS5IT Live in English with Floating window selected, direct GPU input enabled and the Open window button](docs/images/live.png)](docs/images/live.png)
 
-## New in 1.3
+**Neural rendering requires [your own compatible `nvngx_dlssnr.dll`](#add-your-own-dll).** The ZIP includes the adapter. DLSS5IT never bundles or downloads the model.
+
+## What's new in 1.4
+
+**Decoupled rendering** lets the app display new captures while the neural model works on a separate GPU queue. DLSS5IT estimates motion and reprojects the most recent usable correction onto the current frame. During startup, after a scene cut or when a correction gets too old, you see the original image until a fresh result is ready.
+
+Try **Live → Rendering → Decoupled rendering** with one pass, then increase **Passes**. Watch the capture rate and correction age together. The feature is optional and works in Floating window, Track window and Full screen.
+
+### Smarter frame generation
+
+- Set an **MFG budget** of **8–100 ms**. Start at 20 ms with Auto or a 2×–6× limit. DLSS5IT can skip intermediate frames when a newer capture is waiting.
+- Small objects moving diagonally stay visible in more situations. The interpolator checks motion against both frames, including newly exposed backgrounds and protected HUD regions.
+- The frame synthesis shader is precompiled, and DLSS5IT prepares the GPU pipeline before capture to reduce the first interpolation stall.
+
+### Per-game profiles and live diagnostics
+
+- **Application profile** remembers rendering settings, shortcuts, HUD masks and frame generation options for each linked executable. Selecting the same app recalls its settings without starting capture.
+- **Live → Rendering → Performance → Frame timings** shows a rolling graph, median and 95th percentile. Freeze the chart or export CSV while capture continues. Check source, neural rendering and DXGI submission rates separately.
+- **Async GPU** overlaps CPU work with the final GPU submission. **Estimated depth** builds a relative depth map from the image. Both experiments are off by default. The tested model produced identical output pixels with estimated and constant depth on three controlled sequences.
+
+### Reliability
+
+The **DLSS5 ON** indicator now stays off when the output falls back to the original image. Switching targets clears stale previews, and a shortcut conflict no longer overwrites the global preference. The capture worker also retries a refused still frame and blocks PNG export until presentation succeeds.
+
+### Performance on a GeForce RTX 4090
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Direct GPU input · p95 latency | 7.62 ms | **2.85 ms** |
+| Windows capture · p95 latency | 30.33 ms | **26.80 ms** |
+| Five neural passes · capture throughput | 42.20 FPS | **60.15 FPS** |
+| First scheduled interpolation · median time to final simulated `Present` | 98.36 ms | **18.47 ms** |
+
+**First three rows** compare synchronous and decoupled rendering on the Orbit demo at 1080p and 60 Hz. The first two rows measure time from the source’s `Present` call to DLSS5IT’s `Present` call. Each configuration used one pass, no frame generation and 540 matched frames. Median correction age was about 16.7 ms with decoupling enabled.
+
+At five passes over direct GPU input, 50 completed neural jobs supplied corrections for 100 captures. Median correction age reached 34.34 ms.
+
+**Last row** compares the previous shader compiled on demand with the new precompiled shader and prepared pipeline in a separate 128 × 96 offscreen test. It measures the first eligible 2× pair from acquisition completion to the start of the final simulated presentation, across five runs per build. The test used a stand-in model and a 20 ms budget. Overall startup time was similar in both builds.
+
+These measurements exclude physical display latency. Game performance varies with GPU load, capture path and settings.
+
+[Latency test](docs/PIPELINE.md#orbit-decouple) · [Five-pass test](docs/CADENCE.md#validation-14) · [Interpolation and regression tests](docs/VALIDATION.md#correctifs-14) · [Roadmap](ROADMAP.md#version-1-4)
+
+## Live controls
 
 **Keep the controls open in full screen.** Choose **Hide panel** or press **Ctrl + Alt + L** when you're ready to play. In **Live → Rendering**, click **Effect key** and press a key such as **F8** to replace **Ctrl + Alt + E**. DLSS5IT reserves the key only during capture.
 
 **See when the effect is active.** Under **On-screen indicators**, choose a top corner and enable **DLSS5 ON indicator** for tracking and full screen or **FPS and GPU time** in any mode. Both are optional and off by default.
 
-**Tune performance in Live → Rendering.** These three experimental options are independent and off by default.
+**Tune performance in Live → Rendering.** The options below are off by default. Decoupled rendering suspends Half Rate, and comparison, freeze and Live loop use synchronous rendering.
 
 | Control | What it changes |
 |---|---|
@@ -34,7 +78,7 @@
 | **Half Rate** | Runs the model on alternating captures and carries the previous correction onto new pixels using motion. Scene cuts force a fresh evaluation. |
 | **Frame generation** | Select **Auto** to follow display refresh or **2×–6×** for up to five intermediate frames per pair. Local D3D12 interpolation uses the [MFG-Unlocker](third_party/MFG-Unlocker) count controller. NVIDIA DLSS-G and Intel XeFG are not loaded. |
 
-Interpolation adds latency. For fast games, try Half Rate alone first. **Statistics** distinguishes source FPS, neural processing rate and submissions to DXGI. A display can show fewer frames than the app submits. [Details and test protocol](docs/CADENCE.md).
+Interpolation can add latency. The budget limits scheduling and cannot guarantee end-to-end latency. For fast games, try Half Rate alone first. **Statistics** distinguishes source FPS, neural processing rate and submissions to DXGI. A display can show fewer frames than the app submits. [Details and test protocol](docs/CADENCE.md).
 
 **Small windows.** A GPU hang occurred during a test at an internal resolution of 64 × 64. Live temporarily shows the original image if the scale ceiling would produce exactly that size. Increase **Scale** or enlarge the source to resume the effect. Auto scale avoids this size whenever the ceiling allows it. [Regression tests and remaining checks](docs/VALIDATION.md#stabilite).
 
@@ -47,17 +91,15 @@ DLSS5IT opens directly in **Live**. Choose **Floating window → Open window**. 
 
 On **Windows 11 x64**, DLSS5IT should work with **GeForce RTX 40 Series and newer** GPUs. **RTX 30 Series** cards are also likely to work with the same model. So far, we've [verified rendering on an RTX 4090](docs/COMPATIBILITE.md#gpu).
 
-**Bring your own model.** DLSS5IT uses a specific modified version of `nvngx_dlssnr.dll`. The project never bundles or downloads it.
-
 ## Get started on Windows
 
-1. Download **DLSS5IT-1.3-windows-x64.zip** from the [1.3 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) and extract it to a writable folder. The ZIP includes Optical Flow, a sample GPU source and an optional ReShade add-on.
+1. Download **DLSS5IT-1.4-windows-x64.zip** from the [1.4 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) and extract it to a writable folder. The ZIP includes Optical Flow, a sample GPU source and an optional ReShade add-on.
 2. [Verify your model](#add-your-own-dll) and place it in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
 3. Open **DLSS5IT.exe** and try the [floating window](#floating-window). If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 **Missing a DLL?** The startup dialog lists missing files and their full paths. Restore `lens-nvngx.dll` from the matching ZIP and select **Retry**. If only `nvngx_dlssnr.dll` is missing, select **OK** to open the panel. You can add your model before starting neural rendering. The built-in frame generator uses local D3D12 interpolation and needs no extra DLL.
 
-**Upgrading from 1.2?** Close DLSS5IT and keep your `local` folder. Extract the full ZIP so the app and adapter match. For a separate install, copy your private model and `local\preferences-v4.txt` to the same locations in the new folder. Version 1.3 reads existing profiles and saves changes in `preferences-v6.txt`.
+**Upgrading from 1.3 or earlier?** Close DLSS5IT and preserve the `local` folder. Extract the complete ZIP so `DLSS5IT.exe` and `lens-nvngx.dll` come from the same build. For a separate install, copy your private model and previous preferences to the same paths in the new folder. Version 1.4 reads earlier preferences and writes `local\preferences-v8.txt` on save, leaving older files intact.
 
 ## Live
 
@@ -85,9 +127,9 @@ For the whole desktop on a local monitor, stop capture and turn **Remote desktop
 
 ## Build
 
-The [Windows download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) includes the app and the optional game add-on. Follow the steps below if you want to compile them yourself.
+The [Windows download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) includes the app and the optional game add-on. Follow the steps below if you want to compile them yourself.
 
-Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK. The tested SDK is `10.0.26100.0`.
+Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK that includes `fxc.exe`. The tested SDK is `10.0.26100.0`. CMake precompiles the [frame synthesis shader](src/synthesis.hlsl) and embeds it in the application. If the SDK is installed in a custom location, set `LENS_FXC` in the CMake cache to the full path of `fxc.exe`.
 
 ```powershell
 git clone https://github.com/therealshulgin/dlss5it.git
@@ -202,7 +244,7 @@ Open the floating window over a game, photo or video. You can also drop a PNG on
 
 ## Limits and further reading
 
-Windowed and borderless apps on a single SDR display are the tested setup. Exclusive full screen, HDR and mixed-DPI displays remain unverified. Protected content may appear black. Capturing a finished frame also means motion must be estimated and the model receives a constant depth value.
+Windowed and borderless apps on a single SDR display are the tested setup. Exclusive full screen, HDR and mixed-DPI displays remain unverified. Protected content may appear black. DLSS5IT estimates motion from captured frames. The model uses constant depth by default. You can enable [estimated depth](docs/PROFONDEUR.md) for experiments.
 
 The engineering notes and measurement reports are in French.
 

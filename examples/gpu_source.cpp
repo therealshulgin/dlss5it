@@ -14,6 +14,10 @@
 #include <array>
 #include <chrono>
 #include <string_view>
+#ifdef LENS_SOURCE_TEST
+#include <thread>
+#include <vector>
+#endif
 
 namespace {
 using Microsoft::WRL::ComPtr;
@@ -66,6 +70,9 @@ struct Source {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGISwapChain> swap;
+    UINT swapFlags=0;
+    HANDLE canDraw=nullptr;
+    ~Source() { if (canDraw) CloseHandle(canDraw); }
     ComPtr<ID3D11Texture2D> back;
     ComPtr<ID3D11RenderTargetView> target;
     ComPtr<ID3D11Buffer> constants;
@@ -77,6 +84,11 @@ struct Source {
     bool sharing = true, paused = false, redraw = true, reset = false;
 #ifdef LENS_SOURCE_TEST
     UINT sampleEvery=1, phase=0;
+    UINT syncInterval=1;
+    UINT fpsCap=0;
+    std::vector<LONGLONG> markers;
+    UINT code=0;
+    UINT timeouts=0;
 #endif
     std::array<wchar_t,32768> path{};
 
@@ -90,7 +102,6 @@ struct Source {
                                 D3D11_SDK_VERSION,&device,nullptr,&context));
         ComPtr<IDXGIDevice1> dxgi;
         check(device.As(&dxgi));
-        check(dxgi->SetMaximumFrameLatency(1));
         DXGI_SWAP_CHAIN_DESC desc{};
         desc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         desc.SampleDesc.Count = 1;
@@ -99,7 +110,31 @@ struct Source {
         desc.OutputWindow = window;
         desc.Windowed = TRUE;
         desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-        check(factory->CreateSwapChain(device.Get(),&desc,&swap));
+        // Wait for DXGI *before* drawing, so a busy back buffer cannot
+        // hold up the shared copy after we have announced its timestamp.
+        bool paced=true;
+#ifdef LENS_SOURCE_TEST
+        wchar_t legacy[2]{};
+        paced=!(GetEnvironmentVariableW(L"DLSS5IT_TEST_ORBIT_LEGACY",legacy,2)==1 && legacy[0]==L'1');
+#endif
+        if (paced) {
+            desc.Flags=DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+            ComPtr<IDXGISwapChain2> chain;
+            if (SUCCEEDED(factory->CreateSwapChain(device.Get(),&desc,&swap)) &&
+                SUCCEEDED(swap.As(&chain)) && SUCCEEDED(chain->SetMaximumFrameLatency(1)))
+                canDraw=chain->GetFrameLatencyWaitableObject();
+            if (canDraw) swapFlags=desc.Flags;
+            else {
+                chain.Reset();
+                swap.Reset();
+                context->Flush();
+            }
+        }
+        if (!canDraw) {
+            desc.Flags=0;
+            check(dxgi->SetMaximumFrameLatency(1));
+            check(factory->CreateSwapChain(device.Get(),&desc,&swap));
+        }
         check(factory->MakeWindowAssociation(window,DXGI_MWA_NO_ALT_ENTER));
 
         const auto vs = compile(orbit::shader,"vs","vs_5_0");
@@ -170,13 +205,19 @@ struct Source {
             back.Reset();
             width = UINT(area.right);
             height = UINT(area.bottom);
-            check(swap->ResizeBuffers(0,width,height,DXGI_FORMAT_UNKNOWN,0));
+            check(swap->ResizeBuffers(0,width,height,DXGI_FORMAT_UNKNOWN,swapFlags));
             check(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
             check(device->CreateRenderTargetView(back.Get(),nullptr,&target));
             const D3D11_VIEWPORT viewport{0,0,float(width),float(height),0,1};
             context->RSSetViewports(1,&viewport);
         }
         float values[]{float(width),float(height),seconds,0.f};
+#ifdef LENS_SOURCE_TEST
+        if (!markers.empty() && !photo) {
+            code=code%65535+1;
+            values[3]=float(code);
+        }
+#endif
         if (photo) {
             const float scale = std::min(values[0]/photoWidth,values[1]/photoHeight);
             values[2] = photoWidth*scale;
@@ -207,7 +248,16 @@ struct Source {
                 MessageBoxA(window,e.what(),"GPU sharing disabled",MB_ICONWARNING);
             }
         }
+#ifdef LENS_SOURCE_TEST
+        if (!markers.empty() && !photo) {
+            LARGE_INTEGER tick{};
+            QueryPerformanceCounter(&tick);
+            markers[code]=tick.QuadPart;
+        }
+        const HRESULT result = swap->Present(syncInterval,0);
+#else
         const HRESULT result = swap->Present(1,0);
+#endif
         check(result);
         if (result==DXGI_STATUS_OCCLUDED)
             MsgWaitForMultipleObjectsEx(0,nullptr,100,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
@@ -223,6 +273,16 @@ LRESULT CALLBACK procedure(HWND window, UINT msg, WPARAM w, LPARAM l) {
     if (!source) return DefWindowProcW(window,msg,w,l);
     switch (msg) {
 #ifdef LENS_SOURCE_TEST
+    case WM_APP+136:
+        if ((w!=1 && w!=2) || (l!=0 && l!=30)) return 0;
+        source->syncInterval=UINT(w);
+        source->fpsCap=UINT(l);
+        if (source->markers.empty()) source->markers.resize(65536);
+        return (source->canDraw ? 2 : 1) + 10*source->syncInterval + 100*source->fpsCap;
+    case WM_APP+137:
+        return w<source->markers.size() ? LRESULT(source->markers[w]) : 0;
+    case WM_APP+138:
+        return source->timeouts;
     case WM_APP+135:
         if (w<1 || w>6) return 0;
         source->sampleEvery=UINT(w);
@@ -290,6 +350,9 @@ int run(HINSTANCE instance) {
     ShowWindow(window,SW_SHOW);
     using Clock = std::chrono::steady_clock;
     auto previous = Clock::now();
+#ifdef LENS_SOURCE_TEST
+    Clock::time_point deadline{};
+#endif
     double seconds = 0;
     for (;;) {
         MSG msg{};
@@ -306,6 +369,28 @@ int run(HINSTANCE instance) {
             continue;
         }
         if (source.redraw) source.update(window);
+#ifdef LENS_SOURCE_TEST
+        // A composed swap chain can keep the same cadence at sync 1 and 2.
+        // Control drawing independently of the compositor in this experiment.
+        if (source.fpsCap) {
+            const auto period=std::chrono::nanoseconds(1'000'000'000/source.fpsCap);
+            const auto now=Clock::now();
+            if (deadline+period<now) deadline=now;
+            std::this_thread::sleep_until(deadline);
+            deadline+=period;
+        }
+#endif
+        if (source.canDraw) {
+            // Keep dispatching resize/close requests when the window is
+            // occluded. A bounded fallback gives Present a chance to resume.
+            const auto wait=MsgWaitForMultipleObjectsEx(1,&source.canDraw,100,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            if (wait==WAIT_OBJECT_0+1) continue;
+            if (wait!=WAIT_OBJECT_0 && wait!=WAIT_TIMEOUT)
+                throw std::runtime_error("Source frame latency wait failed");
+#ifdef LENS_SOURCE_TEST
+            if (wait==WAIT_TIMEOUT) ++source.timeouts;
+#endif
+        }
         const auto now = Clock::now();
         if (!source.paused && !source.photo)
             seconds += std::chrono::duration<double>(now-previous).count();

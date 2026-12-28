@@ -9,6 +9,7 @@
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <exception>
 #include <span>
 #include <string>
 #include <vector>
@@ -17,22 +18,57 @@ namespace lens {
 
 using Texture = Microsoft::WRL::ComPtr<ID3D12Resource>;
 
-// Synchronous D3D12 context, owned by a single thread (the worker for the UI).
+// Single-owner D3D12 context. One list can be in flight while the worker
+// does CPU work, without queuing a second frame or resetting the allocator.
 class Gpu {
 public:
     explicit Gpu(bool debug);
+    struct SeparateQueue {};
+    Gpu(const Gpu& owner, SeparateQueue);
+    ~Gpu();
     Gpu(const Gpu&) = delete;
     Gpu& operator=(const Gpu&) = delete;
 
     ID3D12Device* device() const { return device_.Get(); }
     ID3D12CommandQueue* queue() const { return queue_.Get(); }
     ID3D12GraphicsCommandList* begin();
+    // Optional prefix from the start of this list, before the timed range.
+    // The cumulative counter advances only when a list retires.
+    void endPreparation();
+    double preparationMs() const { return preparationMs_; }
     // Optionally measure one part of a submission. A range without an end
     // marker extends to finish(). The cumulative time always covers all work.
     void beginTimedRange();
     void endTimedRange();
+    // Keep this token on the worker stack, inside the lifetime of every
+    // resource referenced by the list. Dropping it waits even during unwind.
+    // Extra references protect both endpoints of the final presentation copy.
+    class Submission {
+    public:
+        Submission(const Submission&) = delete;
+        Submission& operator=(const Submission&) = delete;
+        ~Submission();
+        bool ready() const noexcept;
+        double wait(); // Retire exactly once and return the same range as finish().
+    private:
+        friend class Gpu;
+        Submission(Gpu& owner, uint8_t end, Texture source, Texture destination) noexcept;
+        Gpu* owner_;
+        uint8_t end_;
+        Texture source_, destination_;
+    };
+    [[nodiscard]] Submission submit(Texture source = {}, Texture destination = {});
+    bool pending() const noexcept { return pending_ != nullptr; }
+    // Covers only command lists submitted through this Gpu. A raw queue
+    // client may still have outstanding reads outside this timeline.
+    bool retired() const noexcept {
+        return !queryCount_ && !pending_ && !deferredFailure_ && fence_->GetCompletedValue()==serial_;
+    }
     double finish(); // Submit, wait and return range or whole-list GPU milliseconds.
     double elapsedMs() const { return elapsedMs_; }
+    double waitMs() const { return waitMs_; } // CPU blocked on this context's fences.
+    uint64_t submissions() const { return serial_; }
+    // Cancel recording. Submitted commands cannot be canceled, so drain them.
     void discard() noexcept;
 
     // Textures have one mip and start in COMMON. Transfers use tightly packed
@@ -46,7 +82,10 @@ public:
     std::string info() const;
 
 private:
+    void createQueue();
     DXGI_QUERY_VIDEO_MEMORY_INFO memory() const;
+    HRESULT waitFence() noexcept;
+    double retire();
 
     Microsoft::WRL::ComPtr<IDXGIAdapter3> adapter_;
     Microsoft::WRL::ComPtr<ID3D12Device> device_;
@@ -60,7 +99,12 @@ private:
     uint64_t serial_ = 0;
     double elapsedMs_ = 0;
     uint8_t queryCount_ = 0; // Zero outside begin()/finish().
+    bool hasPreparation_ = false;
     bool debug_ = false;
+    Submission* pending_ = nullptr;
+    double waitMs_ = 0;
+    std::exception_ptr deferredFailure_;
+    double preparationMs_ = 0;
 };
 
 void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* texture,

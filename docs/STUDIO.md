@@ -1,14 +1,26 @@
-# DLSS5IT 1.3 · Guide d’utilisation
+# DLSS5IT · Guide d’utilisation
 
-[Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#j4)
+[Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md#version-1-4)
 
-## Installer la version 1.3
+## Nouveautés de la 1.4
 
-1. Télécharger [DLSS5IT-1.3-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.3/DLSS5IT-1.3-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
+Ces réglages se trouvent dans **Direct** (*Live*) et fonctionnent en fenêtre flottante, en suivi de fenêtre et en plein écran.
+
+- **Rendu → Performances → Durées par image** affiche les [durées et les débits](PIPELINE.md). Figer la courbe permet d’exporter les valeurs sans interrompre le traitement.
+- **Profil par application** se trouve en bas du panneau de droite. Sélectionner une fenêtre et [lier les réglages](PROFILS.md) pour les rappeler à la prochaine sélection.
+- Les interrupteurs **GPU asynchrone** et [**Profondeur estimée**](PROFONDEUR.md) sont indépendants. Ils sont éteints à la première utilisation. Pour une comparaison, changer une seule option à la fois.
+- Dans **Rendu**, essayer **Rendu découplé** avec la génération coupée. Sur une scène en mouvement, comparer les i/s de la source, du modèle et des envois. **Source brute** indique une image sans correction utilisable. Le nombre de millisecondes après **Correction** indique l’écart entre les deux captures utilisées.
+- Pour interpoler, sélectionner **Auto** ou un maximum de **2× à 6×**, puis activer **Budget MFG**. La limite initiale de 20 ms se règle entre 8 et 100 ms. Les [deux options](CADENCE.md#rendu-decouple) fonctionnent dans les trois modes et sont désactivées par défaut.
+
+La 1.4 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce fichier manque. Elle écrit dans le format 8 et préserve les anciens fichiers. Les associations d’applications restent séparées dans `local/app-profiles/`.
+
+## Installer la version 1.4
+
+1. Télécharger [DLSS5IT-1.4-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
 2. [Vérifier et ajouter son propre modèle](../README.md#add-your-own-dll) dans `local\model\nvngx_dlssnr.dll` à partir de ce dossier. Le modèle reste à fournir séparément. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`.
 3. Ouvrir **DLSS5IT.exe**. Le [premier essai](#premier-essai-en-une-minute) fonctionne avec la capture Windows, sans modifier le jeu.
 
-**Mise à jour depuis la 1.2.** Fermer DLSS5IT et conserver le dossier `local`. En cas de changement de dossier, copier le modèle privé et `local/preferences-v4.txt` aux mêmes emplacements dans le nouveau dossier. La 1.3 lit les anciens profils et enregistre les changements dans `local/preferences-v6.txt`.
+**Mise à jour depuis la 1.3.** Fermer DLSS5IT avant de remplacer les fichiers. Conserver le dossier `local` ou copier le modèle privé et `local/preferences-v6.txt` aux mêmes emplacements dans le nouveau dossier. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.4.
 
 DLSS5IT regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran.
 
@@ -121,10 +133,12 @@ Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. 
 
 Sous **Indicateurs à l’écran**, deux options indépendantes sont désactivées par défaut. Choisir le coin supérieur gauche ou droit. Le réglage est commun aux trois profils.
 
-- **Témoin DLSS5 ON** apparaît en suivi ou en plein écran après la première image traitée. Il disparaît à la désactivation, à la suspension ou à l’arrêt. La fenêtre flottante ne l’affiche jamais.
+- **Témoin DLSS5 ON** apparaît en suivi ou en plein écran après la première image traitée. En rendu découplé, il reste éteint pendant le démarrage et chaque fois que la sortie revient à la source brute. Il disparaît aussi en cas de présentation refusée, à la désactivation, à la suspension ou à l’arrêt. La fenêtre flottante ne l’affiche jamais.
 - **FPS et temps GPU** fonctionne aussi dans la fenêtre flottante et lorsque l’effet est coupé. Les FPS correspondent aux images source distinctes présentées par DLSS5IT. Les ms GPU mesurent le travail de rendu de DLSS5IT. Le temps de capture, d’affichage ou de transport à distance reste hors de ce chiffre. Un tiret indique une valeur indisponible, par exemple la cadence d’une image figée.
 
 L’indicateur laisse passer les clics et reste en dehors des exports PNG. Le compteur du panneau **Statistiques** est indépendant. Réduire manuellement le panneau suspend le rafraîchissement de sa miniature, tout en laissant le traitement et les indicateurs actifs.
+
+Si le présentateur refuse une image sans signaler de panne, le panneau indique **En attente d’affichage** et suspend l’export PNG. Sur une source fixe, DLSS5IT tente jusqu’à trois nouveaux envois du résultat. La reprise de l’affichage réactive l’export.
 
 <a id="effets"></a>
 
@@ -160,7 +174,7 @@ Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures d
 
 **Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinit.**. Une coupe détectée réamorce le calcul depuis la scène courante. **Figer l’image** immobilise la source. La boucle peut continuer sur cet original. Pour examiner une passe précise, désactiver la boucle et choisir le nombre de passes.
 
-**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v6.txt`. En son absence, DLSS5IT recherche les formats 5 à 1, dans cet ordre, sans écraser les anciens fichiers. Les profils incluent les réglages de cadence, les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
+**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v6.txt` en 1.3 et dans `local/preferences-v8.txt` en 1.4. Si le fichier manque, DLSS5IT recherche les formats antérieurs du plus récent au plus ancien, sans les écraser. Les profils incluent les réglages de cadence, les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
 
 **Réinitialiser les réglages** (*Reset settings*) rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La capture en cours continue. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
 
@@ -197,7 +211,7 @@ Les images du bureau restent en mémoire, sauf export volontaire. Les journaux d
 
 ## Compiler et vérifier
 
-Le [rapport de validation](VALIDATION.md#comparaison-live) détaille les essais de comparaison, de gel et de partage GPU. Les commandes ci-dessous créent une compilation de test de la version 1.3. Pour reconstruire également l’extension, consulter le [guide de compilation ReShade](FLUX-GPU.md#jeux).
+Le [rapport de validation](VALIDATION.md#comparaison-live) détaille les essais de comparaison, de gel et de partage GPU. Les commandes ci-dessous créent une compilation de test de la branche courante. Pour reconstruire également l’extension, consulter le [guide de compilation ReShade](FLUX-GPU.md#jeux).
 
 Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit CUDA. L’option `-Optical` prépare également les en-têtes NVIDIA. Sans cette option, seul l’interrupteur matériel devient indisponible. Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
 

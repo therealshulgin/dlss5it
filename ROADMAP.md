@@ -1,6 +1,87 @@
-# DLSS5IT 1.3 · Feuille de route
+# DLSS5IT · De la 1.4 à la 2.0
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.3 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.3/DLSS5IT-1.3-windows-x64.zip) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.4 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.4/DLSS5IT-1.4-windows-x64.zip) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+
+<a id="version-1-4"></a>
+
+## 1.4 · Rendu découplé et génération d’images
+
+La [version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) ajoute le **rendu découplé**, un budget de **8 à 100 ms** pour la génération d’images, les profils par application et un graphique des durées par image. Les trois modes restent dans **Direct**, avec des commandes FR/EN et un arrêt d’urgence par Ctrl + Alt + X. [Changements depuis la 1.3](https://github.com/therealshulgin/dlss5it/compare/v1.3...v1.4) · [Mesures et protocole](docs/PIPELINE.md#orbit-decouple).
+
+<a id="revue-1-4"></a>
+
+### Revue adverse de la 1.4 · Correctifs intégrés
+
+**28 décembre 2026.** Les deux équipes ont examiné `v1.3..67e8c6f` et reproduit les constats de l’autre. Les six points retenus dans l’[arbitrage](docs/reviews/67e8c6f/README.md) ont désormais un correctif et des [contrôles de régression](docs/VALIDATION.md#correctifs-14).
+
+1. **Commandes et état affiché.** Le raccourci global survit au conflit de profil et à la relance (B4). Le témoin en découplé exige une correction et laisse le compteur indépendant (B2).
+2. **Fidélité.** Le shader suit les petits mobiles diagonaux sur grille pleine et réduite (B1). Les tests permanents couvrent les facteurs 2× à 6×, le fond révélé et le HUD.
+3. **Cadence et mesures.** La synthèse est précompilée et le pipeline préparé avant acquisition (A1). Le banc mesure l’âge uniquement sur les corrections, zéros exacts inclus (B3). Le [CSV](docs/PIPELINE.md) identifie les paires interrompues et conserve les compteurs des séries précédentes de la même source (R3 et B5).
+4. **Changement de source et présentation.** L’état d’attente est publié immédiatement (R1). Les refus non fatals déclenchent au plus trois renvois sur une image fixe, avec protection de l’export PNG (R2). Le cas est couvert par simulation. Sa survenue dans DXGI réel reste indéterminée.
+
+**À vérifier en situation réelle.** Vérifier les trois modes visibles, le bureau distant et les raccourcis en situation de conflit réel. Rejouer le suivi de THE FINALS, contrôler les mouvements concurrents dans une même tuile, les transparences et les très grands déplacements. Rapporter séparément les temps jusqu’à `Present`, l’âge des corrections, leur couverture et la charge.
+
+| À éprouver en priorité | Comportement attendu |
+|---|---|
+| Transfert du modèle entre files D3D12, gel, comparaison, désactivation, fermeture ou perte du périphérique pendant 100 passes | Aucun accès avant clôture, aucune ancienne correction sur la nouvelle cible, retour possible au rendu synchrone. Tester la protection 64 × 64 avec un modèle de substitution. |
+| Capture Windows et partage GPU, horodatages répétés, image fixe, changement de taille ou de source, coupe et reprise | Les pixels récents restent visibles. Le résultat exact rejoint une image immobile. Une correction périmée ou issue d’une autre source est écartée. |
+| Auto et 2× à 6×, budget désactivé puis 8, 20 et 100 ms, mouvement rapide et HUD | Vérifier les pixels protégés et les zones révélées. Une capture en attente peut interrompre les intermédiaires en mode découplé ou sous budget. Distinguer annulations, envois et images visibles. |
+| Trois modes, raccourcis, réglages FR/EN, rappel des profils, diagnostics et erreurs de DLL | Préserver le contrôle du panneau et la reprise. Vérifier la migration vers le format 8, les compteurs lors du démarrage à froid et la confidentialité des exports. |
+
+### Résultats de référence sur RTX 4090
+
+| Essai | Résultat et portée |
+|---|---|
+| [Orbit avant découplage](docs/PIPELINE.md#orbit) | Les essais longs à 1080p en GPU direct donnent un p95 de 7,47 ms en synchrone et 7,43 ms avec **GPU asynchrone**. La 1.3 avec le même producteur donne 7,41 ms. L’amélioration principale vient du producteur. |
+| [Orbit avec découplage](docs/PIPELINE.md#orbit-decouple) | À 1080p et 60 Hz, trois blocs de 180 marqueurs par condition. En capture Windows, le p95 entre appels à `Present` passe de 30,329 à 26,804 ms et la part sous 20 ms de 0/540 à 151/540. En GPU direct, le p95 passe de 7,617 à 2,849 ms avec 540/540 sous 20 ms dans les deux cas. La correction utilisée a environ 16,7 ms d’âge médian. |
+| [THE FINALS avant découplage](docs/LATENCE.md#jeux-reels) | Suivi Windows visible en 4K, trois minutes par réglage. Le débit passe de 59,45 i/s sans effet à 46,28 i/s avec une passe synchrone à 1080p interne. Le délai **après acquisition** atteint 18,96 ms en médiane et 26,56 ms au p95. L’effet du découplage en jeu reste inconnu. |
+
+### Ce que contient la 1.4
+
+| Lot | Travail et dépendances | Critères de passage sur banc | Avancement vérifié |
+|---|---|---|---|
+| A · Diagnostic | Horodater acquisition, préparation, GPU, attente et présentation. Distinguer capture Windows, texture partagée, cadence de la source, calcul neuronal et présentation. | Sur source marquée, tracer médiane, p95, part sous 20 ms, pertes et changements de mode. Tester les séries vides, les horodatages invalides, les bornes mémoire et l’export sans données personnelles. | [Courbe et export dans Direct](docs/PIPELINE.md). Deux essais courts, 2 400 images. [Nouveau banc marqué](docs/PIPELINE.md#orbit) avec trois séries de 60 s par condition. |
+| B · GPU asynchrone | Préparer la capture suivante sur le CPU pendant la soumission GPU finale. | Comparer pixels et durées à 1080p. Interrompre, geler, redimensionner et reprendre sans affichage périmé ni réutilisation avant clôture. | [Soumission différée](docs/PIPELINE.md#essai) disponible. Pixels identiques sur les copies 1080p. Cette option seule n’a pas donné de gain de délai reproductible. |
+| C · Profils par application | Associer volontairement des réglages à une application reconnue, indépendamment des trois profils existants. | Alterner deux cibles, relancer, délier et tester une cible inaccessible, les fichiers endommagés et un conflit de raccourcis. Le chargement ne lance aucune capture. | [Association locale](docs/PROFILS.md) disponible. Alternance simulée, raccourci occupé, fichier illisible et rappel dans le panneau testés. Alterner deux jeux réels reste à vérifier. |
+| D · Profondeur expérimentale | En parallèle, comparer la profondeur constante de la 1.3 à une estimation sur la même texture. Garder le témoin sélectionnable. | Contrôler dimensions, plage, stabilité et coût sur mires. À historique égal, mesurer les écarts de sortie avec le modèle privé hors tests automatiques. Exiger une amélioration visuelle reproductible avant adoption. | [Estimation et témoin](docs/PROFONDEUR.md) testés. Erreur de la carte réduite de 60 % à demi-résolution sur mire. Aucun pixel de sortie modifié sur trois séquences avec la DLL locale. Garder la constante par défaut. |
+| E · Rendu découplé | [Deux files D3D12](docs/CADENCE.md#rendu-decouple), un calcul en cours, affichage brut ou reprojection sur la capture récente. | Confirmer en jeu la couverture des corrections, leur âge, le p95 après acquisition et la stabilité visuelle. | [Orbit à cinq passes](docs/CADENCE.md#validation-14) passe de 42,20 à 60,15 captures/s. Les 100 images du dernier essai ont reçu une correction issue de 50 calculs. Âge médian de 34,34 ms. |
+| F · Génération avancée | Interpolation D3D12 locale, traitement des bords et des zones révélées, HUD, Auto et 2× à 6× sous budget optionnel. | Mesurer les images effectivement visibles, qualifier 120 à 240 Hz et les mouvements rapides. | [À 30 entrées/s](docs/CADENCE.md#validation-14), 58,98 envois/s avec 20 ms de budget. Le délai médian après acquisition passe de 1,20 à 18,94 ms. |
+
+Le rendu découplé et le budget de génération sont indépendants et désactivés par défaut. La hausse des envois à DXGI peut s’accompagner d’un délai supplémentaire pour les captures réelles.
+
+### Après la 1.4
+
+Les six correctifs ont passé leurs [tests de régression](docs/VALIDATION.md#version-1-4). Pour les comparaisons en jeu, conserver le même trajet et les mêmes réglages.
+
+1. **Latence.** Comparaison 1.3 et 1.4 terminée sur Orbit en direct. À 60 images/s, environ 20 ms s’écoulent entre le début de la présentation de la source et la fin de l’acquisition Windows, dont environ 0,14 ms dans le cycle de lecture. Horodater ensuite la notification de Windows et le réveil du lecteur. Tester plusieurs décalages du dessin par rapport au rafraîchissement pour expliquer la dispersion à 30 images/s.
+2. **Profondeur.** Quatre échelles et trois scènes contrôlées testées. La carte et la première passe partagent désormais un seul lot GPU. Exiger une réaction reproductible à une carte connue avant de complexifier l’estimation.
+3. **Vérifier en jeu.** Sur le [terrain d’entraînement de THE FINALS](docs/LATENCE.md#jeux-reels), comparer les phases `off,50,decoupled,budget` du [banc Windows](tools/real-game.ps1) à sortie 4K inchangée. Mesurer le débit distinct, le p95 après acquisition, le pourcentage d’images corrigées et l’âge des corrections. Examiner les rotations rapides et les scènes chargées. Comparer les deux captures sur un titre hors ligne autorisant le partage GPU.
+4. **Décider des réglages par défaut.** Garder le mode synchrone tant qu’un gain de délai reproductible manque. Conserver la profondeur constante tant qu’une scène à géométrie connue ne révèle aucun bénéfice. Les essais de reconstruction avancée se poursuivent en 1.8.
+
+<a id="v2"></a>
+
+## Jalons vers la 2.0
+
+Après la 1.4, reprendre la **1.6**, achever les comparaisons de la **1.7**, puis passer à la **1.8**. Le lot 1.5 reste écarté. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
+
+| Jalon | Périmètre | Condition pour la suite |
+|---|---|---|
+| **1.4 · Latence et profondeur** | Producteur Orbit cadencé, rendu découplé et correctifs de revue intégrés. Reste à isoler l’attente avant acquisition Windows et à vérifier le découplage en jeu. | Contrôler p95, débit distinct, fraîcheur des corrections et VRAM sur une sortie visible. Distinguer gain sur la carte de profondeur et gain sur l’image finale. |
+| **1.6 · HUD et stabilité** | Détecter éléments fixes, viseurs, cartes, sous-titres, menus et curseurs. Suggérer des masques mobiles, corrigeables au pinceau avec contour progressif. Ajuster le filtrage temporel par région. | Sur mires annotées, quantifier faux positifs, rémanence et délai de récupération après coupe. Préserver les pixels protégés et les masques manuels. Inclure les bandes noires et les textes intermittents. |
+| **1.7 · Génération** | L’adaptation à la fréquence et au budget de délai est déjà en essai dans la 1.4. Comparer le générateur D3D12 à NvFRUC et RIFE via TensorRT si disponibles. Étudier DLSS-G si l’interface externe et le matériel sont admissibles. | Comparer à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides. Identifier le moteur réellement exécuté et documenter ses dépendances et son repli. |
+| **1.8 · Reconstruction** | Vérifier la réponse du modèle aux cartes de profondeur de la 1.4 avant d’envisager un estimateur monoculaire léger. Améliorer les vecteurs, les changements de caméra et les occultations. Tester la stabilité de la profondeur sur une séquence. | Comparer au témoin à profondeur constante et aux scènes dont la géométrie est connue. Rejeter une solution qui dégrade les détails mobiles ou dépasse le budget fixé au début de l’essai. |
+| **1.9 · Expérimentation dans Direct** | Figer et comparer quatre rendus. Naviguer entre passes, tracer une carte des écarts et la convergence, programmer intensité et réinjection par passe. Exporter une séquence vidéo et sa configuration. Sélection, exclusion, loupe, plans distincts et plusieurs fenêtres indépendantes. | Rejouer 1, 3, 10, 20 puis 100 passes dans les trois modes. Vérifier cadrage, HUD, PNG et séquence. Borner caches et VRAM, garantir l’arrêt d’un calcul long et empêcher toute recapture entre fenêtres. |
+| **2.0 · Compatibilité et finition** | Panneau compact et avancé, commandes flottantes, classement personnalisable, graphiques et historique de latence, comparaison de profils. Multi-écrans, DPI mixtes, 120 à 240 Hz, SDR puis HDR10 et scRGB. Choix du GPU, diagnostic local, compatibilité modèle par version vérifiée et recherche de mise à jour facultative. | Déplacer entre écrans, tester niveaux de luminance sur mires, reprendre après perte du périphérique et vérifier les pilotes sur les RTX 30, 40 et 50 disponibles, portables compris. Ne publier que les configurations réellement qualifiées. |
+
+### Protocole commun
+
+1. **Référence.** Même machine, pilote, écran, résolution, passes, séquence et durée. Relever les réglages, la révision Git et le chemin de capture réellement utilisé. Isoler le coût de chaque option avant de les combiner.
+2. **Banc.** Comparer le chemin 1.3 au prototype désactivé puis activé. Tester à 1080p, une passe, sans interpolation, puis 720p, 4K et plusieurs passes. Pour les résultats de performance, viser trois séries de 60 s après 10 s de chauffe par condition. Identifier tout essai plus court.
+3. **Mesure.** Sur sources compatibles, viser moins de 10 ms en médiane et moins de 20 ms au p95 entre présentations à 1080p. Conserver la proportion sous 20 ms. Distinguer le temps après acquisition, l’âge de la texture et le délai mesuré avec un marqueur indépendant. Réserver la mesure physique à une caméra rapide.
+4. **Jeux tiers ensuite.** [Procédure](docs/LATENCE.md#jeux-reels) pour THE FINALS en capture Windows seule, un titre hors ligne autorisant le partage GPU, un jeu ancien et un émulateur. Vérifier aussi les transitions sur un bureau distant, les redimensionnements et l’absence de source. Ne déduire aucun gain en jeu de Gate Run seul.
+5. **Avant diffusion.** Tester les trois modes, la récupération après erreur, les raccourcis, le changement de langue, les profils et un essai d’endurance. Conserver l’exclusion 64 × 64 tant que la cause de l’incident reste inconnue. Vérifier que le diagnostic partagé exclut images, titres, chemins et DLL. Aucun modèle dans Git ou l’archive.
+
+## Historique des versions publiques
 
 **La version 1.3 ajoute l’échelle automatique, la demi-cadence et la génération d’images jusqu’à 6×.** Ces trois options expérimentales sont disponibles en fenêtre flottante, en suivi de fenêtre et en plein écran. [Guide d’utilisation](docs/STUDIO.md) · [Compatibilité GPU](docs/COMPATIBILITE.md#gpu) · [Régler les trois effets](docs/STUDIO.md#effets) · [Mesures de latence](docs/LATENCE.md).
 
@@ -16,7 +97,7 @@ Le [diagnostic des DLL au démarrage](docs/STUDIO.md#dll-au-démarrage) indique 
 
 **Essais restant à mener.** Vérifier les transitions sur un vrai bureau distant, observer les images de même horodatage pendant le suivi Windows et mesurer les présentations effectivement acceptées à 60 Hz. Conserver les tests avec le modèle privé hors de CTest.
 
-**Priorité aux jeux réels.** Un utilisateur signale un débit très faible dans *THE FINALS* sur RTX 4090. Le [protocole de test](docs/LATENCE.md#jeux-reels) commence par la capture Windows sans extension. Mesurer aussi un jeu hors ligne qui autorise le partage GPU et conserver les résultats de Gate Run comme témoin. La lenteur signalée reste à reproduire.
+**Priorité aux jeux réels.** Un utilisateur signale un débit très faible dans *THE FINALS* sur RTX 4090. Le [premier essai en 1.4](docs/LATENCE.md#jeux-reels) confirme qu’une passe à pleine définition peut fortement réduire le débit en 4K. Mesurer aussi un jeu hors ligne qui autorise le partage GPU et conserver les résultats de Gate Run comme témoin.
 
 ### Budget GPU et génération d’images
 
@@ -43,25 +124,6 @@ L’archive Windows de la [version 1.2](https://github.com/therealshulgin/dlss5i
 - **[Comparaison des passes dans Direct](docs/STUDIO.md#comparer)**. Le zoom, le rideau, les vues côte à côte, les écarts amplifiés et l’enregistrement PNG restent dans la même fenêtre. Le [gel et la reprise](docs/VALIDATION.md#comparaison-live) sont revalidés dans les trois modes, avec contrôle du retour à la cible suivie après le plein écran 4K. Les [observations sur Canal](docs/DERIVES.md) servent de référence visuelle.
 
 **Mesures sur RTX 4090.** Sur [Gate Run à 1080p et une passe](docs/LATENCE.md#jeux-explicites), le délai entre les appels à `Present` du jeu et de DLSS5IT atteint 6,34 ms en médiane et 8,12 ms au p95 en DirectX 12, avec une file limitée à une image à 60 images/s. Vulkan Mailbox à 58 images/s donne 6,44 et 8,48 ms. Dans ces deux configurations, 540 images sur 540 passent sous 20 ms. Vulkan FIFO reste à 22,55 ms de médiane et Mailbox à 60 images/s est irrégulier. Ces mesures sur le jeu de test excluent le délai physique de l’écran. Les essais du [lecteur vidéo](docs/LATENCE.md#gpu-direct) et de [DirectX 11](docs/LATENCE.md#gate-run) constituent des séries distinctes.
-
-<a id="v2"></a>
-
-## V2 · Travaux à venir
-
-Après le partage GPU et la comparaison introduits en 1.2, la 1.3 apporte les réglages de cadence. Les étapes ci-dessous précisent ce qui reste à développer ou à vérifier pour la V2.
-
-| Ordre | Travail prévu | Comment le vérifier |
-|---|---|---|
-| 1 | **Étendre les mesures de latence.** Étudier les variations de Vulkan Mailbox à 60 images/s. Compléter le [rapport Gate Run](tools/game-report.ps1) par un graphique intégré qui distingue capture, calcul et attente de présentation. | Mesurer à 1080p et une passe sur une source marquée, un ancien jeu et un émulateur. Viser une médiane sous 20 ms entre présentations sur les sources compatibles. Publier aussi le p95, la proportion sous 20 ms et le débit réel. Mesurer séparément le délai à l’écran avec une caméra rapide. |
-| 2 | **Élargir les intégrations GPU.** Tester d’autres jeux autorisant les extensions et d’autres configurations Vulkan. Intégrer le [producteur de texture](docs/FLUX-GPU.md) à un émulateur ou à un lecteur vidéo volontaire. | Faire tourner les deux chemins sur la même séquence. Comparer les pixels, le décalage et la charge GPU. Vérifier la déconnexion et la reprise sans injection dans le jeu. |
-| 3 | **Qualifier les réglages de cadence en jeu.** La [version 1.3](docs/CADENCE.md) ajuste déjà l’échelle, réutilise la correction et interpole jusqu’à 6×. | Alterner scènes simples et chargées, mesurer les oscillations et comparer les profils sur le même parcours. Contrôler les détails fins et les textes en mouvement. |
-| 4 | **Profils par application.** Mémoriser l’échelle, les effets, les zones du HUD et les raccourcis par jeu. Permettre l’import et l’export locaux. | Alterner deux jeux, redimensionner leurs fenêtres et relancer DLSS5IT. Retrouver les bons réglages sans démarrer de capture à l’insu de l’utilisateur. |
-| 5 | **HUD et sous-titres adaptatifs.** Suggérer des masques à partir des éléments fixes et du texte, avec validation et retouche manuelles. | Tester un HUD animé, des barres noires et des sous-titres intermittents. Contrôler que les pixels protégés restent intacts et que les masques disparaissent lors d’un changement de scène. |
-| 6 | **Étendre les essais de dérive.** Rejouer les cinq réglages de passes sur une même scène dans chaque mode. | Sur les trois modes, comparer 1, 3, 10, 20 puis 100 passes, figer une image et reprendre la capture. Vérifier le cadrage commun, les zones protégées sur les deux vues et le contenu du PNG. |
-| 7 | **Plusieurs écrans et HDR.** Gérer le passage entre moniteurs de DPI et de fréquence différents, puis qualifier une chaîne HDR séparée. | Déplacer la fenêtre en cours de traitement entre deux écrans. Contrôler le cadrage, les noirs et les hautes lumières sur des mires SDR et HDR. |
-| 8 | **Compatibilité et diagnostic local.** Étendre la matrice aux RTX 30, 40 et 50, portables compris. Expliquer les erreurs du pilote ou du modèle dès le démarrage. | Vérifier les trois modes et la reprise après perte de périphérique sur chaque configuration annoncée. Exporter un bilan sans image, chemin personnel ni DLL. |
-
-Les deux premières priorités vont de pair. Le [banc de capture Windows](docs/LATENCE.md#capture-windows) montre pourquoi la cadence du jeu et la file de présentation doivent être isolées avant de choisir le prochain chemin de capture.
 
 <a id="version-1-1"></a>
 

@@ -10,6 +10,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace lens {
 namespace fs = std::filesystem;
@@ -23,6 +24,7 @@ struct Settings {
     float split = 0.5f;
     float scale = 1.f;
     bool autoScale = false, halfRate = false;
+    bool asyncGpu = false, estimatedDepth = false;
     int targetFps = 60;
     int mfg = 1; // 0 follows monitor refresh, 1 bypasses, 2..6 fixed.
     int count = 10;
@@ -43,6 +45,8 @@ struct Settings {
     float stability = .6f;
     unsigned hudCount = 1;
     std::array<HudRegion,maxHudRegions> hud{{{0.f,0.f,1.f,.12f}}};
+    bool decoupled = false;
+    int generationBudgetMs = 0;
     std::span<const HudRegion> regions() const {
         return protectHud && effect && hudCount<=hud.size()
             ? std::span<const HudRegion>(hud.data(),hudCount) : std::span<const HudRegion>{};
@@ -88,6 +92,21 @@ struct FrameSample {
     int generated=0, evaluations=0;
     bool reused=false;
     double synthesisMs=0;
+    // Wall times are exclusive slices of the worker iteration. GPU time
+    // and fence waits overlap them and must not be added to them again.
+    uint64_t series=0, submissions=0;
+    double captureMs=0, copyMs=0, fenceMs=0, overlapMs=0, depthMs=0;
+    double stabilityMs=0, previewMs=0, afterAcquireMs=0;
+    bool fresh=false, presented=false, asyncGpu=false, estimatedDepth=false;
+    uint32_t sourceWidth=0, sourceHeight=0;
+    uint64_t lossDelta=0;
+    double completedMs=0;
+    bool frozen=false, loop=false;
+    bool decoupled=false, corrected=false;
+    double correctionAgeMs=0, neuralQueueMs=0;
+    int cancelledGenerated=0;
+    // Work on an interrupted pair, without a final Present or a new frame.
+    bool interrupted=false;
 };
 #ifdef LENS_STUDIO_PROBES
 struct TestProbe {
@@ -110,7 +129,7 @@ struct Status {
     bool sizeBlocked = false;
     bool live = false, running = false, loop = false, busy = false, firstFrame = false;
     int step = 0, oldest = 0, latest = 0, goal = 0;
-    int livePasses = 0; // Completed passes of the last presented frame, 0 for bypass.
+    int livePasses = 0; // Passes per chain, 0 for bypass. See corrected for detached output.
     int passesDone = 0, passesTarget = 0; // Progress within a slow frame.
     unsigned width = 0, height = 0;
     double ms = 0, fps = 0, age = 0, postAcquireMs = 0;
@@ -131,6 +150,10 @@ struct Status {
     bool deviceLost = false;
     uint64_t generation = 0;
     bool paused = false;
+    bool decoupled = false, corrected = false;
+    bool presentRejected = false;
+    double correctionAgeMs = 0;
+    uint64_t cancelledGenerated = 0;
 };
 
 class Studio {
@@ -143,6 +166,7 @@ public:
     void update(const Settings&, const Viewport&);
     Status state();
     std::deque<FrameSample> takeMeasurements();
+    std::vector<FrameSample> recentMeasurements(std::vector<FrameSample>* earlierInterruptions=nullptr);
     void measureClip(HWND video, UINT markerOffsetY=0) {
         if (video) markerY_=markerOffsetY;
         measureClip_=video;
@@ -166,6 +190,7 @@ private:
     Status state_;
     std::deque<Request> requests_;
     std::deque<FrameSample> measurements_;
+    uint64_t series_=0, firstSourceSeries_=0;
     bool quit_ = false;
     std::atomic<bool> done_ = false;
     std::atomic<HWND> measureClip_ = nullptr;

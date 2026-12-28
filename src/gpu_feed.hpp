@@ -305,8 +305,11 @@ public:
     UINT height() const noexcept { return height_; }
     uint64_t dropped() const noexcept { return dropped_; }
 
+    bool framePending() const noexcept {
+        return !valid() || view_.sequence().load(std::memory_order_acquire)!=seen_;
+    }
     void waitForFrame(DWORD ms) const noexcept {
-        if (valid() && view_.sequence().load(std::memory_order_acquire)==seen_)
+        if (!framePending())
             WaitForSingleObject(ready_.value,ms<16 ? ms : 16);
     }
 

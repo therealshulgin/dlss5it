@@ -253,6 +253,7 @@ std::shared_ptr<CaptureContext::Shared> CaptureContext::acquire() {
 struct Capture::Impl {
     std::shared_ptr<CaptureContext::Shared> link;
     Gpu& gpu;
+    const bool managedReads;
     const HMONITOR monitor;
     const HWND target;
     const bool cropFrame;
@@ -290,7 +291,8 @@ struct Capture::Impl {
     int64_t nextProbe = 0;
 
     Impl(CaptureContext& owner, HMONITOR screen, HWND window, bool crop)
-        : link(owner.acquire()), gpu(link->gpu), monitor(screen), target(window), cropFrame(crop),
+        : link(owner.acquire()), gpu(link->gpu), managedReads(owner.managedReads_),
+          monitor(screen), target(window), cropFrame(crop),
           desktop(screen ? bounds(screen) : RECT{}) {
         if (!monitor && !IsWindow(target)) throw std::invalid_argument("Invalid capture target");
     }
@@ -448,10 +450,15 @@ struct Capture::Impl {
         if (!crop12 || crop12->GetDesc().Width != w || crop12->GetDesc().Height != h) resize(w, h);
         const D3D11_BOX box{UINT(region.left), UINT(region.top), 0, UINT(region.right), UINT(region.bottom), 1};
 
-        // One monotonically ordered GPU timeline: D3D12 has finished reading
-        // the old crop, D3D11 writes the new one, then D3D12 can sample it.
-        check(gpu.queue()->Signal(link->sync12.Get(), ++link->serial), "release crop");
-        check(context->Wait(link->sync11.Get(), link->serial), "wait for release");
+        // Live has already waited for every submitted D3D12 read at the
+        // previous Present. Avoid sending a second release across APIs.
+        // Other callers can use a raw D3D12 queue and need the handshake.
+        if (!managedReads || !gpu.retired()) {
+            check(gpu.queue()->Signal(link->sync12.Get(), ++link->serial), "release crop");
+            check(context->Wait(link->sync11.Get(), link->serial), "wait for release");
+        }
+        // All writes share this immediate context. Always keep the forward
+        // signal and wait: a newly acquired producer texture can still be busy.
         context->CopySubresourceRegion(crop11.Get(), 0, 0, 0, 0, src, 0, &box);
         check(context->Signal(link->sync11.Get(), ++link->serial), "publish crop");
         context->Flush();
@@ -721,6 +728,16 @@ catch (const winrt::hresult_error& e) {
 
 Capture::~Capture() = default;
 
+bool Capture::framePending() try {
+    if (impl_->reader) return impl_->reader->framePending();
+    if (impl_->closed->load()) return true;
+    if (!impl_->pending && impl_->pool) impl_->pending=impl_->pool.TryGetNextFrame();
+    return bool(impl_->pending);
+} catch (const winrt::hresult_error&) {
+    // Yield to poll(), which handles capture loss on the normal retry path.
+    return true;
+}
+
 void Capture::refreshPending() try {
     if (!impl_->pool) return; // The producer already retains the latest frame.
     if (impl_->closed->load()) throw std::runtime_error("Capture target closed");
@@ -741,6 +758,7 @@ uint64_t Capture::contentSerial() const { return impl_->contentSerial; }
 uint64_t Capture::dropped() const { return impl_->discarded+(impl_->reader ? impl_->reader->dropped() : 0); }
 bool Capture::directGpu() const { return bool(impl_->reader); }
 void Capture::waitForFrame(DWORD ms) const {
+    if (impl_->pending) return; // A frame was already drained during the GPU submission.
     if (impl_->reader) impl_->reader->waitForFrame(ms);
     else WaitForSingleObject(impl_->wake->event.get(),ms);
 }

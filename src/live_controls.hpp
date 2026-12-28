@@ -15,4 +15,11 @@ inline bool showIndicators(const Status& state,bool current,bool visible,bool dr
     // Export failures do not affect either the render or its indicators.
     return current && visible && !dragging && !state.deviceLost && state.error.empty();
 }
+
+inline bool effectIndicator(ViewMode mode,const Settings& settings,const Status& state) {
+    // A detached chain may still be running, or its last correction may
+    // have expired. In both cases the current output is the raw source.
+    return mode!=ViewMode::Free && settings.effect && state.livePasses>0 &&
+           !state.sizeBlocked && !state.presentRejected && (!state.decoupled || state.corrected);
+}
 } // namespace lens

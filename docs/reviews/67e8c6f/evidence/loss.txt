@@ -1,0 +1,4 @@
+loss async=0 chain=100 lost=1 steps=1 retry=sync pixel=92 shutdown=ok
+loss async=0 chain=100 lost=1 steps=1 retry=none shutdown=ok
+loss async=1 chain=100 lost=1 steps=1 retry=sync pixel=92 shutdown=ok
+loss async=1 chain=100 lost=1 steps=1 retry=none shutdown=ok

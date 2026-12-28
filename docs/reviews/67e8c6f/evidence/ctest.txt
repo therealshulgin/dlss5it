@@ -1,0 +1,47 @@
+      Start  1: gpu-game-frame
+ 1/20 Test  #1: gpu-game-frame ...................   Passed    0.42 sec
+      Start  2: gpu-optical
+ 2/20 Test  #2: gpu-optical ......................   Passed    2.15 sec
+      Start  3: preferences
+ 3/20 Test  #3: preferences ......................   Passed    0.08 sec
+      Start  4: app-profiles
+ 4/20 Test  #4: app-profiles .....................   Passed    0.23 sec
+      Start  5: diagnostics
+ 5/20 Test  #5: diagnostics ......................   Passed    0.05 sec
+      Start  6: gpu-motion
+ 6/20 Test  #6: gpu-motion .......................   Passed    3.19 sec
+      Start  7: gpu-recovery
+ 7/20 Test  #7: gpu-recovery .....................   Passed    4.31 sec
+      Start  8: gpu-live-worker
+ 8/20 Test  #8: gpu-live-worker ..................   Passed   13.26 sec
+      Start  9: performance-policies
+ 9/20 Test  #9: performance-policies .............   Passed    0.05 sec
+      Start 10: png
+10/20 Test #10: png ..............................   Passed    0.12 sec
+      Start 11: controls
+11/20 Test #11: controls .........................   Passed    0.06 sec
+      Start 12: invalid-intensity
+12/20 Test #12: invalid-intensity ................   Passed    0.07 sec
+      Start 13: invalid-pass-count
+13/20 Test #13: invalid-pass-count ...............   Passed    0.02 sec
+      Start 14: invalid-series
+14/20 Test #14: invalid-series ...................   Passed    0.03 sec
+      Start 15: gpu-copy
+15/20 Test #15: gpu-copy .........................   Passed    0.45 sec
+      Start 16: gpu-async
+16/20 Test #16: gpu-async ........................   Passed    0.57 sec
+      Start 17: gpu-depth
+17/20 Test #17: gpu-depth ........................   Passed    0.67 sec
+      Start 18: gpu-synthesis
+18/20 Test #18: gpu-synthesis ....................   Passed    0.80 sec
+      Start 19: gpu-stabilizer
+19/20 Test #19: gpu-stabilizer ...................   Passed    0.61 sec
+      Start 20: gpu-blend
+20/20 Test #20: gpu-blend ........................   Passed    0.98 sec
+
+100% tests passed, 0 tests failed out of 20
+
+Label Time Summary:
+gpu    =  27.39 sec*proc (11 tests)
+
+Total Test time (real) =  28.14 sec

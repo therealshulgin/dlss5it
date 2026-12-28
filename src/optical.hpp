@@ -16,12 +16,17 @@ public:
     // Either mode outputs a field at full model resolution in model pixels.
     MotionResult analyze(ID3D12Resource* raw, unsigned width, unsigned height,
                          bool reset, bool stabilize, bool quality = false);
+    // Match independent endpoints without carrying history across pairs.
+    MotionResult analyzePair(ID3D12Resource* anchor, ID3D12Resource* raw,
+                             unsigned width, unsigned height, bool quality);
     void clear();
 
 private:
     struct Impl;
     Gpu& gpu_;
     std::unique_ptr<Impl> impl_;
+    MotionResult evaluate(ID3D12Resource* raw, unsigned width, unsigned height, bool reset,
+                          bool stabilize, bool quality, ID3D12Resource* anchor);
 };
 
 } // namespace lens
