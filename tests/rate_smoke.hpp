@@ -233,10 +233,12 @@ struct RateSmoke {
             percentile(&FrameSample::gpuMs,50),percentile(&FrameSample::gpuMs,95),sumSynthesis/double(n),
             percentile(&FrameSample::age,50),percentile(&FrameSample::age,95));
         check(!reuse || kept*3>=n,"not enough Half Rate reuse");
-        if (phase==slow || c.decoupled)
-            log<<std::format("   corrected={} cancelled={} correctionAgeP50={:.3f} afterAcquire={:.3f}/{:.3f}\n",
-                corrected,cancelled,percentile(&FrameSample::correctionAgeMs,50),
+        if (phase==slow || c.decoupled) {
+            const auto age=timing::correctionAgeP50(samples);
+            log<<std::format("   corrected={}/{} cancelled={} correctionAgeP50={} afterAcquire={:.3f}/{:.3f}\n",
+                corrected,n,cancelled,age ? std::format("{:.3f}",*age) : "NA",
                 percentile(&FrameSample::afterAcquireMs,50),percentile(&FrameSample::afterAcquireMs,95));
+        }
         if (c.decoupled) {
             check(corrected && kept && evals,"no correction or reprojection");
             if (phase==budgeted) check(gens>0,"budget allowed no interpolation");
@@ -313,6 +315,7 @@ struct RateSmoke {
             return;
         }
         for (const auto& f:pending) {
+            if (f.interrupted) continue;
             if (!samples.empty() && f.stamp==samples.back().stamp) continue;
             if (f.decoupled ? !f.fresh : (f.passes && !f.evaluations && !f.reused)) continue;
             samples.push_back(f);

@@ -86,11 +86,14 @@ void exercise(const fs::path& local) {
     const auto second=session.select(local,b,one);
     require(second && second->shortcut==two.shortcut && second->current.settings.livePasses==18,
             "Failed to switch linked apps");
-    auto conflict=*second;
-    require(!conflict.tryShortcut(one.shortcut,[](Shortcut){return false;}) &&
-            conflict.shortcut==one.shortcut && session.reload(local).shortcut==two.shortcut,
+    require(!session.apply(*second,prefs,[](Shortcut){return false;}) &&
+            prefs.shortcut==one.shortcut && session.reload(local).shortcut==two.shortcut,
             "Key conflict lost the previous shortcut or rewrote the linked profile");
-    require(session.select(local,other,two)->shortcut==base.shortcut && !session.linked(),
+    session.link(local,AppProfile::from(prefs));
+    require(session.reload(local).shortcut==two.shortcut,"Update saved a profile's fallback key");
+    const auto previous=session.select(local,other,AppProfile::from(prefs));
+    require(previous && previous->shortcut==base.shortcut && !session.linked() &&
+            session.apply(*previous,prefs,[](Shortcut){return true;}),
             "An unlinked program inherited the prior shortcut");
     std::cout<<"Reload, change of source, global isolation and key conflict OK\n";
 
@@ -123,6 +126,54 @@ void exercise(const fs::path& local) {
             session.select(local,{},two)->current.settings.livePasses==1,"Lost source kept a binding active");
     std::cout<<"Invalid save, damaged file, replacement, unlink and source loss OK\n";
 }
+
+void shortcutRestoration(const fs::path& local,bool unlink,bool conflict) {
+    const auto a=ApplicationId::fromPath(L"C:/Test/One.exe");
+    const auto b=ApplicationId::fromPath(L"C:/Test/Two.exe");
+    const auto file=local/"preferences-v8.txt";
+    AppProfiles links;
+    Preferences prefs;
+    const auto base=AppProfile::from(prefs);
+    auto one=base, two=base;
+    one.shortcut={VK_F8,0};
+    two.shortcut={VK_F9,0};
+    auto available=[](Shortcut){return true;};
+    auto restore=[&](Shortcut key){return !conflict || key!=base.shortcut;};
+    links.select(local,b,base);
+    links.link(local,two);
+    links.select(local,a,base);
+    links.link(local,one);
+    require(links.apply(links.reload(local),prefs,available),"Initial binding failed");
+    const auto previous=unlink ? links.unlink(local) : links.select(local,{},AppProfile::from(prefs));
+    require(previous && links.apply(*previous,prefs,restore)==!conflict &&
+            prefs.shortcut==(conflict ? one.shortcut : base.shortcut),"Wrong binding after leaving A");
+    prefs.metrics=true;
+    links.forDisk(prefs).save(file);
+    const auto restarted=Preferences::load(file);
+    require(restarted.shortcut==base.shortcut && restarted.metrics,
+            "Global auto-save stored A's fallback or lost an unrelated edit");
+    if (!conflict) return;
+
+    // Visit another linked app while the global key is still unavailable.
+    const auto next=links.select(local,b,AppProfile::from(prefs));
+    require(next && links.apply(*next,prefs,restore) && prefs.shortcut==two.shortcut &&
+            links.forDisk(prefs).shortcut==base.shortcut,"B inherited A's fallback as its baseline");
+    const auto back=links.unlink(local);
+    require(back && !links.apply(*back,prefs,restore) && prefs.shortcut==two.shortcut &&
+            !links.retryKey(prefs,restore),"A second conflict replaced B's working key");
+    if (unlink) {
+        require(links.retryKey(prefs,available) && prefs.shortcut==base.shortcut,
+                "Next capture did not retry the global key");
+    } else {
+        // A successful explicit choice supersedes the pending key even
+        // when the user chooses the same key as the temporary fallback.
+        links.chooseKey(prefs,two.shortcut);
+        require(links.retryKey(prefs,[](Shortcut){return false;}) && prefs.shortcut==two.shortcut,
+                "A deferred binding overrode an explicit selection");
+    }
+    links.forDisk(prefs).save(file);
+    require(Preferences::load(file).shortcut==prefs.shortcut,"Restored or explicitly chosen key lost");
+}
 }
 
 int main() try {
@@ -131,6 +182,9 @@ int main() try {
         std::format("profiles-{}-{}",GetCurrentProcessId(),GetTickCount64());
     require(fs::create_directory(root),"Test directory already exists");
     exercise(root);
+    for (bool unlink : {false,true}) for (bool conflict : {false,true})
+        shortcutRestoration(root/std::format("restore-{}-{}",unlink,conflict),unlink,conflict);
+    std::cout<<"Shortcut fallback, v8 restart, second app, retry and explicit override OK\n";
     require(fs::canonical(root)==root,"Unexpected test directory");
     fs::remove_all(root);
 } catch (const std::exception& e) {

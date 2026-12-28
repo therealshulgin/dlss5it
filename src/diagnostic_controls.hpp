@@ -1,10 +1,10 @@
 // Included inside Panel. Keep the 1,024-frame window on the worker side.
 // Snapshot at most twice a second and only while this panel is visible.
 struct TimingView {
-    std::vector<FrameSample> frames;
+    std::vector<FrameSample> frames, earlierInterruptions;
     timing::Report report{std::span<const FrameSample>{}};
     ULONGLONG refresh=0;
-    bool held=false, failed=false;
+    bool held=false, failed=false, savedInterruptions=false;
     std::string file;
 } timingView;
 #ifdef LENS_UI_TEST
@@ -50,14 +50,14 @@ void diagnosticControls() {
     if (!ui::BeginPopupModal(name,nullptr,ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoSavedSettings|
                                       ImGuiWindowFlags_NoMove)) return;
     if (!view.held && GetTickCount64()>=view.refresh) {
-        view.frames=studio.recentMeasurements();
+        view.frames=studio.recentMeasurements(&view.earlierInterruptions);
         view.report=timing::Report(view.frames);
         view.refresh=GetTickCount64()+500;
     }
     const auto& r=view.report;
     const auto& times=r.values[0];
     const auto third=(avail()-16)/3;
-    ui::BeginDisabled(!r.n);
+    ui::BeginDisabled(view.frames.empty());
     if (button(view.held ? tr("Resume chart","Actualiser") : tr("Hold chart","Figer la courbe"),third,0,30)) {
         view.held=!view.held;
         view.refresh=0;
@@ -66,7 +66,10 @@ void diagnosticControls() {
     if (button(tr("Export CSV","Exporter CSV"),third,1,30)) {
         view.file.clear();
         view.failed=false;
-        try { view.file=timing::save(root,view.frames).string(); }
+        try {
+            view.file=timing::save(root,view.frames,view.earlierInterruptions).string();
+            view.savedInterruptions=!view.earlierInterruptions.empty();
+        }
         catch (const std::exception&) { view.failed=true; }
     }
 #ifdef LENS_UI_TEST
@@ -80,7 +83,8 @@ void diagnosticControls() {
 #endif
     ui::PushFont(captionFont);
     if (view.failed) ui::TextColored(warn,"%s",tr("CSV export failed","Échec de l’export CSV"));
-    if (!view.file.empty()) ui::TextColored(cyan,"local/diagnostics/%s",view.file.c_str());
+    if (!view.file.empty()) ui::TextColored(cyan,"local/diagnostics/%s%s",view.file.c_str(),
+                                           view.savedInterruptions ? "  +  ...-interruptions.csv" : "");
     if (!r.n) {
         ui::TextWrapped("%s",tr("Start capture to measure frame timings. Up to 1,024 recent frames are kept in memory.",
                                "Lance la capture pour mesurer les durées. Jusqu’à 1 024 images récentes sont gardées en mémoire."));

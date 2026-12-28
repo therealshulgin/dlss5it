@@ -4,6 +4,7 @@
 #include <fstream>
 #include <format>
 #include <locale>
+#include <optional>
 #include <iomanip>
 #include <span>
 
@@ -15,6 +16,17 @@ struct Summary {
     double median=0,p95=0;
 };
 inline bool valid(double value) {return std::isfinite(value) && value>=0;}
+// Use the nearest rank, matching the other percentiles in the cadence bench.
+// A correction for the exact same capture has a valid age of zero.
+inline std::optional<double> correctionAgeP50(std::span<const Sample> frames) {
+    std::vector<double> ages;
+    for (const auto& f : frames)
+        if (f.decoupled && f.corrected && !f.interrupted && valid(f.correctionAgeMs))
+            ages.push_back(f.correctionAgeMs);
+    if (ages.empty()) return std::nullopt;
+    std::sort(ages.begin(),ages.end());
+    return ages[(ages.size()-1)/2];
+}
 inline Summary summarize(std::span<const float> samples) {
     std::vector<float> times;
     size_t below=0;
@@ -59,15 +71,16 @@ inline constexpr Metric metrics[]={
 struct Report {
     std::array<Summary,std::size(metrics)> values{};
     std::vector<float> history;
-    size_t n=0,fresh=0,accepted=0,neural=0,generated=0,async=0;
+    size_t n=0,fresh=0,accepted=0,neural=0,generated=0,async=0,interrupted=0;
     uint64_t dropped=0;
     double elapsed=0, sourceFps=0, neuralFps=0, submitFps=0;
     explicit Report(std::span<const Sample> frames) {
         if (frames.empty()) return;
         // A refresh, freeze or translation can redraw the same source.
         // Keep these rows in CSV but exclude them from latency percentiles.
-        n=frames.size();
         for (const auto& s:frames) {
+            n+=!s.interrupted;
+            interrupted+=s.interrupted;
             fresh+=s.fresh;
             neural+=s.evaluations>0;
             generated+=s.generated;
@@ -88,7 +101,7 @@ struct Report {
             samples.clear();
             const auto key=metrics[i].member;
             for (const auto& s:frames) {
-                if (!s.fresh || s.frozen || !s.presented) continue;
+                if (s.interrupted || !s.fresh || s.frozen || !s.presented) continue;
                 if ((key==&Sample::age || key==&Sample::acquireMs) && !hasAge(s)) continue;
                 if (key==&Sample::ms && !s.evaluations) continue;
                 if (key==&Sample::previewMs && s.previewMs<=0) continue;
@@ -111,13 +124,15 @@ inline void writeCsv(std::ostream& out,std::span<const Sample> frames) {
           "capture_ms,prepare_ms,final_batch_ms,after_acquire_ms,present_ms,iteration_ms,preview_ms,"
           "gpu_ms,nr_ms,motion_ms,depth_ms,stability_ms,synthesis_ms,cpu_fence_ms,cpu_in_flight_ms,"
           "shared_age_at_acquire_ms,shared_age_before_present_ms,vram_mib,ram_mib,"
-          "decoupled,corrected,correction_age_ms,neural_queue_ms,cancelled_generated\n";
+          "decoupled,corrected,correction_age_ms,neural_queue_ms,cancelled_generated,interrupted,series\n";
     size_t row=0;
     out<<std::fixed<<std::setprecision(5);
     for (const auto& s:frames) {
-        auto number=[&](double v){ if (valid(v)) out<<v; out<<','; };
         out<<++row<<',';
-        number(s.completedMs-frames.front().completedMs);
+        const auto elapsed=s.completedMs-frames.front().completedMs;
+        if (valid(elapsed)) out<<elapsed;
+        out<<',';
+        auto number=[&](double v){ if (!s.interrupted && valid(v)) out<<v; out<<','; };
         out<<(s.directGpu ? "shared" : "windows")<<','<<s.sourceWidth<<','<<s.sourceHeight<<','
            <<s.width<<','<<s.height<<','<<s.passes<<','<<s.fresh<<','<<s.frozen<<','<<s.loop<<','
            <<s.asyncGpu<<','<<s.estimatedDepth<<','<<s.presented<<','<<s.evaluations<<','<<s.reused<<','
@@ -139,25 +154,35 @@ inline void writeCsv(std::ostream& out,std::span<const Sample> frames) {
         number(s.overlapMs);
         if (hasAge(s)) { number(s.acquireMs); number(s.age); }
         else out<<",,";
-        out<<s.vram<<','<<s.ram<<','<<s.decoupled<<','<<s.corrected<<',';
+        if (s.interrupted) out<<",,";
+        else out<<s.vram<<','<<s.ram<<',';
+        out<<s.decoupled<<','<<s.corrected<<',';
         if (s.decoupled && s.corrected) number(s.correctionAgeMs);
         else out<<',';
         if (s.decoupled && s.evaluations) number(s.neuralQueueMs);
         else out<<',';
-        out<<s.cancelledGenerated<<'\n';
+        out<<s.cancelledGenerated<<','<<s.interrupted<<','<<s.series<<'\n';
     }
 }
-inline fs::path save(const fs::path& root,std::span<const Sample> frames) {
+inline fs::path save(const fs::path& root,std::span<const Sample> frames,
+                     std::span<const Sample> earlierInterruptions={}) {
     if (frames.empty()) throw std::invalid_argument("No frames");
     const auto folder=root/"local"/"diagnostics";
     fs::create_directories(folder);
-    const auto file=folder/std::format("live-{}-{}.csv",GetTickCount64(),frames.back().frame);
-    if (fs::exists(file)) throw std::runtime_error("File already exists");
-    std::ofstream out;
-    out.exceptions(std::ios::badbit|std::ios::failbit);
-    out.open(file);
-    writeCsv(out,frames);
-    out.close();
+    const auto name=std::format("live-{}-{}",GetTickCount64(),frames.back().frame);
+    const auto file=folder/(name+".csv");
+    const auto events=folder/(name+"-interruptions.csv");
+    if (fs::exists(file) || (!earlierInterruptions.empty() && fs::exists(events)))
+        throw std::runtime_error("File already exists");
+    auto write=[](const fs::path& path,std::span<const Sample> rows) {
+        std::ofstream out;
+        out.exceptions(std::ios::badbit|std::ios::failbit);
+        out.open(path);
+        writeCsv(out,rows);
+        out.close();
+    };
+    write(file,frames);
+    if (!earlierInterruptions.empty()) write(events,earlierInterruptions);
     return file.filename();
 }
 } // namespace timing

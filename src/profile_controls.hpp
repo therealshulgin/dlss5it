@@ -9,13 +9,12 @@ void appNotice(const char* english,const char* french) {
 }
 
 void applyAppProfile(AppProfile profile) {
-    const bool keyOk=profile.tryShortcut(prefs.shortcut,[&](Shortcut requested) {
+    const bool keyOk=appProfiles.apply(profile,prefs,[&](Shortcut requested) {
         // An inactive panel needs no binding to restore its global settings.
         return (!lens.active() && !appProfiles.linked()) || lens.bindEffect(requested);
     });
     keyProblem=keyOk ? KeyProblem::None : KeyProblem::Taken;
     listeningUntil=0;
-    profile.apply(prefs);
     settings=profile.current.settings;
     extreme=profile.current.extended;
     drawing=editHud=false;

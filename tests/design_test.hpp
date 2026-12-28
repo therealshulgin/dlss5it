@@ -218,6 +218,11 @@ struct DesignTest {
             sample.evaluations=1;
             sample.submissions=3;
             p.timingView.held=true;
+            FrameSample interrupted{};
+            interrupted.interrupted=true;
+            interrupted.generated=1;
+            interrupted.cancelledGenerated=2;
+            p.timingView.earlierInterruptions={interrupted};
             for (int i=0;i<80;i++) {
                 sample.completedMs=i*16.;
                 sample.afterAcquireMs=5.+std::sin(double(i)*.35);
@@ -231,6 +236,9 @@ struct DesignTest {
             const auto& file=p.timingView.file;
             if (file.empty() || !fs::exists(p.root/"local"/"diagnostics"/file))
                 throw std::runtime_error("Timing CSV export unavailable");
+            if (!p.timingView.savedInterruptions ||
+                !fs::exists(p.root/"local"/"diagnostics"/(fs::path(file).stem().string()+"-interruptions.csv")))
+                throw std::runtime_error("Missing companion CSV");
             p.renderer.screenshot(p.root/"local"/std::format("timings-fr-{}.png",GetCurrentProcessId()));
         }
         if (frame==122) {

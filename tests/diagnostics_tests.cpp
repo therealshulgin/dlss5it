@@ -44,8 +44,8 @@ int main() try {
     writeCsv(csv,f);
     const auto text=csv.str();
     require(text.find("decoupled,corrected,correction_age_ms,neural_queue_ms,cancelled_generated")!=std::string::npos &&
-            text.find(",1,1,33.00000,9.00000,1\n")!=std::string::npos &&
-            text.find(",0,0,,,0\n")!=std::string::npos,"detached diagnostic columns");
+            text.find(",1,1,33.00000,9.00000,1,0,0\n")!=std::string::npos &&
+            text.find(",0,0,,,0,0,0\n")!=std::string::npos,"detached diagnostic columns");
     require(text.find("123456789012")==std::string::npos && text.find("9876543210")==std::string::npos &&
         text.find("100.00000,windows")!=std::string::npos,"raw clock leak or relative time error");
     std::istringstream input(text);
@@ -58,6 +58,37 @@ int main() try {
         ++rows;
     }
     require(rows==f.size(),"missing rows");
+    FrameSample partial{};
+    partial.interrupted=true;
+    partial.completedMs=f.back().completedMs+10;
+    partial.series=7;
+    partial.generated=2;
+    partial.cancelledGenerated=1;
+    partial.evaluations=3;
+    f.push_back(partial);
+    auto interrupted=Report(f);
+    require(interrupted.interrupted==1 && interrupted.n==r.n && interrupted.neural==r.neural+1 &&
+            interrupted.generated==r.generated+2 && interrupted.accepted==r.accepted+2 &&
+            interrupted.fresh==r.fresh && interrupted.history==r.history,"interruption accounting");
+    std::ostringstream events;
+    writeCsv(events,std::span(&partial,1));
+    std::istringstream records(events.str());
+    std::getline(records,line);
+    require(line.ends_with(",interrupted,series"),"missing event fields");
+    std::getline(records,line);
+    require(std::count(line.begin(),line.end(),',')==columns && line.ends_with(",1,1,7") &&
+            line.find(std::string(20,','))!=std::string::npos,"fabricated event timings");
+
+    std::vector<FrameSample> ages(5);
+    for (auto& sample:ages) sample.decoupled=true;
+    require(!correctionAgeP50(ages),"raw captures have no correction age");
+    for (int j=0;j<5;++j) {
+        ages[j].corrected=true;
+        ages[j].correctionAgeMs=20.*(j+1);
+        require(correctionAgeP50(ages)==20.*(1+j/2),"rank included a raw row");
+    }
+    ages[4].correctionAgeMs=0;
+    require(correctionAgeP50(ages)==40.,"lost exact zero-age correction");
     for (auto& s:f) s.frozen=true;
     require(Report(f).history.empty(),"frozen source in latency percentiles");
     std::cout<<"Timing percentiles, rates, invalid ages and sanitized CSV OK\n";

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -218,12 +219,13 @@ void movingForeground(Gpu& gpu,Synthesis& synth) {
     // Unlike a camera pan, the current field only covers the moving object.
     // At halfway the thin bar crosses pixels which are background in BOTH
     // captures. No crossfade or nearest-endpoint fallback can recreate it.
-    constexpr int side=80,grid=side/2;
+    constexpr int side=94; // Partial dispatch tiles on the right and bottom.
     auto prev=gpu.make(side,side,rgba), current=gpu.make(side,side,rgba);
-    auto field=gpu.make(grid,grid,flow), result=gpu.make(side,side,rgba,true);
-    for (int axis : {0,1,2}) for (int shift : {-12,12}) for (int width : {8,26}) {
-        if (axis==2 && width==8) continue; // Diagonal test uses a square instead of a thin bar.
-        const int dx=axis==1 ? 0 : shift,dy=axis==0 ? 0 : shift;
+    auto result=gpu.make(side,side,rgba,true);
+    const HudRegion hud[]{ {0,0,1,4.f/side} };
+    auto test=[&](int ratio,int dx,int dy,int width) {
+        const int grid=side/ratio;
+        auto field=gpu.make(grid,grid,flow);
         std::vector<uint8_t> a(4*side*side,255),b=a;
         std::vector<HALF> v(2*grid*grid);
         const auto color=[&](int x,int y) {
@@ -234,25 +236,40 @@ void movingForeground(Gpu& gpu,Synthesis& synth) {
             a[i]=color(x,y);
             b[i]=color(x-dx,y-dy);
             if (b[i]==236) {
-                const int cell=2*((y/2)*grid+x/2);
-                v[cell]=XMConvertFloatToHalf(-.5f*dx);
-                v[cell+1]=XMConvertFloatToHalf(-.5f*dy);
+                const int cell=2*((y/ratio)*grid+x/ratio);
+                v[cell]=XMConvertFloatToHalf(-float(dx)/ratio);
+                v[cell+1]=XMConvertFloatToHalf(-float(dy)/ratio);
             }
+            if (y<4) { a[i+1]=40; b[i+1]=180; }
         }
         gpu.upload(prev.Get(),a);
         gpu.upload(current.Get(),b);
         gpu.upload(field.Get(),bytes(v));
-        for (int step=1;step<6;++step) {
-            synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),float(step)/6.f);
+        for (int factor=2;factor<=6;++factor) for (int step=1;step<factor;++step) {
+            synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),float(step)/factor,hud);
             const auto pixels=gpu.read(result.Get());
-            for (int y=0;y<side;++y) for (int x=0;x<side;++x) {
-                const auto expected=color(x-dx*step/6,y-dy*step/6);
-                require(pixels[4*(y*side+x)]==expected,
-                        "Moving object split, vanished or left a trail on a stationary background");
+            require(!std::memcmp(pixels.data(),a.data(),4*side*4),"Moving foreground changed protected HUD");
+            // Compare only integral positions with a crisp integer reference.
+            // A shift of 20 also exercises every phase of 5x.
+            if (dx*step%factor || dy*step%factor) continue;
+            for (int y=4;y<side;++y) for (int x=0;x<side;++x) {
+                const auto expected=color(x-dx*step/factor,y-dy*step/factor);
+                if (pixels[4*(y*side+x)]!=expected)
+                    throw std::runtime_error(std::format("Foreground {}px at ({},{}), motion ({},{}), grid {}, phase {}/{}",
+                                                        width,x,y,dx,dy,grid,step,factor));
             }
         }
+    };
+    for (int shift : {-12,12}) for (int width : {8,26}) {
+        test(2,shift,0,width);
+        test(2,0,shift,width);
+        test(2,shift,shift,width);
     }
-    std::cout<<"Discontinuous half-size flow, thin occluders and uncovered background OK\n";
+    // On the 1.4 review build a 16px diagonal jump erased all 64 square
+    // pixels at the midpoint on both grids, even with exact endpoint flow.
+    for (int ratio : {1,2}) for (int shift : {4,8,12,16,20})
+        for (int dx : {-shift,shift}) for (int dy : {-shift,shift}) test(ratio,dx,dy,8);
+    std::cout<<"Discontinuous flow, diagonal 8x8 movers on full and half grids, HUD and background OK\n";
 }
 
 void staticDetails(Gpu& gpu,Synthesis& synth) {

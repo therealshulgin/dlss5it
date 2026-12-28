@@ -1,6 +1,7 @@
 // Isolate the production worker. No window is created or captured. Synthetic
 // source, identity effect and in-memory presentation replace those interfaces.
 #include "studio.hpp"
+#include "diagnostics.hpp"
 #include "live_controls.hpp"
 #include "capture.hpp"
 #include "presenter.hpp"
@@ -10,6 +11,7 @@
 #include "synthesis.hpp"
 #include "stabilizer.hpp"
 #include <iostream>
+#include <utility>
 namespace lens {
 constexpr unsigned testWidth=128,testHeight=96;
 constexpr auto testFormat=DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -23,6 +25,9 @@ std::atomic<int> started{0}, permitted{0};
 std::atomic<bool> controlled{false};
 std::atomic<int> failAt{0}, period{166667};
 std::atomic<bool> pairedStamps{false};
+std::atomic<int> emptyReads{}, rejectedFlips{}, flipCalls{}, acceptedFlips{}, intermediateCount{};
+std::atomic<int> holdAt{};
+std::atomic<bool> inHold{};
 struct ProbeContext {
     Gpu& gpu;
     bool managedReads;
@@ -33,8 +38,10 @@ struct ProbeInput {
     Texture t;
     int number=0;
     RECT last{};
-    template<class... T> ProbeInput(ProbeContext& c,T...) :gpu(c.gpu),t(gpu.make(testWidth,testHeight,testFormat)){}
+    template<class... T> ProbeInput(ProbeContext& c,T...) :gpu(c.gpu){}
     bool poll(RECT rect) {
+        if (!number && !allowed) { ++emptyReads; return false; }
+        if (!t) t=gpu.make(testWidth,testHeight,testFormat);
         const bool moved=!EqualRect(&last,&rect);
         last=rect;
         if (number>=allowed) return moved;
@@ -117,15 +124,34 @@ struct ProbeEngine {
 struct ProbeSink {
     Gpu& gpu;
     Texture t;
+    bool between=false;
     ProbeSink(Gpu& g,HWND):gpu(g),t(gpu.make(testWidth,testHeight,testFormat,true)){}
     ID3D12Resource* target(unsigned,unsigned){return t.Get();}
     Gpu::Submission submit(ID3D12GraphicsCommandList*) {
+        between=false;
         ++submissions;
         return gpu.submit();
     }
-    double copy(ID3D12GraphicsCommandList*,ID3D12Resource* =nullptr){return gpu.finish();}
+    double copy(ID3D12GraphicsCommandList*,ID3D12Resource* frame=nullptr){
+        between=frame!=nullptr;
+        return gpu.finish();
+    }
+    HRESULT lastStatus() const { return S_FALSE; }
     bool flip(){
         if (gpu.pending()) throw std::runtime_error("Present before fence");
+        ++flipCalls;
+        if (rejectedFlips>0) { --rejectedFlips; return false; }
+        ++acceptedFlips;
+        if (std::exchange(between,false)) {
+            if (++intermediateCount==holdAt) {
+                inHold=true;
+                const auto deadline=GetTickCount64()+4000;
+                while (holdAt && GetTickCount64()<deadline) Sleep(1);
+                inHold=false;
+                if (holdAt) throw std::runtime_error("Intermediate hold timeout");
+            }
+            return true;
+        }
         const auto frame=std::make_shared<const Pixels>(gpu.read(t.Get()));
         color=frame->front();
         displayed.store(frame);
@@ -333,7 +359,7 @@ void detachedFrames(const fs::path& root) {
     ++v.generation;
     allowed=1;
     s.update(c,v);
-    wait(s,[&](auto x){return x.generation==v.generation && !x.corrected;});
+    wait(s,[&](auto x){return x.generation==v.generation && x.firstFrame && !x.corrected;});
     failAt=2;
     permitted=2;
     wait(s,[](auto){return started==3;});
@@ -420,8 +446,9 @@ void preemptGeneration(const fs::path& root) {
             active.cancelledGenerated==uint64_t(samples[1].cancelledGenerated+samples[2].cancelledGenerated+
                                                  samples[3].cancelledGenerated) && color==94,
             "Pending input did not preempt interpolation or real endpoint lost");
-    // The first unopposed pair can spend its whole budget compiling the
-    // interpolation shader. Verify the following pair with a warm pipeline.
+    // Pending captures cancelled the first two pairs. The very first
+    // unopposed pair must already have a usable synthesis pipeline.
+    require(samples[3].generated>0,"First unopposed interpolation missed every slot");
     allowed=5;
     wait(s,[](auto x){return x.distinct==5;});
     require(s.recentMeasurements().back().generated && color==95,"No warm interpolation after preemption");
@@ -430,6 +457,146 @@ void preemptGeneration(const fs::path& root) {
     period=166667;
     controlled=false;
     std::cout<<"New captures cancel planned interpolations and preserve real endpoints OK\n";
+}
+void silentTarget(const fs::path& root,bool decoupled) {
+    allowed=1;
+    started=emptyReads=0;
+    permitted=1000;
+    controlled=true;
+    Studio s(root,{});
+    auto v=viewport();
+    v.preview=true;
+    Settings c;
+    c.decoupled=decoupled;
+    c.asyncGpu=true;
+    s.update(c,v);
+    s.send(Task::Live);
+    auto first=wait(s,[&](auto x){return x.firstFrame && x.image && (!decoupled || x.corrected);});
+    require(color==91 && first.livePasses==1,"Missing initial preview");
+    allowed=0;
+    v.target=reinterpret_cast<HWND>(3);
+    ++v.generation;
+    s.update(c,v);
+    const auto pending=wait(s,[](auto){return emptyReads>=20;});
+    require(pending.generation==v.generation && pending.live && !pending.firstFrame &&
+            !pending.image && !pending.corrected && !pending.reused && !pending.livePasses &&
+            !pending.width && !pending.presentedWidth && !pending.fps && !pending.ms &&
+            s.recentMeasurements().empty(),"Silent target retained earlier output");
+    allowed=1;
+    wait(s,[&](auto x){return x.firstFrame && x.image && x.generation==v.generation &&
+                             (!decoupled || x.corrected);});
+    require(color==92 && started==2,"New target did not recover independently");
+    controlled=false;
+    std::cout<<"Silent target publishes waiting state and resumes, decoupled="<<decoupled<<" OK\n";
+}
+
+void retryStill(const fs::path& root,bool persistent) {
+    controlled=true;
+    allowed=1;
+    started=permitted=flipCalls=acceptedFlips=rejectedFlips=0;
+    Studio s(root,{});
+    struct Release { ~Release(){permitted=1000; rejectedFlips=0;} } release;
+    auto v=viewport();
+    v.preview=true;
+    Settings c;
+    c.decoupled=true;
+    c.asyncGpu=persistent;
+    s.update(c,v);
+    s.send(Task::Live);
+    wait(s,[](auto x){return x.firstFrame && started==1;});
+    require(acceptedFlips==1 && color==64,"Missing original endpoint");
+    rejectedFlips=persistent ? 100 : 1;
+    permitted=1;
+    if (persistent) {
+        wait(s,[](auto x){return x.presentRejected && x.frames>=5;});
+        Sleep(260);
+        require(flipCalls==5 && acceptedFlips==1 && color==64,"Persistent refusal was not bounded");
+        s.send({Task::SaveLive,0,root/"unpresented.png"});
+        wait(s,[](auto x){return !x.exportError.empty();});
+        require(!fs::exists(root/"unpresented.png"),"Saved a refused endpoint");
+        rejectedFlips=0;
+        s.send(Task::Refresh);
+    }
+    const auto resumed=wait(s,[](auto x){return x.corrected && !x.presentRejected && color==91;});
+    const auto samples=s.recentMeasurements();
+    require(acceptedFlips==2 && started==1 && resumed.distinct==1 && resumed.inferences==1 &&
+            samples.size()==(persistent ? 6u : 3u) && !samples[1].presented &&
+            samples.back().presented && !samples.back().fresh && !samples.back().evaluations,
+            "Refused still missed its retry, duplicated NR or advanced the source");
+    if (persistent) {
+        s.send({Task::SaveLive,0,root/"retried.png"});
+        wait(s,[](auto x){return x.savedAt!=0;});
+        require(fs::file_size(root/"retried.png")>0,"Export still blocked after retry");
+    }
+    controlled=false;
+    std::cout<<"Rejected still persistent="<<persistent<<" passes=1 accepted=2 PNG guard OK\n";
+}
+
+void interruptedPair(const fs::path& root,bool freeze) {
+    allowed=1;
+    period=1000000;
+    controlled=true;
+    started=acceptedFlips=intermediateCount=holdAt=0;
+    permitted=1000;
+    Studio s(root,{});
+    struct Release { ~Release(){holdAt=0; period=166667; controlled=false;} } release;
+    Settings c;
+    c.livePasses=3;
+    c.mfg=4;
+    c.generationBudgetMs=100;
+    const auto v=viewport();
+    s.update(c,v);
+    s.send(Task::Live);
+    wait(s,[](auto x){return x.firstFrame;});
+    allowed=2;
+    wait(s,[](auto x){return x.distinct==2;});
+    const auto series=s.recentMeasurements().back().series;
+    const int acceptedBefore=intermediateCount;
+    const int at=freeze ? 1 : 2;
+    holdAt=acceptedBefore+at;
+    allowed=3;
+    wait(s,[](auto){return inHold.load();});
+    if (freeze) s.send(Task::Freeze);
+    else {
+        c.generationBudgetMs=8;
+        s.update(c,v);
+    }
+    holdAt=0;
+    const auto end=wait(s,[&](auto x){return x.distinct==3 && x.frozen==freeze;});
+    std::vector<FrameSample> earlier;
+    const auto current=s.recentMeasurements(&earlier);
+    require(current.size()==1 && !current.back().interrupted && earlier.size()==1 &&
+            earlier.front().series==series && earlier.front().generated==at,"Lost interrupted pair at export");
+    const auto name=timing::save(root,current,earlier);
+    const auto folder=root/"local"/"diagnostics";
+    require(fs::file_size(folder/name)>0 &&
+            fs::file_size(folder/(name.stem().string()+"-interruptions.csv"))>0,
+            "Missing diagnostic companion file");
+    auto other=v;
+    ++other.generation;
+    other.target=reinterpret_cast<HWND>(3);
+    allowed=0;
+    s.update(c,other);
+    wait(s,[&](auto x){return x.generation==other.generation && !x.firstFrame;});
+    require(s.recentMeasurements(&earlier).empty() && earlier.empty(),
+            "Prior interruption leaked to another target");
+    auto timeline=s.takeMeasurements();
+    std::vector<FrameSample> all(timeline.begin(),timeline.end());
+    const timing::Report report(all);
+    int evaluations=0,cancelled=0;
+    for (const auto& f:all) {
+        evaluations+=f.evaluations;
+        cancelled+=f.cancelledGenerated;
+        if (f.interrupted)
+            require(f.series==series && f.generated==at && !f.presented && !f.fresh &&
+                    !f.presentQpc && f.evaluations==3,"Incorrect interrupted event");
+    }
+    require(report.interrupted==1 && report.n==3 && report.accepted==size_t(acceptedFlips.load()) &&
+            report.generated==end.generated && report.generated==size_t(intermediateCount.load()) &&
+            evaluations==started && cancelled==end.cancelledGenerated && end.distinct==3 &&
+            all.back().series!=series,"Interrupted work lost or counted twice");
+    std::cout<<"Interrupted MFG freeze="<<freeze<<" after="<<at<<" sends="<<report.accepted
+             <<" cancelled="<<cancelled<<" passes="<<evaluations<<" OK\n";
 }
 void saveFailure(const fs::path& root) {
     allowed=1;
@@ -497,6 +664,11 @@ int main() try {
     detachedFrames(root);
     detachedReplacements(root);
     preemptGeneration(root);
+    for (bool variant : {false,true}) {
+        silentTarget(root,variant);
+        retryStill(root,variant);
+        interruptedPair(root,variant);
+    }
     publications(root,false);
     publications(root,true);
     pausedLoop(root,false,1,0);

@@ -481,6 +481,8 @@ struct Panel {
             listeningUntil=0;
             keyProblem=KeyProblem::None;
             lens.open(mode==ViewMode::Track ? selectedWindow.handle : nullptr,mode==ViewMode::Free,streaming,prefs.shortcut);
+            if (!appProfiles.retryKey(prefs,[&](Shortcut key){return lens.bindEffect(key);}))
+                keyProblem=KeyProblem::Taken;
             if (lens.following()) follow();
             if (mode==ViewMode::Monitor) lens.fullscreen();
             lens.syncUnderlay();
@@ -512,7 +514,7 @@ struct Panel {
         if (!choice.valid()) { keyProblem=KeyProblem::Invalid; return; }
         if (!lens.bindEffect(choice)) { keyProblem=KeyProblem::Taken; return; }
         keyProblem=KeyProblem::None;
-        prefs.shortcut=choice;
+        appProfiles.chooseKey(prefs,choice);
         savePreferences();
     }
     bool captureKey(UINT message,WPARAM key,LPARAM flags) {
@@ -627,7 +629,7 @@ struct Panel {
             }
         }
         syncAppProfile();
-        const bool on=prefs.showEffect && mode!=ViewMode::Free && settings.effect && state.livePasses>0;
+        const bool on=prefs.showEffect && effectIndicator(mode,settings,state);
         if ((on || prefs.metrics) && lens.active() && showIndicators(state,lens.current(state),
             IsWindowVisible(lens.handle())!=FALSE,lens.view().dragging)) {
             badge.sync(lens.handle(),prefs.indicator,streaming,on,prefs.metrics,
@@ -816,7 +818,9 @@ struct Panel {
         else ui::TextColored(muted,"{original}");
         if (lens.current(state)) {
             ui::SameLine(0,u(14));
+            ui::BeginDisabled(state.presentRejected);
             if (button(tr("Save PNG","Enregistrer PNG"),prefs.english ? 104.f : 154.f,0,30)) saveFrame();
+            ui::EndDisabled();
             if (ui::IsItemHovered() && !state.exportError.empty())
                 ui::SetTooltip("%s",uiMessage(state.exportError,prefs.english).c_str());
             else if (ui::IsItemHovered())
@@ -1363,7 +1367,7 @@ struct Panel {
         prefs.indicator=Indicator::Right;
         listeningUntil=0;
         keyProblem=KeyProblem::None;
-        if (!lens.active() || lens.bindEffect({})) prefs.shortcut={};
+        if (!lens.active() || lens.bindEffect({})) appProfiles.chooseKey(prefs,{});
         else keyProblem=KeyProblem::Taken;
         updateWorker();
         savePreferences(); // Current session only, never overwrite a named profile.
@@ -1890,6 +1894,8 @@ struct Panel {
             else if (GetTickCount64()<noticeUntil) ui::TextColored(cyan,"%s",uiMessage(preferenceNotice,prefs.english).c_str());
             else if (state.live && state.passesDone)
                 ui::TextColored(accent,"%s  %d / %d",tr("Processing","Calcul"),state.passesDone,state.passesTarget);
+            else if (state.live && state.presentRejected)
+                ui::TextColored(warn,"%s",tr("Waiting for display","En attente d’affichage"));
             else if (state.live && state.firstFrame && state.decoupled && !state.corrected)
                 ui::TextColored(warn,"%s",tr("Live · Raw source","Direct · Source brute"));
             else if (state.live && state.firstFrame && state.livePasses)

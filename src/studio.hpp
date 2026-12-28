@@ -105,6 +105,8 @@ struct FrameSample {
     bool decoupled=false, corrected=false;
     double correctionAgeMs=0, neuralQueueMs=0;
     int cancelledGenerated=0;
+    // Work on an interrupted pair, without a final Present or a new frame.
+    bool interrupted=false;
 };
 #ifdef LENS_STUDIO_PROBES
 struct TestProbe {
@@ -149,6 +151,7 @@ struct Status {
     uint64_t generation = 0;
     bool paused = false;
     bool decoupled = false, corrected = false;
+    bool presentRejected = false;
     double correctionAgeMs = 0;
     uint64_t cancelledGenerated = 0;
 };
@@ -163,7 +166,7 @@ public:
     void update(const Settings&, const Viewport&);
     Status state();
     std::deque<FrameSample> takeMeasurements();
-    std::vector<FrameSample> recentMeasurements();
+    std::vector<FrameSample> recentMeasurements(std::vector<FrameSample>* earlierInterruptions=nullptr);
     void measureClip(HWND video, UINT markerOffsetY=0) {
         if (video) markerY_=markerOffsetY;
         measureClip_=video;
@@ -187,7 +190,7 @@ private:
     Status state_;
     std::deque<Request> requests_;
     std::deque<FrameSample> measurements_;
-    uint64_t series_=0;
+    uint64_t series_=0, firstSourceSeries_=0;
     bool quit_ = false;
     std::atomic<bool> done_ = false;
     std::atomic<HWND> measureClip_ = nullptr;

@@ -89,23 +89,44 @@ struct AppProfile {
         p.showEffect=showEffect;
         p.metrics=metrics;
     }
-    template<class Bind>
-    bool tryShortcut(Shortcut previous,Bind bind) {
-        if (shortcut==previous || bind(shortcut)) return true;
-        shortcut=previous;
-        return false;
-    }
 };
 
 class AppProfiles {
     ApplicationId target_;
     std::optional<AppProfile> onEntry_;
     std::optional<AppProfile> baseline_;
+    // prefs.shortcut is the usable key shown by the panel. Keep a refused
+    // preference separate so the temporary fallback never becomes a default.
+    std::optional<Shortcut> deferredKey_;
     bool unreadable_=false;
 public:
     const ApplicationId& target() const { return target_; }
     bool linked() const { return baseline_.has_value(); }
     bool unreadable() const { return unreadable_; }
+
+    template<class Bind>
+    bool apply(AppProfile profile,Preferences& prefs,Bind bind) {
+        if (bind(profile.shortcut)) deferredKey_.reset();
+        else {
+            deferredKey_=profile.shortcut;
+            profile.shortcut=prefs.shortcut;
+        }
+        profile.apply(prefs);
+        return !deferredKey_;
+    }
+
+    void chooseKey(Preferences& prefs,Shortcut choice) {
+        prefs.shortcut=choice;
+        deferredKey_.reset();
+    }
+
+    template<class Bind>
+    bool retryKey(Preferences& prefs,Bind bind) {
+        if (!deferredKey_) return true;
+        if (!bind(*deferredKey_)) return false;
+        chooseKey(prefs,*deferredKey_);
+        return true;
+    }
 
     // Apply once on each change of executable. Switching directly from A to B
     // retains the global baseline, never A's transient values.
@@ -115,6 +136,7 @@ public:
         unreadable_=false;
         const auto previous=std::exchange(baseline_,std::nullopt);
         onEntry_=previous.value_or(current);
+        if (!previous && deferredKey_) onEntry_->shortcut=*deferredKey_;
         if (!target_) return previous;
         try {
             const auto path=target_.file(local);
@@ -130,6 +152,7 @@ public:
     void link(const fs::path& local,const AppProfile& current) {
         Preferences file;
         current.apply(file);
+        if (deferredKey_) file.shortcut=*deferredKey_;
         file.save(target_.file(local));
         // The user may already have tuned an unlinked game before pressing
         // Link. Those edits should not become the next application's defaults.
@@ -150,6 +173,7 @@ public:
     }
     Preferences forDisk(Preferences next) const {
         if (baseline_) baseline_->apply(next);
+        else if (deferredKey_) next.shortcut=*deferredKey_;
         return next;
     }
 };

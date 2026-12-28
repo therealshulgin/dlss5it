@@ -135,7 +135,8 @@ struct Studio::Worker {
     OpticalFlow optical{gpu};
 #endif
     ClipCounter clip;
-    Clock::time_point retryAfter{}, nextLoop{};
+    Clock::time_point retryAfter{}, nextLoop{}, retryPresentAt{};
+    unsigned presentRetries=0;
     unsigned failures = 0;
     uint64_t discarded = 0;
     std::deque<double> costs;
@@ -174,15 +175,34 @@ struct Studio::Worker {
     bool resetLive = true, redraw = false, previewPending = false;
     int64_t lastTime = 0;
     uint64_t lastContent = 0;
-    void forgetInput(bool keepLastRun=false) {
+    void forgetInput(bool keepLastRun=false,const char* message="Reconnexion à la source…") {
         invalidateAnchor();
         lastTime=0;
         lastContent=0;
+        retryPresentAt={};
+        presentRetries=0;
+        s.presentRejected=false;
         if (!keepLastRun) {
             // Hide the previous source immediately, including while waiting
             // for the first frame. Preserve the benchmark reader's queue.
+            badgeUntil={};
+            previewPending=false;
+            s.generation=port.generation;
+            s.firstFrame=s.reused=s.hasVectors=s.stabilized=s.optical=false;
+            s.image.reset();
+            s.presentedWidth=s.presentedHeight=s.width=s.height=0;
+            s.livePasses=s.passesDone=s.passesTarget=0;
+            s.ms=s.age=s.postAcquireMs=s.frameMs=s.gpuMs=s.p95=0;
+            s.motionMs=s.stabilityMs=0;
+            s.sizeBlocked=s.scaleLimited=false;
+            s.activeMultiplier=1;
+            resetRates();
+            s.message=message;
+            // Atomically retire the preview and the series. A new target can
+            // remain silent indefinitely, so the loop may skip publish().
             std::scoped_lock lock(host.mutex_);
-            ++host.series_;
+            host.firstSourceSeries_=++host.series_;
+            host.state_=s;
         }
     }
     Clock::time_point stats{}, mini{}, badgeUntil{};
@@ -467,6 +487,16 @@ struct Studio::Worker {
         previewPending=false;
     }
 
+    void record(FrameSample& sample,bool changedSeries) {
+        std::scoped_lock lock(host.mutex_);
+        auto& timeline=host.measurements_;
+        if (changedSeries || (!timeline.empty() && sample.frozen!=timeline.back().frozen))
+            ++host.series_;
+        sample.series=host.series_;
+        if (timeline.size()>=1024) timeline.pop_front();
+        timeline.push_back(sample);
+    }
+
     bool recover(const std::exception& e) {
         s.frozen=false;
         if (FAILED(gpu.device()->GetDeviceRemovedReason())) return false;
@@ -474,11 +504,8 @@ struct Studio::Worker {
         // or reselect the underlay before tearing the session down, rather
         // than recycling the entire D3D11 bridge during window destruction.
         if (port.target && !IsWindow(port.target)) {
-            s.firstFrame=false;
-            s.image.reset();
-            previewPending=false;
+            if (s.firstFrame || lastContent || s.generation!=port.generation) forgetInput();
             retryAfter=Clock::now()+50ms;
-            publish();
             return true;
         }
         if (++failures>3) {
@@ -492,11 +519,7 @@ struct Studio::Worker {
         bridge.reset();
         resetLive=true;
         forgetInput();
-        s.firstFrame=false;
-        s.image.reset();
-        s.message="Reconnexion à la source…";
         retryAfter=Clock::now()+250ms*failures;
-        publish();
         return true;
     }
 
@@ -556,21 +579,12 @@ struct Studio::Worker {
             if (!s.paused) {
                 grab.reset();
                 resetLive=true;
-                forgetInput();
                 s.paused=true;
                 s.frozen=false;
                 s.directGpu=false;
-                s.firstFrame=false;
-                s.image.reset();
-                s.fps=s.age=s.ms=s.postAcquireMs=0;
-                resetRates();
                 clearPair();
-                s.reused=false;
-                s.sizeBlocked=false;
-                s.livePasses=s.passesDone=s.passesTarget=0;
-                s.message=port.streaming && port.display ? "En attente d’une fenêtre" : "Suivi en pause";
+                forgetInput(false,port.streaming && port.display ? "En attente d’une fenêtre" : "Suivi en pause");
                 log << "window capture paused\n";
-                publish();
             }
             return;
         }
@@ -603,16 +617,14 @@ struct Studio::Worker {
             generation = port.generation;
             s.paused = false;
             s.frozen = false;
-            s.firstFrame = false;
-            s.image.reset();
-            resetRates();
+            s.directGpu=grab->directGpu();
             discarded = grab->dropped();
             last = {};
-            previewPending=false;
             resetLive = true;
             forgetInput();
             log << (targetWindow ? "window" : "monitor") << " capture " << port.rect.right-port.rect.left
-                << 'x' << port.rect.bottom-port.rect.top << " generation=" << generation << '\n';
+                << 'x' << port.rect.bottom-port.rect.top << " generation=" << generation
+                << " input=" << (s.directGpu ? "shared-gpu" : "windows") << '\n';
         }
         const RECT box = port.rect;
         const auto w = unsigned(box.right - box.left), h = unsigned(box.bottom - box.top);
@@ -634,6 +646,9 @@ struct Studio::Worker {
             redraw = true;
         }
         const bool loop = config.liveLoop && passes;
+        if (effect && !loop && !s.frozen && !config.compareLive &&
+            (config.mfg!=1 || config.halfRate || config.decoupled))
+            synthesis.prepare();
         if (!loop) single=false;
         // A temporary size fallback must not resume a user-paused loop.
         if (!config.liveLoop || !config.effect) s.loopPaused=false;
@@ -674,22 +689,18 @@ struct Studio::Worker {
                 s.directGpu=grab->directGpu();
                 resetLive=true;
                 forgetInput();
-                resetRates();
                 log << "input=" << (s.directGpu ? "shared-gpu" : "windows") << '\n';
-            }
-            if ((switched || changedInput) && !fresh) {
-                s.firstFrame=false;
-                previewPending=false;
-                s.image.reset();
-                s.message="Reconnexion à la source…";
-                publish();
             }
         }
         // A still source need not emit a second frame when its NR result arrives.
         const bool completion=neural && s.decoupled && neural->ready() &&
             start-lastSourceAt>=(config.mfg==1 ? 40ms : 150ms);
+        // A still source need not publish again. Redraw its retained result
+        // through the normal path without advancing NR or sleeping the worker.
+        if (!fresh && !resetLive && !changed && lastContent &&
+            retryPresentAt!=Clock::time_point{} && start>=retryPresentAt) redraw=true;
         if (!fresh && (!lastContent || changed || !(redraw || resetLive || advance || completion))) {
-            if (previewPending && port.preview && !changed && !resetLive &&
+            if (!s.presentRejected && previewPending && port.preview && !changed && !resetLive &&
                 Clock::now()>=mini && output && s.firstFrame) {
                 readPreview(w,h);
                 publish();
@@ -925,18 +936,44 @@ struct Studio::Worker {
         }
         int generated=0;
         double timed=0;
+        // A command can arrive after an accepted intermediate. Keep the work
+        // with the original pair even if the next iteration starts a new series.
+        // Do not advance the capture, manufacture a Present, or reuse its QPC.
+        auto abandonPair=[&] {
+            FrameSample event{};
+            event.interrupted=true;
+            event.frame=s.frames;
+            event.completedMs=std::chrono::duration<double,std::milli>(Clock::now().time_since_epoch()).count();
+            event.directGpu=s.directGpu;
+            event.sourceWidth=w;
+            event.sourceHeight=h;
+            event.width=s.width;
+            event.height=s.height;
+            event.passes=passes;
+            event.decoupled=detached;
+            event.estimatedDepth=effect && config.estimatedDepth;
+            event.evaluations=evaluated ? passes : 0;
+            event.generated=generated;
+            event.cancelledGenerated=plan.frames-1-generated;
+            event.submissions=gpu.submissions()-listsAtStart;
+            event.lossDelta=distinct ? missed : 0;
+            record(event,changedSeries);
+            log<<"mfg.interrupted series="<<event.series<<" generated="<<generated
+               <<" cancelled="<<event.cancelledGenerated<<" evaluations="<<event.evaluations<<'\n';
+        };
         if (plan.frames>1) {
             timed=gpu.finish();
             if (snapshot) {
                 neural->submit(spare,config,s.width,s.height,capacity.width,capacity.height,passes,content,stamp);
                 snapshot=false;
             }
-            if (!presentBetween(target,analysis.vectors,plan,generated,synthesisMs,limit)) {
-                s.cancelledGenerated+=plan.frames-1-generated;
+            const bool current=presentBetween(target,analysis.vectors,plan,generated,synthesisMs,limit);
+            s.cancelledGenerated+=plan.frames-1-generated;
+            if (!current) {
+                abandonPair();
                 resetLive=true;
                 return;
             }
-            s.cancelledGenerated+=plan.frames-1-generated;
             batch=gpu.begin();
         }
         if (interpolate) remember(gpu,batch,previousOutput,target);
@@ -974,7 +1011,11 @@ struct Studio::Worker {
         if (finalBatch && setup) log << "nr.submit.complete" << std::endl;
         if (plan.frames==1) timed=copyMs;
         if (finalBatch) s.ms+=timed;
-        if (superseded || ((finalBatch || async || detached) && interrupted())) { resetLive=true; return; }
+        if (superseded || ((finalBatch || async || detached || plan.frames>1) && interrupted())) {
+            if (plan.frames>1) abandonPair();
+            resetLive=true;
+            return;
+        }
         if (snapshot)
             neural->submit(spare,config,s.width,s.height,capacity.width,capacity.height,passes,content,stamp);
         s.age = s.frozen ? 0. : ageMs(stamp);
@@ -985,6 +1026,17 @@ struct Studio::Worker {
         s.postAcquireMs=s.frozen ? 0. : std::chrono::duration<double,std::milli>(flipStart-acquiredAt).count();
         const bool presented=output->flip();
         const auto flipped=Clock::now();
+        if (presented || newInput || setup || evaluated) presentRetries=0;
+        retryPresentAt={};
+        if (!presented) {
+            if (!s.presentRejected)
+                log<<std::format("present status=0x{:08X} generation={}\n",unsigned(output->lastStatus()),generation);
+            if (presentRetries<3) {
+                retryPresentAt=flipped+50ms*(1<<presentRetries);
+                ++presentRetries;
+            }
+        }
+        s.presentRejected=!presented;
         if (presented && !s.frozen) submitted(interpolate);
         if (!presented && interpolate) clearPair();
         s.activeMultiplier=presented ? 1+generated : 1;
@@ -1000,7 +1052,7 @@ struct Studio::Worker {
         resetLive = redraw = false;
         lastTime=stamp;
         lastContent=content;
-        s.firstFrame = true;
+        s.firstFrame = s.firstFrame || presented;
         s.presentedWidth=w;
         s.presentedHeight=h;
         s.generation = generation;
@@ -1054,21 +1106,13 @@ struct Studio::Worker {
 #ifdef LENS_STUDIO_PROBES
         checkProbe(raw,target);
 #endif
-        previewPending=port.preview;
+        previewPending=port.preview && presented;
         if (previewPending && (now >= mini || updatePreview)) {
             const auto before=Clock::now();
             readPreview(w,h);
             sample.previewMs=ms(Clock::now()-before);
         }
-        {
-            std::scoped_lock lock(host.mutex_);
-            auto& timeline=host.measurements_;
-            if (changedSeries || (!timeline.empty() && sample.frozen!=timeline.back().frozen))
-                ++host.series_;
-            sample.series=host.series_;
-            if (timeline.size()>=1024) timeline.pop_front();
-            timeline.push_back(sample);
-        }
+        record(sample,changedSeries);
     }
 
     void command(const Request& r) {
@@ -1076,7 +1120,7 @@ struct Studio::Worker {
         if (r.task==Task::SaveLive) {
             s.savedAt=0;
             s.exportError.clear();
-            if (!s.live || !s.firstFrame || !output || port.paused || port.dragging ||
+            if (!s.live || !s.firstFrame || s.presentRejected || !output || port.paused || port.dragging ||
                 s.generation!=port.generation || !EqualRect(&port.rect,&last)) {
                 s.exportError="Aucune capture disponible.";
                 s.exportErrorAt=GetTickCount64();
@@ -1112,16 +1156,14 @@ struct Studio::Worker {
         case Task::PauseLive: case Task::StepLive: case Task::ResetLive: break;
         case Task::Live:
             endLive();
-            forgetInput();
 #ifdef LENS_STUDIO_PROBES
             rewind();
 #endif
             s = Status{};
             s.live = true;
-            s.message = "Connexion à l’écran…";
+            forgetInput(false,"Connexion à l’écran…");
             resetLive = true;
             redraw = true;
-            resetRates();
             mini = {};
             last = {};
             break;
@@ -1278,10 +1320,17 @@ std::deque<FrameSample> Studio::takeMeasurements() {
     result.swap(measurements_);
     return result;
 }
-std::vector<FrameSample> Studio::recentMeasurements() {
+std::vector<FrameSample> Studio::recentMeasurements(std::vector<FrameSample>* earlierInterruptions) {
     std::scoped_lock lock(mutex_);
     auto first=measurements_.end();
     while (first!=measurements_.begin() && (first-1)->series==series_) --first;
+    // Sample the chart and its companion export under the same lock. Never
+    // include an earlier capture target or duplicate an event in both files.
+    if (earlierInterruptions) {
+        earlierInterruptions->clear();
+        for (auto i=measurements_.begin();i!=first;++i)
+            if (i->interrupted && i->series>=firstSourceSeries_) earlierInterruptions->push_back(*i);
+    }
     return {first,measurements_.end()};
 }
 #ifdef LENS_STUDIO_PROBES

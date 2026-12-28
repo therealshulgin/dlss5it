@@ -24,6 +24,7 @@ class Presenter {
     Microsoft::WRL::ComPtr<IDXGISwapChain3> swap;
     Texture surface;
     unsigned w = 0, h = 0;
+    HRESULT lastPresent = S_OK;
 public:
     Presenter(Gpu& g, HWND window) : gpu(g) {
         Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
@@ -75,10 +76,11 @@ public:
 
     bool flip() {
         if (gpu.pending()) throw std::logic_error("Presentation requires a completed GPU submission");
-        const auto hr=swap->Present(0,0);
-        verify(hr, "Présentation");
-        return hr==S_OK;
+        lastPresent=swap->Present(0,0);
+        verify(lastPresent, "Présentation");
+        return lastPresent==S_OK;
     }
+    HRESULT lastStatus() const { return lastPresent; }
     void present() { copy(gpu.begin()); flip(); }
 };
 } // namespace lens

@@ -86,7 +86,17 @@ endif()
 
 add_library(render STATIC src/gpu.cpp src/frames.cpp src/model_file.cpp src/blend.cpp)
 target_sources(render PRIVATE src/motion.cpp src/stabilizer.cpp src/synthesis.cpp src/depth.cpp)
-target_include_directories(render PUBLIC src)
+# Compile the shared Half Rate / MFG shader once, outside the capture loop.
+find_program(LENS_FXC NAMES fxc.exe HINTS
+  "$ENV{WindowsSdkVerBinPath}/x64"
+  "[HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows Kits\\Installed Roots;KitsRoot10]/bin/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64"
+  REQUIRED)
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/synthesis_cs.hpp"
+  COMMAND "${LENS_FXC}" /nologo /Ges /O3 /T cs_5_1 /E main /Vn synthesisBytecode
+          /Fh "${CMAKE_CURRENT_BINARY_DIR}/synthesis_cs.hpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/synthesis.hlsl"
+  DEPENDS src/synthesis.hlsl VERBATIM)
+target_sources(render PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/synthesis_cs.hpp")
+target_include_directories(render PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(render PUBLIC images PRIVATE d3d12 dxgi bcrypt wintrust d3dcompiler)
 add_executable(lens-bench src/main.cpp)
 dlss5it_version(lens-bench "DLSS5IT command-line benchmark")

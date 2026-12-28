@@ -14,9 +14,47 @@ void reject(Operation operation) {
     catch (const std::exception&) { return; }
     throw std::runtime_error("Expected failure");
 }
+
+void indicators() {
+    Settings settings;
+    Status s;
+    s.live=s.firstFrame=true;
+    s.livePasses=3;
+    s.decoupled=true;
+    auto verify=[&](bool processed) {
+        require(effectIndicator(ViewMode::Track,settings,s)==processed &&
+                effectIndicator(ViewMode::Monitor,settings,s)==processed &&
+                !effectIndicator(ViewMode::Free,settings,s),"Incorrect effect badge");
+        require(showIndicators(s,true,true,false),"Effect badge suppressed independent FPS metrics");
+    };
+    verify(false);            // raw while the first detached job is running
+    s.corrected=true;
+    verify(true);             // exact result on an unchanged capture
+    s.correctionAgeMs=150;
+    s.reused=true;
+    verify(true);
+    s.corrected=s.reused=false;
+    verify(false);            // expired correction, pass count still nonzero
+    s.decoupled=false;
+    s.frozen=true;
+    verify(true);             // synchronous freeze has no detached correction
+    s.presentRejected=true;
+    verify(false);
+    s.presentRejected=false;
+    s.sizeBlocked=true;
+    verify(false);
+    s.sizeBlocked=false;
+    s.livePasses=0;
+    verify(false);
+    s.livePasses=1;
+    settings.effect=false;
+    verify(false);
+    std::cout<<"Effect badge, raw/expired, synchronous freeze, rejected flip and FPS isolation OK\n";
+}
 }
 
 int main() try {
+    indicators();
     // A suspended full-screen underlay has no first frame, but Back must
     // still work. Lock and Freeze keep their own readiness requirements.
     constexpr LiveControls suspended(ViewMode::Monitor,false);
