@@ -2,6 +2,12 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+## Kit portable RTX 30 · Contrôle sur RTX 4090
+
+Le [kit de diagnostic](DLSS-G.md) décompressé dans un dossier isolé a identifié la RTX 4090 et son pilote puis signalé 180 présentations pour 90 entrées, sans erreur, sans jeu et sans modèle privé. Trois essais négatifs ont donné `UNAVAILABLE` tout en conservant l’identité du GPU dans le rapport. Les essais couvraient le SDK absent, la sélection de XeSS et une limite de six intermédiaires au lieu du maximum de cinq. Le contrôle 1080p avec Orbit et le modèle réel sur la 4090 reste à 120 présentations pour 60 entrées.
+
+Les [tests de sélection](../tests/bench_tests.cpp) couvrent les noms 3080 et 3080 Ti Laptop, le rejet de l’iGPU Intel, les multiplicateurs et les faux positifs de présentation. Le contrôle sur le portable et le chargement du mod communautaire restent à réaliser. Le ZIP n’inclut aucun mod.
+
 ## Prototype local NVIDIA DLSS-G
 
 [Commandes et mesures](DLSS-G.md) sur RTX 4090, Windows 11 et pilote 621.01. Le [test isolé](../tests/native_fg_tests.cpp) compare la sortie au premier plan et en arrière-plan. Le [test Live](../tests/native_fg_live.cpp) utilise Orbit à 30 i/s et le modèle réel. La capture Windows et le partage GPU donnent chacun 120 présentations signalées pour 60 images traitées en 960 × 540 puis 1 920 × 1 080. Le test vérifie la continuité des calculs neuronaux après la perte du focus. La mesure ne suit pas le balayage de la dalle.

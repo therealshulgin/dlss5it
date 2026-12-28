@@ -1,0 +1,64 @@
+#pragma once
+#include <windows.h>
+#include <cstdint>
+#include <algorithm>
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+namespace lens::fg {
+
+enum class Issue { none, gpu, scheduler, driver, windows, runtime, configuration, other };
+
+// Stock Streamline and a community installation must both pass the same
+// per-device support query. A config file alone never enables a multiplier.
+struct Community {
+    bool configured=false;
+    unsigned generatedLimit=5;
+    bool valid=true;
+};
+
+inline Community settings(const std::filesystem::path& directory) {
+    const auto file=directory/L"dlssg_sm86.ini";
+    if (!std::filesystem::is_regular_file(file)) return {};
+    if (GetPrivateProfileIntW(L"General",L"Enabled",1,file.c_str())==0) return {};
+    wchar_t engine[32]{};
+    GetPrivateProfileStringW(L"FrameGeneration",L"Engine",L"DLSS",engine,32,file.c_str());
+    const auto extra=GetPrivateProfileIntW(L"FrameGeneration",L"MaxGeneratedFrames",3,file.c_str());
+    return {true,extra,_wcsicmp(engine,L"DLSS")==0 && extra>=1 && extra<=5};
+}
+
+constexpr unsigned maximum(unsigned reported,Community community) {
+    if (!community.valid) return 1;
+    return 1+std::min({5u,reported,community.generatedLimit});
+}
+
+constexpr bool confirmed(unsigned sources,unsigned reported,unsigned extras,unsigned errors,unsigned factor) {
+    // An isolated extra present, or a stale report from a previous interval,
+    // is not evidence that the requested mode was sustained.
+    return factor>=2 && factor<=6 && sources>=30 && !errors &&
+           extras<=sources && extras*10ull>=sources*9ull &&
+           reported>=sources+static_cast<uint64_t>(extras) && reported<=sources*static_cast<uint64_t>(factor);
+}
+
+inline const char* explanation(Issue issue,bool english) {
+    switch (issue) {
+    case Issue::gpu: return english ? "Streamline does not offer DLSS-G on this GPU."
+                                    : "Streamline ne propose pas DLSS-G sur ce GPU.";
+    case Issue::scheduler: return english ? "Hardware-accelerated GPU scheduling is off in Windows."
+                                          : "La planification GPU accélérée est désactivée dans Windows.";
+    case Issue::driver: return english ? "Streamline requires a newer NVIDIA driver."
+                                       : "Streamline demande un pilote NVIDIA plus récent.";
+    case Issue::windows: return english ? "Streamline requires a newer version of Windows."
+                                        : "Streamline demande une version plus récente de Windows.";
+    case Issue::runtime: return english ? "Check the Streamline files in the local folder."
+                                        : "Vérifier les fichiers Streamline dans le dossier local.";
+    case Issue::configuration: return english ? "SM86 needs Engine=DLSS and MaxGeneratedFrames from 1 to 5."
+                                              : "SM86 demande Engine=DLSS et MaxGeneratedFrames entre 1 et 5.";
+    case Issue::other: return english ? "Streamline could not start frame generation."
+                                      : "Streamline n’a pas pu démarrer la génération.";
+    default: return "";
+    }
+}
+
+}

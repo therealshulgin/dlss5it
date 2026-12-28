@@ -1,5 +1,7 @@
 # DLSS5IT · Mémoire de travail
 
+**Prochain essai matériel.** La [procédure RTX 30](docs/DLSS-G.md) compare deux copies de `build/DLSS5IT-FG-RTX30.zip` sur la 3080 Laptop. Régénérer le kit par `tools/package-fg-test.ps1` après compilation. Le diagnostic autonome mesure la présentation sans modèle ni jeu. Le test local de contrôle sur la 4090 a donné 180 présentations signalées sur 90 entrées. Le module communautaire SM86 et la 3080 n’ont pas été testés sur cette machine. Conserver les deux rapports séparés et confirmer le moteur avant d’interpréter les résultats.
+
 **En local sur `dev/native-dlssg`.** [Prototype NVIDIA DLSS-G](docs/DLSS-G.md) dans Direct, activé à la compilation par `LENS_DLSSG`. L’exécutable de test manuel est `build/FG-Local/Release/DLSS5IT.exe`. Le modèle privé et Streamline restent dans deux dossiers distincts sous `local/`. Aucune publication. Sur la RTX 4090, une image supplémentaire autorisée, MFG dynamique indisponible. Garder les compteurs NVIDIA séparés des soumissions DXGI et des images visibles. La sortie doit avoir le focus. Aucun retour de focus automatique en jeu.
 
 **Régression à surveiller.** Lorsque Streamline crée la file de présentation, utiliser aussi son proxy DXGI dès la création de la sortie, même quand la génération est désactivée. Le mélange avec une chaîne native a provoqué une violation d’accès au premier `Present`. Le banc `native-fg-live` démarre désormais désactivé et teste l’activation, la fermeture active, la réouverture et le retour à la source.

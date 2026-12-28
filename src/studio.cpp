@@ -122,11 +122,18 @@ struct Studio::Worker {
 #ifdef LENS_DLSSG
     // Keep SL alive until both queues, the output and NR session are gone.
     std::string nativeFailure;
+    fg::Issue issue=fg::Issue::none;
+    bool communityLoaded=false;
+    void failNative(const std::exception& e) {
+        nativeFailure=e.what();
+        const auto* detail=dynamic_cast<const NativeFg::Error*>(&e);
+        issue=detail ? detail->issue : fg::Issue::other;
+    }
     std::unique_ptr<NativeFg> startStreamline() {
         try {
             return std::make_unique<NativeFg>(host.root_/"local/streamline-2.14.16/bin/x64");
         } catch (const std::exception& e) {
-            nativeFailure=e.what();
+            failNative(e);
             return {};
         }
     }
@@ -136,7 +143,7 @@ struct Studio::Worker {
         try {
             return native->attach(device);
         } catch (const std::exception& e) {
-            nativeFailure=e.what();
+            failNative(e);
             native.reset();
             return device;
         }
@@ -283,6 +290,8 @@ struct Studio::Worker {
         modelLog.open(cache / std::format("neural-{}-{}.log", GetCurrentProcessId(), GetTickCount64()));
         log << std::unitbuf << gpu.info() << '\n';
 #ifdef LENS_DLSSG
+        communityLoaded=NativeFg::communityLoaded();
+        log<<"dlssg.sm86_backend="<<communityLoaded<<'\n';
         if (native) log<<"dlssg.max="<<native->maximum()<<" dynamic="<<native->dynamic()
                        <<" min="<<native->minimumDimension()<<'\n';
         else log<<"dlssg.unavailable "<<nativeFailure<<'\n';
@@ -299,6 +308,8 @@ struct Studio::Worker {
     void publish() {
 #ifdef LENS_DLSSG
         s.nativeReady=true;
+        s.nativeIssue=issue;
+        s.nativeCommunity=communityLoaded;
         s.nativeMax=native && nativeFailure.empty() ? native->maximum() : 1;
         s.nativeMinSize=native ? native->minimumDimension() : 0;
         s.nativeError=nativeFailure;
@@ -343,7 +354,7 @@ struct Studio::Worker {
                 native->disable();
             }
             catch(const std::exception& e) {
-                nativeFailure=e.what();
+                failNative(e);
                 log<<"dlssg.off "<<nativeFailure<<'\n';
                 output.reset();
                 resetLive=true;
@@ -1366,7 +1377,7 @@ struct Studio::Worker {
                 gpu.discard();
                 log<<"dlssg.error "<<e.what()<<'\n';
                 const bool canRetry=output && nativeFailure.empty();
-                nativeFailure=e.what();
+                failNative(e);
                 pauseNative();
                 output.reset();
                 resetLive=true;

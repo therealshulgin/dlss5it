@@ -1,5 +1,8 @@
 #pragma once
 #include "nr.hpp"
+#ifdef LENS_DLSSG
+#include "fg_compat.hpp"
+#endif
 #include "blend.hpp"
 #include <array>
 #include <algorithm>
@@ -143,7 +146,8 @@ struct Status {
     double presentedFps = 0, neuralFps = 0;
     uint64_t generated = 0, inferences = 0;
 #ifdef LENS_DLSSG
-    bool nativeReady = false;
+    bool nativeReady = false, nativeCommunity = false;
+    fg::Issue nativeIssue = fg::Issue::none;
     unsigned nativeMax = 1, nativeLast = 0, nativeMinSize = 0;
     uint64_t nativeFrames = 0, nativePresented = 0;
     std::string nativeError;

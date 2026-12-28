@@ -1,4 +1,5 @@
 #include "native_fg.hpp"
+#include "adapter_selection.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -14,8 +15,22 @@
 namespace lens {
 namespace {
 void require(sl::Result result, const char* stage) {
-    if (result != sl::Result::eOk)
-        throw NativeFg::Error(std::format("{}: {} ({})",stage,sl::getResultAsStr(result),int(result)));
+    using enum sl::Result;
+    fg::Issue issue=fg::Issue::other;
+    switch (result) {
+    case eOk: return;
+    case eErrorOSDisabledHWS: issue=fg::Issue::scheduler; break;
+    case eErrorDriverOutOfDate: issue=fg::Issue::driver; break;
+    case eErrorOSOutOfDate: issue=fg::Issue::windows; break;
+    case eErrorNoSupportedAdapterFound:
+    case eErrorAdapterNotSupported:
+    case eErrorFeatureNotSupported: issue=fg::Issue::gpu; break;
+    case eErrorNoPlugins:
+    case eErrorFeatureMissing:
+    case eErrorFeatureMissingDependency: issue=fg::Issue::runtime; break;
+    default: break;
+    }
+    throw NativeFg::Error(std::format("{}: {} ({})",stage,sl::getResultAsStr(result),int(result)),issue);
 }
 template<class F> F* symbol(HMODULE mod,const char* name) {
     auto entry=GetProcAddress(mod,name);
@@ -47,6 +62,7 @@ struct NativeFg::Impl {
     sl::FrameToken* token=nullptr;
     uint32_t index=0;
     sl::DLSSGState caps{};
+    fg::Community community{};
     PFun_slShutdown* shutdown=nullptr;
     PFun_slGetFeatureFunction* getFeature=nullptr;
     PFun_slSetD3DDevice* setDevice=nullptr;
@@ -84,6 +100,16 @@ struct NativeFg::Impl {
         if (mod) FreeLibrary(mod);
     }
 };
+std::filesystem::path NativeFg::directory() {
+    wchar_t file[32768]{};
+    const DWORD n=GetModuleFileNameW(nullptr,file,DWORD(std::size(file)));
+    if (!n || n>=std::size(file)) throw Error("Cannot locate executable");
+    return std::filesystem::path(file).parent_path();
+}
+bool NativeFg::communityLoaded() {
+    return GetModuleHandleW(L"sm86_backend.dll")!=nullptr;
+}
+
 NativeFg::NativeFg(const std::filesystem::path& plugins) : p_(std::make_unique<Impl>()) {
     auto& p=*p_;
     const auto path=std::filesystem::absolute(plugins);
@@ -91,7 +117,7 @@ NativeFg::NativeFg(const std::filesystem::path& plugins) : p_(std::make_unique<I
     for (auto file:{L"sl.interposer.dll",L"sl.common.dll",L"sl.reflex.dll",L"sl.pcl.dll",L"sl.dlss_g.dll"}) {
         const auto dll=path/file;
         if (!std::filesystem::is_regular_file(dll) || !sl::security::verifyEmbeddedSignature(dll.c_str()))
-            throw std::runtime_error("Missing or unsigned NVIDIA Streamline component: "+dll.filename().string());
+            throw Error("Missing or unsigned NVIDIA Streamline component: "+dll.filename().string(),fg::Issue::runtime);
     }
     const auto model=path/L"nvngx_dlssg.dll";
     WINTRUST_FILE_INFO file{};
@@ -105,7 +131,28 @@ NativeFg::NativeFg(const std::filesystem::path& plugins) : p_(std::make_unique<I
     trust.dwProvFlags=WTD_CACHE_ONLY_URL_RETRIEVAL;
     GUID action=WINTRUST_ACTION_GENERIC_VERIFY_V2;
     if (WinVerifyTrust(nullptr,&action,&trust)!=ERROR_SUCCESS)
-        throw std::runtime_error("Missing or invalid Authenticode signature on nvngx_dlssg.dll");
+        throw Error("Missing or invalid Authenticode signature on nvngx_dlssg.dll",fg::Issue::runtime);
+
+    // Optional community integrations are installed by the owner in a separate
+    // app folder. Never search a game, the working directory or the system PATH.
+    const auto here=directory();
+    p.community=fg::settings(here);
+    if (!p.community.valid) throw Error("Invalid SM86 configuration",fg::Issue::configuration);
+    if (p.community.configured && !communityLoaded()) {
+        const auto desc=Gpu::selectedAdapter();
+        if (adapterPreference(desc.VendorId,false,desc.Description)==AdapterPreference::fallback) {
+            for (const auto* required : {L"version.dll",L"dlssg_sm86/backend/sm86_backend.dll",
+                                         L"dlssg_sm86/kernels/fg_kernels.dll",L"dlssg_sm86/runtime/nvngx_dlssg.dll"}) {
+                if (!std::filesystem::is_regular_file(here/required))
+                    throw Error("Incomplete SM86 installation: "+std::filesystem::path(required).filename().string());
+            }
+            // Keep the user-supplied extension resident for the process lifetime.
+            // No unload/reload while D3D12, Streamline or NGX objects still exist.
+            static const auto extension=LoadLibraryExW((here/L"version.dll").c_str(),nullptr,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (!extension) throw Error(std::format("SM86 extension could not load ({})",GetLastError()));
+        }
+    }
     p.folder=path.wstring();
     p.pluginPath=p.folder.c_str();
     p.mod=LoadLibraryExW((path/L"sl.interposer.dll").c_str(),nullptr,
@@ -138,10 +185,8 @@ NativeFg::NativeFg(const std::filesystem::path& plugins) : p_(std::make_unique<I
 NativeFg::~NativeFg()=default;
 ID3D12Device* NativeFg::attach(ID3D12Device* device) {
     auto& p=*p_;
-    p.nativeDevice=device;
-    p.proxy=device;
-    require(p.upgrade(reinterpret_cast<void**>(p.proxy.GetAddressOf())),"slUpgradeInterface (D3D12)");
-    require(p.setDevice(device),"slSetD3DDevice");
+    // Resolve hardware support before creating a proxy. An unsupported laptop
+    // keeps the original queue, device and swap chain for local interpolation.
     auto luid=device->GetAdapterLuid();
     sl::AdapterInfo gpu{};
     gpu.deviceLUID=reinterpret_cast<uint8_t*>(&luid);
@@ -149,15 +194,20 @@ ID3D12Device* NativeFg::attach(ID3D12Device* device) {
     require(p.supported(sl::kFeatureDLSS_G,gpu),"DLSS-G support");
     require(p.supported(sl::kFeatureReflex,gpu),"Reflex support");
     require(p.supported(sl::kFeaturePCL,gpu),"PCL support");
+    p.nativeDevice=device;
+    p.proxy=device;
+    require(p.upgrade(reinterpret_cast<void**>(p.proxy.GetAddressOf())),"slUpgradeInterface (D3D12)");
+    require(p.setDevice(device),"slSetD3DDevice");
     p.state=p.api<PFun_slDLSSGGetState>(sl::kFeatureDLSS_G,"slDLSSGGetState");
     p.configure=p.api<PFun_slDLSSGSetOptions>(sl::kFeatureDLSS_G,"slDLSSGSetOptions");
     p.reflex=p.api<PFun_slReflexSetOptions>(sl::kFeatureReflex,"slReflexSetOptions");
     p.sleep=p.api<PFun_slReflexSleep>(sl::kFeatureReflex,"slReflexSleep");
     p.marker=p.api<PFun_slPCLSetMarker>(sl::kFeaturePCL,"slPCLSetMarker");
     require(p.state(p.view,p.caps,nullptr),"slDLSSGGetState (capabilities)");
+    if (maximum()<2) throw Error("DLSS-G reports no intermediate frames",fg::Issue::gpu);
     return p.proxy.Get();
 }
-unsigned NativeFg::maximum() const { return 1+std::min(5u,p_->caps.numFramesToGenerateMax); }
+unsigned NativeFg::maximum() const { return fg::maximum(p_->caps.numFramesToGenerateMax,p_->community); }
 unsigned NativeFg::minimumDimension() const { return p_->caps.minWidthOrHeight; }
 bool NativeFg::dynamic() const { return p_->caps.bIsDynamicMFGSupported==sl::eTrue; }
 void NativeFg::upgrade(IDXGIFactory4** factory) {

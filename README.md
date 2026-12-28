@@ -84,6 +84,8 @@ These measurements exclude physical display latency. Game performance varies wit
 
 **Experimental NVIDIA DLSS-G** is available in [opt-in source builds](docs/DLSS-G.md). In Live, select **NVIDIA DLSS-G 2×** and click **Focus output**. The RTX 4090 tested here reported a maximum of 2×. Giving the game keyboard focus pauses native generation. For games that need keyboard focus, use local interpolation. The release ZIP is unchanged.
 
+**RTX 30 testing** is experimental. [NVIDIA’s hardware table](https://www.nvidia.com/en-us/geforce/technologies/dlss/) lists Frame Generation for RTX 40 and 50. The [portable test kit](tools/package-fg-test.ps1) can compare stock Streamline and a separately installed community SM86 extension without a game or neural rendering model. Validation on an RTX 3080 Laptop GPU is pending.
+
 Interpolation can add latency. The budget limits scheduling and cannot guarantee end-to-end latency. For fast games, try Half Rate alone first. **Statistics** distinguishes source FPS, neural processing rate and submissions to DXGI. A display can show fewer frames than the app submits. [Details and test protocol](docs/CADENCE.md).
 
 **Small windows.** A GPU hang occurred during a test at an internal resolution of 64 × 64. Live temporarily shows the original image if the scale ceiling would produce exactly that size. Increase **Scale** or enlarge the source to resume the effect. Auto scale avoids this size whenever the ceiling allows it. [Regression tests and remaining checks](docs/VALIDATION.md#stabilite).

@@ -82,6 +82,9 @@ public:
 
     uint64_t memoryUsed() const;
     uint64_t memoryBudget() const;
+    // The diagnostic can report the same DXGI selection before device/SDK initialization.
+    static DXGI_ADAPTER_DESC1 selectedAdapter();
+    static std::string adapterInfo();
     std::string info() const;
 
 private:

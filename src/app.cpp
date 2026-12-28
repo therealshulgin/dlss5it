@@ -1635,10 +1635,12 @@ struct Panel {
             else if (state.nativeMax<2) {
                 ui::TextDisabled("%s",tr("DLSS-G unavailable","DLSS-G indisponible"));
                 if (ui::IsItemHovered() && !state.nativeError.empty())
-                    ui::SetTooltip("%s",state.nativeError.c_str());
+                    ui::SetTooltip("%s\n%s\n%s",fg::explanation(state.nativeIssue,prefs.english),
+                                   state.nativeError.c_str(),tr("Local GPU interpolation remains available.",
+                                                               "L’interpolation GPU locale reste disponible."));
             }
             for (unsigned factor=2;factor<=state.nativeMax;++factor) {
-                const auto label=std::format("NVIDIA DLSS-G {}×",factor);
+                const auto label=std::format("{} {}×",state.nativeCommunity ? "SM86 DLSS-G" : "NVIDIA DLSS-G",factor);
                 if (ui::Selectable(label.c_str(),settings.nativeMultiplier==factor))
                     settings.nativeMultiplier=factor;
 #ifdef LENS_UI_TEST
@@ -1677,7 +1679,7 @@ struct Panel {
             else if (!focused)
                 ui::TextColored(warn,"%s",tr("Paused · Output needs focus","En pause · Activer la sortie"));
             else if (state.nativeLast>1)
-                ui::TextColored(cyan,tr("NVIDIA reports %u×","NVIDIA indique %u×"),state.nativeLast);
+                ui::TextColored(cyan,tr("DLSS-G reports %u×","DLSS-G indique %u×"),state.nativeLast);
             else caption(tr("Waiting for generated frames","En attente d’images générées"));
             if (state.nativeFrames)
                 ui::TextColored(muted,tr("%llu presented / %llu inputs","%llu présentations / %llu entrées"),

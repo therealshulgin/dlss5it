@@ -4,6 +4,7 @@
 #include <DirectXPackedVector.h>
 #include <chrono>
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <string_view>
 #include <thread>
@@ -36,7 +37,7 @@ struct Window {
 template<class T> void upload(Gpu& gpu,ID3D12Resource* tex,const std::vector<T>& data) {
     gpu.upload(tex,{reinterpret_cast<const uint8_t*>(data.data()),data.size()*sizeof(T)});
 }
-void present(Gpu& gpu,NativeFg& fg,unsigned factor,bool active) {
+void present(Gpu& gpu,NativeFg& fg,unsigned factor,bool active,std::ostream& outLog) {
     Window window(active);
     Presenter out(gpu,window.h,&fg);
     auto* surface=out.target(width,height);
@@ -52,7 +53,8 @@ void present(Gpu& gpu,NativeFg& fg,unsigned factor,bool active) {
     for (int i=0;i<warm+count;i++) {
         const auto due=Clock::now()+std::chrono::microseconds(33333);
         window.pump();
-        if ((GetForegroundWindow()==window.h)!=active) throw std::runtime_error("Unexpected foreground window");
+        if ((GetForegroundWindow()==window.h)!=active)
+            throw std::runtime_error("Focus perdu. Relancer et laisser la mire au premier plan.");
         fg.begin();
         if (i==warm) start=Clock::now();
         const int center=int(width/2)+int(std::sin(i*.055)*width*.34);
@@ -88,27 +90,56 @@ void present(Gpu& gpu,NativeFg& fg,unsigned factor,bool active) {
     auto elapsed=std::chrono::duration<double>(Clock::now()-start).count();
     fg.disable();
     gpu.begin(); gpu.finish();
-    std::cout<<"source="<<count<<" reported="<<total<<" extra_samples="<<extra<<" errors="<<errors
-             <<" seconds="<<elapsed<<" ratio="<<double(total)/count<<'\n';
-    if (errors || (active ? (!extra || total<=count) : (extra || total!=count)))
+    outLog<<"source="<<count<<" reported="<<total<<" extra_samples="<<extra<<" errors="<<errors
+          <<" seconds="<<elapsed<<" ratio="<<double(total)/count<<" requested="<<factor<<'\n';
+    if (active ? !fg::confirmed(count,total,extra,errors,factor) : (errors || extra || total!=count))
         throw std::runtime_error("Unexpected native presentation count or status");
 }
 }
 int wmain(int argc, wchar_t** argv) try {
-    if (argc<2 || argc>3) {
-        std::cerr<<"native-fg-tests <Streamline bin/x64> [--foreground|--background]\n";
+    const bool portable=argc==1;
+    const auto flag=argc==3 ? std::wstring_view(argv[2]) : std::wstring_view{};
+    if (argc>3 || (argc==3 && flag!=L"--foreground" && flag!=L"--background")) {
+        std::cerr<<"native-fg-tests [<Streamline bin/x64> [--foreground|--background]]\n";
         return 2;
     }
-    std::cout<<std::unitbuf;
-    NativeFg fg(argv[1]);
-    Gpu gpu(false,[&](ID3D12Device* device){ return fg.attach(device); });
-    std::cout<<gpu.info()<<'\n';
-    std::cout<<"max="<<fg.maximum()<<" dynamic="<<fg.dynamic()<<" min="<<fg.minimumDimension()<<'\n';
-    if (argc==3) {
-        const bool active=std::wstring_view(argv[2])==L"--foreground";
-        if (!active && std::wstring_view(argv[2])!=L"--background") return 2;
-        for (unsigned mult=2;mult<=fg.maximum();++mult) present(gpu,fg,mult,active);
-        if (fg.maximum()<2) throw std::runtime_error("No native mode available");
+    const auto here=NativeFg::directory();
+    std::ofstream file;
+    if (portable) {
+        file.open(here/L"diagnostic-dlssg.txt",std::ios::binary);
+        if (!file) throw std::runtime_error("Cannot write diagnostic-dlssg.txt");
+        file.exceptions(std::ios::badbit|std::ios::failbit);
+        file<<"\xEF\xBB\xBF" "DLSS5IT / DLSS-G / Streamline 2.14.16 / D3D12\n";
+        std::cout<<"DLSS5IT - Laisser la mire au premier plan. Rapport dans diagnostic-dlssg.txt\n";
     }
-    return 0;
+    std::ostream& report=portable ? static_cast<std::ostream&>(file) : std::cout;
+    report<<std::unitbuf;
+    try {
+        report<<Gpu::adapterInfo()<<'\n';
+        const auto community=fg::settings(here);
+        report<<"sm86_config="<<community.configured;
+        if (community.configured) report<<" extra_limit="<<community.generatedLimit;
+        report<<'\n';
+        NativeFg native(portable ? here/L"local/streamline-2.14.16/bin/x64" : std::filesystem::path(argv[1]));
+        Gpu gpu(false,[&](ID3D12Device* device){ return native.attach(device); });
+        report<<"max="<<native.maximum()<<" dynamic="<<native.dynamic()
+              <<" min="<<native.minimumDimension()<<'\n';
+        if (portable || argc==3) {
+            const unsigned last=portable ? 2 : native.maximum();
+            for (unsigned mult=2;mult<=last;++mult)
+                present(gpu,native,mult,flag!=L"--background",report);
+        }
+        report<<"sm86_backend="<<NativeFg::communityLoaded()<<'\n';
+        if (portable)
+            report<<"RESULT=EXTRA_PRESENTS\nPrésentations supplémentaires confirmées par Streamline en mode 2×.\n"
+                    "Ce compteur ne mesure ni les images visibles ni la latence. Vérifier le moteur dans le journal du mod si utilisé.\n";
+        return 0;
+    } catch (const NativeFg::Error& e) {
+        report<<"sm86_backend="<<NativeFg::communityLoaded()<<"\nRESULT=UNAVAILABLE\n"
+              <<fg::explanation(e.issue,false)<<"\n"<<e.what()<<'\n';
+        return 3;
+    } catch (const std::exception& e) {
+        report<<"sm86_backend="<<NativeFg::communityLoaded()<<"\nRESULT=INCONCLUSIVE\n"<<e.what()<<'\n';
+        return 1;
+    }
 } catch(const std::exception& e){ std::cerr<<e.what()<<'\n'; return 1; }

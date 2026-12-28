@@ -364,24 +364,34 @@ DXGI_QUERY_VIDEO_MEMORY_INFO Gpu::memory() const {
 uint64_t Gpu::memoryUsed() const { return memory().CurrentUsage; }
 uint64_t Gpu::memoryBudget() const { return memory().Budget; }
 
-std::string Gpu::info() const {
+DXGI_ADAPTER_DESC1 Gpu::selectedAdapter() {
     DXGI_ADAPTER_DESC1 desc{};
-    check(adapter_->GetDesc1(&desc), "GetDesc1");
+    check(selectAdapter()->GetDesc1(&desc),"GetDesc1");
+    return desc;
+}
+
+static std::string describeAdapter(IDXGIAdapter3* adapter) {
+    DXGI_ADAPTER_DESC1 desc{};
+    check(adapter->GetDesc1(&desc), "GetDesc1");
     char name[512]{};
     if (!WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), nullptr, nullptr)) {
         throw std::runtime_error("Unable to convert DXGI adapter name");
     }
     LARGE_INTEGER version{};
     std::string driver = "unavailable";
-    if (SUCCEEDED(adapter_->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version))) {
+    if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version))) {
         driver = std::format("{}.{}.{}.{}", HIWORD(version.HighPart), LOWORD(version.HighPart),
                              HIWORD(version.LowPart), LOWORD(version.LowPart));
     }
-    return std::format("{} | PCI {:04X}:{:04X} | LUID {:08X}-{:08X} | driver {} | VRAM {} MiB"
-                       " | Direct queue {} Hz | debug {}",
+    return std::format("{} | PCI {:04X}:{:04X} | LUID {:08X}-{:08X} | driver {} | VRAM {} MiB",
                        name, desc.VendorId, desc.DeviceId, static_cast<UINT>(desc.AdapterLuid.HighPart),
-                       desc.AdapterLuid.LowPart, driver, desc.DedicatedVideoMemory / (1024 * 1024),
-                       frequency_, debug_);
+                       desc.AdapterLuid.LowPart, driver, desc.DedicatedVideoMemory / (1024 * 1024));
+}
+
+std::string Gpu::adapterInfo() { return describeAdapter(selectAdapter().Get()); }
+
+std::string Gpu::info() const {
+    return std::format("{} | Direct queue {} Hz | debug {}",describeAdapter(adapter_.Get()),frequency_,debug_);
 }
 
 } // namespace lens

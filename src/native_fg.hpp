@@ -1,5 +1,6 @@
 #pragma once
 #include "gpu.hpp"
+#include "fg_compat.hpp"
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
@@ -11,7 +12,13 @@ class NativeFg {
     struct Impl;
     std::unique_ptr<Impl> p_;
 public:
-    struct Error : std::runtime_error { using std::runtime_error::runtime_error; };
+    struct Error : std::runtime_error {
+        fg::Issue issue;
+        explicit Error(const std::string& message,fg::Issue why=fg::Issue::other)
+            : std::runtime_error(message),issue(why) {}
+    };
+    static std::filesystem::path directory();
+    static bool communityLoaded();
     explicit NativeFg(const std::filesystem::path& plugins);
     ~NativeFg();
     ID3D12Device* attach(ID3D12Device* device);

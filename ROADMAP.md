@@ -9,6 +9,8 @@ Le [prototype Streamline](docs/DLSS-G.md) utilise la sortie de Direct. Le télé
 - [x] Vérifier DLSS-G, Reflex et PCL sur le GPU de rendu. Afficher les facteurs fixes annoncés par le pilote, jusqu’à 6×. Sur la 4090 testée, seul le **2×** est disponible.
 - [x] Séparer l’interpolation locale du traitement NVIDIA. Compter les présentations du runtime après chaque image évaluée. Proposer le focus de la sortie par une action manuelle.
 - [x] Mesurer Orbit en capture Windows et en partage GPU avec le modèle réel. Tester le démarrage sans génération, la désactivation, la fermeture active, la réouverture et la perte du focus.
+- [x] Préparer un [kit autonome pour RTX 30](docs/DLSS-G.md) avec diagnostic sur mire, contrôle du moteur demandé et repli en l’absence de DLSS-G. Tester le kit sur la 4090.
+- [ ] Sur le portable 3080, comparer les rapports avec le SDK seul et avec l’extension communautaire SM86. Vérifier la carte et le moteur actifs, puis les présentations en Live avec le modèle réel avant d’annoncer la compatibilité.
 - [ ] Évaluer les artefacts rapides, les transparences et le HUD sur une source qui continue en arrière-plan. Mesurer les images effectivement visibles et la latence avec et sans génération.
 - [ ] Vérifier séparément la fenêtre flottante, le suivi et le plein écran en diffusion. Pour les jeux qui exigent le clavier, conserver l’interpolateur local tant que la sortie externe doit avoir le focus.
 - [ ] Évaluer 3× à 6× sur un GPU qui expose ces facteurs. Mesurer le coût du proxy désactivé et décider de la distribution des dépendances avant toute release.

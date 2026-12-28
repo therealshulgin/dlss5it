@@ -2,6 +2,19 @@
 
 **Prototype local sur Windows 11 x64.** La [version publique 1.4.1](../README.md) conserve son interpolateur D3D12. La branche `dev/native-dlssg` ajoute un moteur NVIDIA facultatif sur la sortie de DLSS5IT. Aucun composant n’est installé dans le jeu.
 
+## Essai sur une GeForce RTX 30 ou 3080 Laptop
+
+La [matrice NVIDIA](https://www.nvidia.com/en-us/geforce/technologies/dlss/) réserve officiellement le Frame Generation aux GeForce RTX 40 et 50. Une RTX 30 peut servir au rendu de DLSS5IT. La compatibilité de son modèle DLSS5 et celle du générateur d’images se vérifient séparément. Sur un portable hybride, le sélecteur ignore le GPU intégré Intel ou AMD et accepte la 3080 Laptop. En présence de plusieurs GeForce, les RTX 40 et suivantes restent prioritaires. Le rapport identifie la carte retenue.
+
+La voie communautaire est expérimentale. Le projet externe [dlssg_for_sm86](https://github.com/sdli1995/dlssg_for_sm86/blob/main/README.en.md) annonce une compatibilité Ampere. Son fonctionnement dans DLSS5IT reste à confirmer sur le portable. Le [script de préparation](../tools/package-fg-test.ps1) crée `build/DLSS5IT-FG-RTX30.zip` à partir des deux compilations ci-dessous. Il inclut les bibliothèques de production du SDK vérifié et leurs licences. Le mod et le modèle privé sont exclus.
+
+1. Décompresser le ZIP dans un nouveau dossier accessible en écriture. Lancer `native-fg-tests.exe` par double-clic en laissant sa mire au premier plan. Le programme teste directement la sortie D3D12 sans jeu, capture du bureau ou modèle neuronal. Il réécrit `diagnostic-dlssg.txt` dans son propre dossier. Conserver cette première copie pour le témoin officiel.
+2. Pour l’essai communautaire hors ligne, décompresser une seconde copie du ZIP dans un autre dossier réservé à DLSS5IT. Si vous faites confiance à l’extension, y placer les trois éléments du projet SM86 à côté des exécutables, soit `version.dll`, `dlssg_sm86.ini` et le dossier complet `dlssg_sm86/`. Aucun fichier à placer dans les jeux, les dossiers Windows ou le SDK Streamline. L’extension exécute du code tiers dans le processus. Pour revenir au témoin, fermer l’application et ouvrir la première copie.
+3. Dans les [réglages du projet](https://github.com/sdli1995/dlssg_for_sm86/blob/main/dlssg_sm86.ini), utiliser `Enabled=1` sous `[General]`, puis `Engine=DLSS` et `MaxGeneratedFrames=1` sous `[FrameGeneration]`. Relancer le diagnostic dans la seconde copie. Comparer les deux rapports et vérifier le moteur indiqué par le journal du mod.
+4. Si le test passe, ajouter son propre `local/model/nvngx_dlssnr.dll` à la seconde copie pour essayer Live. Vérifier la commande **SM86 DLSS-G 2×** et les compteurs. Le facteur proposé reste borné par la configuration et le maximum déclaré par Streamline. Aucun réglage ne transforme un refus matériel en succès.
+
+Le champ `sm86_config` indique la configuration activée et `sm86_backend` la présence du module dans le processus. Ni l’un ni l’autre ne démontre à lui seul que le moteur a généré des images. Le résultat `EXTRA_PRESENTS` exige au moins 81 mesures avec une présentation supplémentaire sur 90 après chauffe, sans erreur DXGI ou Streamline, avec un total cohérent. Il ne prouve pas l’identité du moteur derrière un mod. `UNAVAILABLE` précise le motif d’indisponibilité. `INCONCLUSIVE` couvre notamment la perte de focus ou un débit insuffisant. Sous **Direct**, le survol de **DLSS-G indisponible** donne le motif du refus. L’interpolation locale reste accessible.
+
 ## Essayer la sortie
 
 1. Lancer `build/FG-Local/Release/DLSS5IT.exe` depuis la copie de travail. Utiliser une animation qui continue en arrière-plan. Pour une première vérification, lancer `DLSS5IT-Source.exe` du même dossier et appuyer sur **R** dans sa fenêtre.
