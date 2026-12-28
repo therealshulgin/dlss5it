@@ -175,6 +175,10 @@ if(LENS_NGX)
     dlss5it_version(native-fg-live "DLSS5IT Live frame generation diagnostic")
     if(BUILD_TESTING)
       # User-initiated only. The presentation checks require an interactive display.
+      target_compile_definitions(native-fg PRIVATE LENS_FG_PROBES=1)
+      add_executable(native-fg-focus tests/native_fg_focus.cpp)
+      target_link_libraries(native-fg-focus PRIVATE studio)
+      add_dependencies(native-fg-focus GateRun12)
       add_executable(native-fg-tests tests/native_fg_tests.cpp)
       target_link_libraries(native-fg-tests PRIVATE native-fg gdi32)
       add_test(NAME fg-diagnostic-unavailable COMMAND ${CMAKE_COMMAND}

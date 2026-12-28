@@ -25,6 +25,11 @@ bool needsCommunityExtension() {
         ~Displays() { if (devices!=INVALID_HANDLE_VALUE) SetupDiDestroyDeviceInfoList(devices); }
     } displays;
     if (displays.devices==INVALID_HANDLE_VALUE) throw NativeFg::Error("Cannot enumerate display devices");
+#ifdef LENS_FG_PROBES
+    // Opt in for isolated tests only. Leave normal startup on the stock path.
+    wchar_t value[2]{};
+    const bool testAda=GetEnvironmentVariableW(L"DLSS5IT_TEST_SM86_ADA",value,2)==1 && value[0]==L'1';
+#endif
     bool found=false;
     SP_DEVINFO_DATA info{};
     info.cbSize=sizeof(info);
@@ -38,7 +43,12 @@ bool needsCommunityExtension() {
         if (!read(SPDRP_HARDWAREID,id) || _wcsnicmp(id,nvidia.data(),nvidia.size())!=0 ||
             !read(SPDRP_DEVICEDESC,name)) continue;
         const auto rank=adapterPreference(0x10de,false,name);
-        if (rank==AdapterPreference::preferred) return false;
+        if (rank==AdapterPreference::preferred) {
+#ifdef LENS_FG_PROBES
+            if (testAda && std::wstring_view(name).find(L"GeForce RTX 40")!=std::wstring_view::npos) return true;
+#endif
+            return false;
+        }
         if (rank==AdapterPreference::fallback) found=true;
     }
     if (GetLastError()!=ERROR_NO_MORE_ITEMS) throw NativeFg::Error("Incomplete display device inventory");

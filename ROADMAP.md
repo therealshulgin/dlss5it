@@ -6,7 +6,7 @@
 
 Le [prototype Streamline](docs/DLSS-G.md) utilise la sortie de Direct. Le téléchargement de la 1.4.1 reste inchangé.
 
-- [x] Vérifier DLSS-G, Reflex et PCL sur le GPU de rendu. Afficher les facteurs fixes annoncés par le pilote, jusqu’à 6×. Sur la 4090 testée, seul le **2×** est disponible.
+- [x] Vérifier DLSS-G, Reflex et PCL sur le GPU de rendu. Afficher les facteurs fixes annoncés par le pilote, jusqu’à 6×. Sur la 4090 sans mod, seul le **2×** est disponible.
 - [x] Séparer l’interpolation locale du traitement NVIDIA. Compter les présentations du runtime après chaque image évaluée. Proposer le focus de la sortie par une action manuelle.
 - [x] Mesurer Orbit en capture Windows et en partage GPU avec le modèle réel. Tester le démarrage sans génération, la désactivation, la fermeture active, la réouverture et la perte du focus.
 - [x] Préparer un [kit autonome pour RTX 30](docs/DLSS-G.md) avec diagnostic sur mire, contrôle du moteur demandé et repli en l’absence de DLSS-G. Tester le kit sur la 4090.
@@ -16,6 +16,7 @@ Le [prototype Streamline](docs/DLSS-G.md) utilise la sortie de Direct. Le télé
 - [x] Préparer le [kit R3](docs/DLSS-G.md) avec cinq images supplémentaires autorisées et mesure automatique des facteurs fixes 2× à 6× proposés. Distinguer le plafond du SDK, la limite de configuration et les résultats de chaque facteur. Vérifier les trois séries sur 4090 sans SM86.
 - [x] [Mesurer la mire R3 sur la 3080 Laptop avec SM86](docs/VALIDATION.md#r3-3080). Tous les facteurs fixes de 2× à 6× atteignent 90 mesures exactes sur 90. Les deux derniers paliers donnent environ 121 présentations/s.
 - [x] [Valider Live sur la 3080 Laptop avec une passe DLSS5](docs/VALIDATION.md#r3-3080). Les cinq facteurs fixes atteignent 600 mesures exactes sur 600 au total en partage GPU et capture Windows. Le journal confirme le moteur DLSS-G fourni avec SM86.
+- [x] [Tester SM86 sur la 4090 de 2× à 6×](docs/VALIDATION.md#sm86-4090-focus). En plein écran sans bordure, la génération fonctionne avec le focus sur la sortie et revient à 1× dès que Gate Run reçoit le clavier. Résultat identique sur les deux captures Windows, y compris en maintenant les appels à Streamline.
 - [ ] Sur le portable, relever la fréquence de l’écran, varier la cadence d’entrée et passer à 1080p. Comparer la latence et le débit à 4×, 5× et 6×. Vérifier la perte et la reprise du focus et mesurer le coût du premier démarrage.
 - [ ] Tester séparément le MFG dynamique annoncé par le runtime R3 et comparer son comportement au 4× fixe lorsque la cadence source fluctue.
 - [ ] Évaluer les artefacts rapides, les transparences et le HUD sur une source qui continue en arrière-plan. Mesurer les images effectivement visibles et la latence avec et sans génération.

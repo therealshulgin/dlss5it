@@ -2,6 +2,32 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="sm86-4090-focus"></a>
+## RTX 4090 · SM86 et focus du jeu en plein écran
+
+**28 décembre 2026.** Sur cette machine, la génération NVIDIA de 2× à 6× fonctionne quand la sortie reçoit le clavier. Quand le jeu reprend le focus, Streamline revient à une présentation par entrée, même si la sortie reste au-dessus du jeu et continue de soumettre les images. Les cinq facteurs reviennent au niveau demandé dès que la sortie récupère le focus.
+
+**Configuration.** Windows 11, RTX 4090, pilote 621.01, HAGS actif, écran 3 840 × 2 160 à 60 Hz. Streamline 2.14.16 et SM86 0.4.3-bugfix2 du kit R3, moteur DLSS fourni avec le mod, qualité, preset A, cinq images supplémentaires autorisées. Le journal de chaque essai Live confirme `actual_sm=89`, `router=sm86`, `image=ptx_sm86`, 71 noyaux reconnus et le moteur embarqué 310.9.16.0. Aucun échec de création et arrêt propre. Le SDK annonce `dynamic=1`. Les essais portent sur les facteurs fixes. Le [témoin sans SM86](DLSS-G.md#matériel-et-mesures-sans-mod) plafonne à 2×.
+
+**[Banc plein écran](../tests/native_fg_focus.cpp).** Gate Run D3D12 tourne en pilotage automatique dans son propre processus, en plein écran sans bordure. Live traite le flux en 4K avec une passe du modèle DLSS5 310.8.0.0 et sans interpolation locale. Deux séries indépendantes utilisent Windows Graphics Capture. La première capture le moniteur en excluant la sortie. La seconde capture directement la fenêtre du jeu en laissant la sortie visible à la diffusion. Le banc vérifie la fenêtre de premier plan, la fenêtre active et le focus clavier de Windows. Il vérifie aussi la couverture de l’écran, le statut toujours au-dessus de la sortie et le passage du clic au centre par `WindowFromPoint`.
+
+Chaque cellule compte les présentations signalées par `slDLSSGGetState` pour **45 entrées distinctes** après au moins 12 images de chauffe. Les deux captures donnent les mêmes totaux, indiqués ici **pour chaque capture**.
+
+| Facteur demandé | Focus sur DLSS5IT | Focus sur Gate Run | Retour à DLSS5IT |
+|---|---:|---:|---:|
+| 2× | 90 | 45 | 90 |
+| 3× | 135 | 45 | 135 |
+| 4× | 180 | 45 | 180 |
+| 5× | 225 | 45 | 225 |
+| 6× | 270 | 45 | 270 |
+
+- **Soumissions maintenues.** Sur les dix phases avec le jeu actif, 450 calculs neuronaux, 450 soumissions à DLSS-G et 450 présentations signalées. Aucune présentation supplémentaire. Le journal de Streamline indique `dlfgPresent.cpp:2549[shouldInterpolate] DLSS-G disabled: window not focused` aux cinq paliers de chaque série. Aucune mesure invalide.
+- **Transitions.** Aucun redémarrage pendant les 30 fenêtres de mesure. Le générateur a été réactivé une fois entre deux fenêtres de mesure à 6× sur le moniteur. Une répétition à 6× sans réactivation sur tout le cycle confirme 270 → 45 → 270. L’essai préliminaire où Windows a refusé la restitution du focus a été exclu. Gate Run autorise désormais son lanceur de test à reprendre le focus à la fin de la phase de jeu.
+- **Témoin avec la logique habituelle de Live.** À 6× sur le moniteur, 270 présentations signalées avant et après le passage au jeu. Pendant le jeu, Live suspend les soumissions à DLSS-G mais réalise bien 45 inférences sur 45 entrées. Le compteur DLSS-G reste alors à zéro et ne mesure pas la sortie ordinaire.
+- **Mire D3D12 indépendante en 960 × 540.** Après 20 images de chauffe, 90 entrées par facteur donnent respectivement 180, 270, 360, 450 et 540 présentations avec le focus, contre 90 à chaque palier sans focus. Aucune erreur. Le journal SM86 compte 1 648 évaluations avec le focus et aucune sans focus, chauffe comprise.
+
+À 6× avec le focus sur la sortie, les 45 entrées prennent environ 4,50 s, soit 10 inférences/s et 60 présentations signalées/s. Avec le focus sur le jeu, les mêmes 45 entrées prennent environ 0,76 s. Le multiplicateur ne mesure ni les images distinctes vues sur la dalle ni la latence des commandes. Ces essais couvrent un jeu de test sans bordure et le chemin de capture utilisé pour la diffusion. Le plein écran exclusif, les jeux commerciaux et une session réelle de diffusion restent à vérifier.
+
 <a id="r3-3080"></a>
 ## RTX 3080 Laptop · R3 avec DLSS5 et SM86 en Live
 

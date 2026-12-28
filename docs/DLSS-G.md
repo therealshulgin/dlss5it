@@ -2,6 +2,8 @@
 
 **Prototype local sur Windows 11 x64.** La [version publique 1.4.1](../README.md) conserve son interpolateur D3D12. La branche `dev/native-dlssg` ajoute un moteur NVIDIA facultatif sur la sortie de DLSS5IT. Aucun composant n’est installé dans le jeu.
 
+**[RTX 4090 avec SM86 en plein écran](VALIDATION.md#sm86-4090-focus).** Sur le banc expérimental, les facteurs fixes 2× à 6× fonctionnent quand la sortie reçoit le clavier. Quand le jeu reprend le focus, Streamline revient à 1× même avec une sortie toujours au-dessus et les appels de génération maintenus. Pour jouer au clavier avec interpolation, choisir **GPU local** dans Direct.
+
 ## Kit R3 · Essai combiné de 2× à 6×
 
 **[Résultat sur la RTX 3080 Laptop](VALIDATION.md#r3-3080).** La mire, le partage GPU et la capture Windows confirment tous les facteurs fixes de 2× à 6× avec SM86. Sur Orbit en 960 × 540 avec une passe DLSS5, commencer à **4×**. Ce palier conserve 30 inférences/s pour environ 120 présentations signalées/s. Le 6× atteint le même débit avec 20 inférences/s. Vérifier la qualité, la latence et la cadence dans le jeu visé.
@@ -67,7 +69,7 @@ Pour reprendre un essai du premier kit, remplacer uniquement `native-fg-tests.ex
 
 **Le focus est déterminant.** Sur la configuration testée, donner le clavier à la sortie permet au moteur NVIDIA d’interpoler. Le jeu peut se mettre en pause ou ignorer ses commandes. Cliquer sur le jeu ou y revenir avec Alt + Tab suspend la génération native. Le traitement neuronal continue tant que le jeu fournit des images. Pour jouer au clavier, sélectionner **GPU local** dans la liste puis **Auto** ou un facteur de **2× à 6×**. Les deux moteurs sont exclusifs. Le budget MFG concerne le moteur local.
 
-## Matériel et mesures
+## Matériel et mesures sans mod
 
 Windows 11 x64, GeForce RTX 4090, pilote 621.01, écran 60 Hz. Le runtime [NVIDIA Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) signale une image intermédiaire au maximum, le MFG dynamique indisponible et un minimum de 100 pixels par axe. Le sélecteur affiche les facteurs fixes de 2× à `min(6, 1 + numFramesToGenerateMax)`. Seul **2×** a été validé. La version signée de `nvngx_dlssg.dll` fournie localement, 310.9.16.0, est identique à celle du SDK.
 
@@ -113,6 +115,39 @@ $sl = "$PWD/local/streamline-2.14.16/bin/x64"
 ```
 
 L’option `--1080p` agrandit la mire de 960 × 540 à 1 920 × 1 080. Le partage GPU republie sa texture pendant le redimensionnement. La capture Windows peut assurer la transition. Le test attend la reconnexion, puis exige que le chemin demandé reste actif durant toute la mesure. Définir `$env:DLSS5IT_SL_LOG = '1'` avant le lancement pour obtenir les messages détaillés de Streamline.
+
+### Reproduire le test de focus sur Ada avec SM86
+
+Le [banc de focus](../tests/native_fg_focus.cpp) demande un bureau disponible. Il ouvre Gate Run D3D12 sur l’écran principal en plein écran sans bordure et alterne le focus entre ce jeu de test et la sortie. Échap interrompt l’essai. L’application habituelle ne reprend jamais le focus automatiquement.
+
+1. Extraire une copie privée du kit R3 dans `runs/focus/SM86` avec le moteur embarqué et `MaxGeneratedFrames=5`. Ajouter le modèle privé dans `runs/focus/SM86/local/model/nvngx_dlssnr.dll`.
+2. Depuis la racine du dépôt, après la compilation **FG-Tests**, copier les binaires de test ci-dessous. Le dossier `Game` doit être neuf et ne contenir que Gate Run. La version d’origine du kit ne contient pas ce banc.
+3. Exécuter les essais un à un dans une nouvelle session PowerShell. Le chargement sur RTX 40 via `DLSS5IT_TEST_SM86_ADA` existe uniquement dans la compilation de test. L’option `--control` conserve le chargement SM86 mais rétablit la règle de pause habituelle de Live.
+
+```powershell
+$bin = "$PWD/build/FG-Tests/Release"
+$trial = "$PWD/runs/focus/SM86"
+$game = "$PWD/runs/focus/Game/GateRun12.exe"
+New-Item -ItemType Directory -Path "$PWD/runs/focus/Game" -ErrorAction Stop | Out-Null
+Copy-Item "$bin/GateRun12.exe" $game
+Copy-Item "$bin/native-fg-focus.exe","$bin/native-fg-tests.exe","$bin/lens-nvngx.dll" $trial
+Push-Location $trial
+try {
+    $env:DLSS5IT_TEST_SM86_ADA = '1'
+    $env:DLSS5IT_SL_LOG = '1'
+    .\native-fg-tests.exe --report-only
+    .\native-fg-tests.exe "$trial/local/streamline-2.14.16/bin/x64" --background *> ../pattern-background.log
+    .\native-fg-focus.exe $game *> ../monitor-all.log
+    .\native-fg-focus.exe $game --window *> ../window-all.log
+    .\native-fg-focus.exe $game --6x --control *> ../monitor-control.log
+    .\native-fg-focus.exe $game --6x *> ../monitor-repeat.log
+} finally {
+    Remove-Item Env:DLSS5IT_TEST_SM86_ADA,Env:DLSS5IT_SL_LOG -ErrorAction SilentlyContinue
+    Pop-Location
+}
+```
+
+Lire les lignes `factor=` et le journal SM86 du processus correspondant. Le banc exige que le jeu ait réellement le focus pendant la phase `game`. Il maintient les soumissions uniquement pour ce jeu et cette sortie plein écran. `ONE_TO_ONE` indique une présentation par soumission, `GENERATED` confirme le facteur et `APP_PAUSED` indique que Live a interrompu les soumissions. Un test terminé avec succès peut donc constater une absence de génération en jeu. `--window` choisit la capture de fenêtre utilisée en diffusion, sans lancer de client distant.
 
 ## Fonctionnement et limites
 

@@ -84,6 +84,10 @@ struct Viewport {
     bool full = false;
     bool streaming = false;
     bool preferDirect = true;
+#if defined(LENS_STUDIO_PROBES) && defined(LENS_DLSSG)
+    // The focus probe owns this second process. Never accept arbitrary background apps.
+    HWND testFocusPeer = nullptr;
+#endif
 };
 struct FrameSample {
     uint64_t frame, dropped, tick;
@@ -152,6 +156,9 @@ struct Status {
     unsigned nativeActive = 1, nativeReportedExtraLimit = 0;
     bool nativeDynamic = false;
     uint64_t nativeFrames = 0, nativePresented = 0, nativeExact = 0, nativeInvalid = 0;
+#ifdef LENS_STUDIO_PROBES
+    uint64_t nativePeerFrames = 0, nativeStarts = 0;
+#endif
     std::string nativeError;
 #endif
     unsigned vram = 0;

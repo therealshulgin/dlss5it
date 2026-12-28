@@ -34,6 +34,7 @@ static_assert(sizeof(Frame)==64);
 // The game knows only its own Present timestamps, never the capture path.
 bool measuring=false;
 bool automatic=false;
+DWORD focusTestOwner=0;
 #ifdef GATE_VULKAN
 bool mailbox=false;
 UINT mailboxFps=60;
@@ -297,6 +298,10 @@ void fullscreen(HWND win) {
 LRESULT CALLBACK events(HWND win,UINT msg,WPARAM key,LPARAM data) {
     if (msg==WM_APP+124 && measuring && key<65536) return LRESULT(presented[key]);
     if (msg==WM_APP+125 && measuring) return gameQueueLength();
+    // In the cooperative focus experiment only, let the launching test
+    // restore its own output after the game-focused segment.
+    if (msg==WM_APP+126 && focusTestOwner && GetForegroundWindow()==win)
+        return AllowSetForegroundWindow(focusTestOwner);
     if (msg==WM_DESTROY) { PostQuitMessage(0); return 0; }
     if (msg==WM_DPICHANGED && (GetWindowLongPtrW(win,GWL_STYLE)&WS_OVERLAPPEDWINDOW)) {
         const auto& r=*reinterpret_cast<const RECT*>(data);
@@ -336,7 +341,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int) try {
         mailboxFps=UINT(fps);
     }
 #endif
-    automatic=measuring || std::wstring_view(args)==L"--test";
+    constexpr std::wstring_view focusPrefix=L"--focus-test=";
+    if (std::wstring_view(args).starts_with(focusPrefix)) {
+        wchar_t* end=nullptr;
+        focusTestOwner=wcstoul(args+focusPrefix.size(),&end,10);
+        if (!focusTestOwner || focusTestOwner==ASFW_ANY || *end) return 2;
+    }
+    automatic=measuring || focusTestOwner || std::wstring_view(args)==L"--test";
     WNDCLASSW cls{};
     cls.hInstance=instance;
     cls.lpszClassName=L"DLSS5IT.Source";

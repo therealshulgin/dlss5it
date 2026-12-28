@@ -657,9 +657,19 @@ struct Studio::Worker {
         return stabilizer.output();
     }
 
+#ifdef LENS_DLSSG
+    bool hasPresentationFocus() const {
+        const auto foreground=GetForegroundWindow();
+#ifdef LENS_STUDIO_PROBES
+        if (port.full && port.testFocusPeer && foreground==port.testFocusPeer) return true;
+#endif
+        return foreground && foreground==port.window;
+    }
+#endif
+
     void capture() {
 #ifdef LENS_DLSSG
-        if (!port.window || port.dragging || port.paused || GetForegroundWindow()!=port.window)
+        if (!port.window || port.dragging || port.paused || !hasPresentationFocus())
             pauseNative();
 #endif
         if (!port.window || port.dragging) { resetLive = true; return; }
@@ -827,7 +837,7 @@ struct Studio::Worker {
 #ifdef LENS_DLSSG
         const bool selected=config.nativeMultiplier>1;
         const bool eligible=selected && native && moving && config.nativeMultiplier<=native->maximum()
-            && native->minimumDimension()<=std::min(w,h) && GetForegroundWindow()==port.window;
+            && native->minimumDimension()<=std::min(w,h) && hasPresentationFocus();
         if (!eligible || resized || resetLive || config.nativeMultiplier!=nativeMode) pauseNative();
         const bool wantNative=eligible && nativeFailure.empty();
         ID3D12Resource* fgMap=nullptr;
@@ -1013,6 +1023,9 @@ struct Studio::Worker {
             if (nativeMode==1) {
                 native->enable(config.nativeMultiplier,autoScale);
                 nativeMode=config.nativeMultiplier;
+#ifdef LENS_STUDIO_PROBES
+                ++s.nativeStarts;
+#endif
             }
             native->begin();
             nativeDepth.record(batch,raw,fgMap);
@@ -1163,6 +1176,9 @@ struct Studio::Worker {
             // or cancel out missing and oversized presentation counts.
             if (presented) {
                 ++s.nativeFrames;
+#ifdef LENS_STUDIO_PROBES
+                if (port.testFocusPeer && GetForegroundWindow()==port.testFocusPeer) ++s.nativePeerFrames;
+#endif
                 s.nativePresented+=report.presented;
                 s.nativeExact+=(report.presented==nativeMode);
             }
