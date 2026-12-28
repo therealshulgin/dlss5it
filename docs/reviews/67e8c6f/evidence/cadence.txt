@@ -1,0 +1,72 @@
+Begin connect producer divisor=1
+GPU Orbit 1920x1080
+Begin reference producer divisor=1
+reference n=100 passes=1 target=0 modelWidth=1920-1920 evaluations=100 reused=0 generated=0 dropped=0 inputHz=58.80 submitHz=58.80 gpuAvg=4.629 gpuP50=4.507 gpuP95=6.183 synthesisAvg=0.000 ageP50=6.000 ageP95=7.732
+Begin adaptive producer divisor=1
+adaptive n=210 passes=4 target=120 modelWidth=960-1920 evaluations=840 reused=0 generated=0 dropped=5 inputHz=58.97 submitHz=58.97 gpuAvg=11.863 gpuP50=11.763 gpuP95=15.197 synthesisAvg=0.000 ageP50=14.755 ageP95=31.725
+Begin half producer divisor=1
+half n=100 passes=1 target=0 modelWidth=1920-1920 evaluations=50 reused=50 generated=0 dropped=0 inputHz=60.18 submitHz=60.18 gpuAvg=2.342 gpuP50=0.151 gpuP95=4.936 synthesisAvg=0.011 ageP50=3.899 ageP95=7.491
+Begin pressure producer divisor=1
+pressure n=16 passes=1 target=0 modelWidth=1920-1920 evaluations=16 reused=0 generated=0 dropped=0 inputHz=60.26 submitHz=60.26 gpuAvg=4.289 gpuP50=4.159 gpuP95=5.669 synthesisAvg=0.000 ageP50=5.640 ageP95=7.373
+Begin 2x producer divisor=2
+2x n=36 passes=1 target=0 modelWidth=1920-1920 evaluations=36 reused=0 generated=35 dropped=0 inputHz=29.98 submitHz=59.11 gpuAvg=4.618 gpuP50=4.456 gpuP95=6.389 synthesisAvg=0.034 ageP50=23.954 ageP95=25.660
+Begin 3x producer divisor=3
+3x n=16 passes=1 target=0 modelWidth=1920-1920 evaluations=16 reused=0 generated=32 dropped=0 inputHz=19.98 submitHz=59.94 gpuAvg=4.482 gpuP50=4.228 gpuP95=6.064 synthesisAvg=0.069 ageP50=40.005 ageP95=41.871
+Begin 4x producer divisor=4
+4x n=16 passes=1 target=0 modelWidth=1920-1920 evaluations=16 reused=0 generated=47 dropped=0 inputHz=14.99 submitHz=58.96 gpuAvg=4.851 gpuP50=4.687 gpuP95=6.515 synthesisAvg=0.101 ageP50=57.040 ageP95=58.712
+Begin 5x producer divisor=5
+5x n=16 passes=1 target=0 modelWidth=1920-1920 evaluations=16 reused=0 generated=62 dropped=0 inputHz=12.00 submitHz=58.40 gpuAvg=4.566 gpuP50=4.213 gpuP95=6.068 synthesisAvg=0.131 ageP50=73.053 ageP95=74.255
+Begin 6x producer divisor=6
+6x n=16 passes=1 target=0 modelWidth=1920-1920 evaluations=16 reused=0 generated=77 dropped=0 inputHz=9.95 submitHz=58.36 gpuAvg=4.707 gpuP50=4.546 gpuP95=6.169 synthesisAvg=0.162 ageP50=89.703 ageP95=92.257
+Begin combined producer divisor=3
+combined n=36 passes=1 target=60 modelWidth=1680-1680 evaluations=18 reused=18 generated=72 dropped=0 inputHz=19.95 submitHz=59.85 gpuAvg=2.244 gpuP50=0.253 gpuP95=5.431 synthesisAvg=0.080 ageP50=38.147 ageP95=41.707
+Begin bypass producer divisor=3
+bypass n=16 passes=0 target=60 modelWidth=1920-1920 evaluations=0 reused=0 generated=0 dropped=0 inputHz=19.97 submitHz=19.97 gpuAvg=0.030 gpuP50=0.028 gpuP95=0.035 synthesisAvg=0.000 ageP50=0.856 ageP95=2.439
+Begin enabled producer divisor=3
+enabled n=16 passes=1 target=60 modelWidth=1680-1680 evaluations=8 reused=8 generated=32 dropped=0 inputHz=19.92 submitHz=59.75 gpuAvg=2.138 gpuP50=0.253 gpuP95=4.284 synthesisAvg=0.080 ageP50=37.080 ageP95=40.738
+Begin freeze producer divisor=3
+Begin held producer divisor=3
+Begin comparison producer divisor=3
+comparison n=16 passes=2 target=60 modelWidth=1680-1680 evaluations=32 reused=0 generated=0 dropped=0 inputHz=19.93 submitHz=19.93 gpuAvg=7.595 gpuP50=7.194 gpuP95=9.563 synthesisAvg=0.000 ageP50=10.070 ageP95=12.404
+Begin resumed producer divisor=3
+resumed n=16 passes=1 target=60 modelWidth=1680-1680 evaluations=8 reused=8 generated=32 dropped=0 inputHz=19.78 submitHz=59.34 gpuAvg=2.226 gpuP50=0.251 gpuP95=5.766 synthesisAvg=0.080 ageP50=37.409 ageP95=44.062
+Begin auto producer divisor=2
+auto n=70 passes=1 target=0 modelWidth=1920-1920 evaluations=70 reused=0 generated=62 dropped=0 inputHz=29.77 submitHz=56.52 gpuAvg=4.447 gpuP50=4.299 gpuP95=6.215 synthesisAvg=0.031 ageP50=24.061 ageP95=25.688
+Begin windows producer divisor=1
+windows n=16 passes=1 target=60 modelWidth=1920-1920 evaluations=8 reused=8 generated=0 dropped=0 inputHz=61.06 submitHz=61.06 gpuAvg=1.918 gpuP50=0.101 gpuP95=3.748 synthesisAvg=0.014 ageP50=-7.395 ageP95=-0.689
+Begin crop producer divisor=2
+crop n=16 passes=2 target=0 modelWidth=1792-1792 evaluations=16 reused=8 generated=16 dropped=0 inputHz=30.69 submitHz=61.39 gpuAvg=3.900 gpuP50=0.183 gpuP95=7.866 synthesisAvg=0.044 ageP50=20.797 ageP95=30.739
+Begin full-stream producer divisor=2
+full-stream n=16 passes=2 target=0 modelWidth=1920-1920 evaluations=16 reused=8 generated=16 dropped=0 inputHz=30.58 submitHz=61.17 gpuAvg=4.378 gpuP50=0.201 gpuP95=10.298 synthesisAvg=0.049 ageP50=20.627 ageP95=30.487
+Begin manual producer divisor=1
+manual n=16 passes=1 target=0 modelWidth=1920-1920 evaluations=16 reused=0 generated=0 dropped=0 inputHz=60.20 submitHz=60.20 gpuAvg=4.282 gpuP50=4.173 gpuP95=5.946 synthesisAvg=0.000 ageP50=5.853 ageP95=7.161
+Begin slow producer divisor=1
+slow n=100 passes=5 target=0 modelWidth=1920-1920 evaluations=500 reused=0 generated=0 dropped=64 inputHz=36.54 submitHz=36.54 gpuAvg=20.838 gpuP50=20.297 gpuP95=25.253 synthesisAvg=0.000 ageP50=34.857 ageP95=44.886
+   corrected=0 cancelled=0 correctionAgeP50=0.000 afterAcquire=26.125/30.892
+Begin fast producer divisor=1
+   first verified correction after warmup at 1094 ms
+fast n=100 passes=5 target=0 modelWidth=1920-1920 evaluations=245 reused=97 generated=0 dropped=0 inputHz=60.20 submitHz=60.20 gpuAvg=0.144 gpuP50=0.147 gpuP95=0.156 synthesisAvg=0.025 ageP50=2.888 ageP95=6.818
+   corrected=97 cancelled=0 correctionAgeP50=34.042 afterAcquire=2.208/5.913
+Begin low-rate producer divisor=2
+   first verified correction after warmup at 656 ms
+low-rate n=60 passes=1 target=0 modelWidth=1920-1920 evaluations=60 reused=60 generated=0 dropped=0 inputHz=29.99 submitHz=29.99 gpuAvg=0.150 gpuP50=0.148 gpuP95=0.158 synthesisAvg=0.022 ageP50=1.793 ageP95=3.638
+   corrected=60 cancelled=0 correctionAgeP50=33.359 afterAcquire=1.404/3.248
+Begin budgeted producer divisor=2
+   first verified correction after warmup at 656 ms
+budgeted n=60 passes=1 target=0 modelWidth=1920-1920 evaluations=60 reused=60 generated=58 dropped=0 inputHz=30.03 submitHz=59.03 gpuAvg=0.268 gpuP50=0.268 gpuP95=0.274 synthesisAvg=0.057 ageP50=19.249 ageP95=20.704
+   corrected=60 cancelled=0 correctionAgeP50=33.394 afterAcquire=18.897/19.809
+Begin detached-wgc producer divisor=2
+   first verified correction after warmup at 656 ms
+detached-wgc n=16 passes=1 target=0 modelWidth=1920-1920 evaluations=16 reused=16 generated=0 dropped=0 inputHz=60.49 submitHz=60.49 gpuAvg=0.211 gpuP50=0.212 gpuP95=0.214 synthesisAvg=0.024 ageP50=-8.710 ageP95=-4.947
+   corrected=16 cancelled=0 correctionAgeP50=16.667 afterAcquire=3.991/5.679
+Begin detached-crop producer divisor=2
+   first verified correction after warmup at 656 ms
+detached-crop n=16 passes=1 target=0 modelWidth=1792-1792 evaluations=16 reused=16 generated=0 dropped=0 inputHz=30.12 submitHz=30.12 gpuAvg=0.199 gpuP50=0.200 gpuP95=0.205 synthesisAvg=0.023 ageP50=5.344 ageP95=7.580
+   corrected=16 cancelled=0 correctionAgeP50=33.301 afterAcquire=4.874/7.150
+Begin detached-full producer divisor=2
+   first verified correction after warmup at 657 ms
+detached-full n=16 passes=1 target=0 modelWidth=1920-1920 evaluations=16 reused=16 generated=0 dropped=0 inputHz=29.95 submitHz=29.95 gpuAvg=0.217 gpuP50=0.216 gpuP95=0.227 synthesisAvg=0.027 ageP50=5.032 ageP95=6.528
+   corrected=16 cancelled=0 correctionAgeP50=33.350 afterAcquire=4.612/6.174
+Begin restore producer divisor=1
+restore n=16 passes=1 target=0 modelWidth=1920-1920 evaluations=16 reused=0 generated=0 dropped=0 inputHz=60.38 submitHz=60.38 gpuAvg=4.698 gpuP50=4.650 gpuP95=6.125 synthesisAvg=0.000 ageP50=6.079 ageP95=8.049
+OK

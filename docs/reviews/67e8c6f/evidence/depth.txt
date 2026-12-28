@@ -1,0 +1,39 @@
+depth range=0.225781..0.777649
+depth range=0.225781..0.777649
+reset estimated-vs-flat MAE=0 max=0 changed_RGB8=0 restored-vs-flat MAE=0
+pan estimated-vs-flat MAE=0 max=0 changed_RGB8=0 restored-vs-flat MAE=0
+reset combined depth + NR: one submission, identical map and FP16 output
+pan combined depth + NR: one submission, identical map and FP16 output
+occlusion estimated-vs-flat frames=6 MAE=0 max=0 changed_RGB8=0/1572864
+occlusion known-vs-flat frames=6 MAE=0 max=0 changed_RGB8=0/1572864
+occlusion restored-vs-flat frames=6 MAE=0 max=0 changed_RGB8=0/1572864
+parallax style=0 mask=1 known-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=0 mask=1 reversed-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=0 mask=1 estimated-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=0 mask=1 no-history-vs-flat frames=8 MAE=0.00616772 max=0.353516 changed_RGB8=1753206/2097152
+parallax style=0 mask=1 restored-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=0 mask=0 known-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=0 mask=0 reversed-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=0 mask=0 estimated-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=0 mask=0 no-history-vs-flat frames=8 MAE=0.00578688 max=0.379395 changed_RGB8=1752436/2097152
+parallax style=0 mask=0 restored-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=1 mask=1 known-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=1 mask=1 reversed-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=1 mask=1 estimated-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=1 mask=1 no-history-vs-flat frames=8 MAE=0.00825666 max=0.261719 changed_RGB8=1809060/2097152
+parallax style=1 mask=1 restored-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=1 mask=0 known-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=1 mask=0 reversed-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=1 mask=0 estimated-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=1 mask=0 no-history-vs-flat frames=8 MAE=0.0077485 max=0.305664 changed_RGB8=1805581/2097152
+parallax style=1 mask=0 restored-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=2 mask=1 known-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=2 mask=1 reversed-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=2 mask=1 estimated-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=2 mask=1 no-history-vs-flat frames=8 MAE=0.0108457 max=0.340332 changed_RGB8=1806128/2097152
+parallax style=2 mask=1 restored-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=2 mask=0 known-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=2 mask=0 reversed-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=2 mask=0 estimated-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152
+parallax style=2 mask=0 no-history-vs-flat frames=8 MAE=0.0111155 max=0.382324 changed_RGB8=1808133/2097152
+parallax style=2 mask=0 restored-vs-flat frames=8 MAE=0 max=0 changed_RGB8=0/2097152

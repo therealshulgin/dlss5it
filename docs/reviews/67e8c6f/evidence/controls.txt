@@ -1,0 +1,32 @@
+--design-test rc=0
+Enabled all, HUD drag OK 0.0693916 0.73891 0.319629 0.918885
+Disabled all, effect still active
+French selected by click and restored, 7 passes retained
+English selected by click and restored, 7 passes retained
+French Model reset with effect disabled, profile and capture mode preserved
+Effect binding via button, Escape, idle release and reset OK
+Compact panel auto=1 half=1 target=120 mfg=6
+Compact Auto scale, Half Rate, 120 FPS and 6x selected independently
+Compact async GPU, estimated depth, timing graph, CSV export and close OK
+Compact decoupled rendering, Half Rate suspension, MFG budget on/off and sync fallback OK
+PASS
+--profile-test rc=0
+Saved slot=0
+Saved slot=1
+Saved slot=2
+Last session mode=0 rect=43,51,474,328 passes=17
+Last session mode=1 rect=43,51,474,328 passes=17
+Last session mode=2 rect=43,51,474,328 passes=17
+Loaded slot=0 passes=3 extended=0
+Loaded slot=1 passes=4 extended=0
+Loaded slot=2 passes=100 extended=1
+App identity, opt-in, recall, title change, global isolation and unlink OK
+All three slots survived auto-save. Capture stayed off.
+OK
+PASS both
+PASS adapter
+PASS model
+PASS retry
+PASS broken
+PASS ready
+PASS mixed

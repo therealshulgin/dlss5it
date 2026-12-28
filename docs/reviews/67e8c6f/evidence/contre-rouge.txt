@@ -1,0 +1,24 @@
+67e8c6f / Windows x64 / MSVC 2022 Release / LENS_OPTICAL=1 / render.lib + images.lib
+R1-R3, XR1-XR3, C1 = Studio, GPU D3D12 hors écran, entrée et modèle synthétiques, présentateur en mémoire.
+C2 = D3D11 dans un processus, deux périphériques, fenêtre de messages seule.
+Rejeu du banc rouge isolé, code de sortie 0
+probe.cpp
+R1 sharedFlag=0 detached=1 target=1 empty_polls>=140 report_rows=0 state_gen=0 first=1 corrected=1 same_preview=1 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R1 sharedFlag=1 detached=1 target=1 empty_polls>=140 report_rows=0 state_gen=0 first=1 corrected=1 same_preview=1 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R1 sharedFlag=0 detached=0 target=1 empty_polls>=140 report_rows=0 state_gen=0 first=1 corrected=0 same_preview=1 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R2 sharedFlag=0 async=0 mfg=1 idle_polls>=140 attempts=2 accepted=1 accepted_pixel=64 last_presented=0 corrected=1 passes=1 refresh_pixel=91 refresh_passes=1
+R2 sharedFlag=1 async=1 mfg=6 idle_polls>=140 attempts=2 accepted=1 accepted_pixel=64 last_presented=0 corrected=1 passes=1 refresh_pixel=91 refresh_passes=1
+R3 budget_change=0 sink_ok=20 report_ok=20 sink_intermediate=15 state_generated=15 report_generated=15 state_cancelled=5 rows_cancelled=5 passes=5 rows_passes=5
+R3 budget_change=1 sink_ok=17 report_ok=16 sink_intermediate=12 state_generated=12 report_generated=11 state_cancelled=8 rows_cancelled=4 passes=6 rows_passes=5
+C1 chain=100 guarded_64x64=raw resumed_pixel=92 freeze=0 steps=2 closed=1
+C1 chain=100 guarded_64x64=raw resumed_pixel=92 freeze=1 steps=3 closed=1
+C2 d3d11=two_devices pending=1 consumed=0 duplicate=rejected missed=1 resize=128->160 old_invalid=1 new_ok=1
+
+Variantes bleues, code de sortie 0
+variants.cpp
+XR1 change_preference=0 polls>=180 passes=3 async=1 series=0 old_preview=1 first=1 corrected=1 state_gen=0 livePasses=3 inferences=3 resumed_gen=7 resumed_pixel=96
+XR1 change_preference=1 polls>=180 passes=3 async=1 series=0 old_preview=0 first=0 corrected=0 state_gen=0 livePasses=3 inferences=3 resumed_gen=7 resumed_pixel=96
+XR2 refused_exact=0 polls>=180 passes=3 attempts=2 accepted=2 sink_pixel=93 preview_pixel=93 presented=1 corrected=1 hide_preview_pixel=93 final_passes=3
+XR2 refused_exact=1 polls>=180 passes=3 attempts=2 accepted=1 sink_pixel=64 preview_pixel=93 presented=0 corrected=1 hide_preview_pixel=93 final_passes=3
+XR3 mfg=4 hold=2 budget=100->100 distinct=5 rows=5 last_series_changed=0 accepted_gap=0 generated_gap=0 cancelled_gap=0 passes_gap=0 status_passes=15 sink_pixel=105
+XR3 mfg=4 hold=2 budget=100->8 distinct=5 rows=5 last_series_changed=1 accepted_gap=2 generated_gap=2 cancelled_gap=1 passes_gap=3 status_passes=18 sink_pixel=108

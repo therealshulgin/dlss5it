@@ -1,0 +1,15 @@
+revision=67e8c6f16c5e622a1f82976a0819b25c5d78a739 baseline=v1.3 HEAD=f137f54 diff_67e8c6f_src_tests=empty
+toolchain=MSVC_2022_x64 release=MD,O2,cpp20,LENS_OPTICAL=1 libs=render,images
+R1-R3,C1=Studio synthetic_source synthetic_model real_d3d12 synthetic_sink sharedFlag=branch_only
+C2=real_feed_D3D11 same_process message_only_window synthetic_textures
+command=docs/reviews/67e8c6f/probes/rouge/replay.ps1 exit=0
+R1 sharedFlag=0 detached=1 target=1 empty_polls>=140 report_rows=0 state_gen=0 first=1 corrected=1 same_preview=1 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R1 sharedFlag=1 detached=1 target=1 empty_polls>=140 report_rows=0 state_gen=0 first=1 corrected=1 same_preview=1 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R1 sharedFlag=0 detached=0 target=1 empty_polls>=140 report_rows=0 state_gen=0 first=1 corrected=0 same_preview=1 refresh_first=0 resumed_gen=1 resumed_pixel=92
+R2 sharedFlag=0 async=0 mfg=1 idle_polls>=140 attempts=2 accepted=1 accepted_pixel=64 last_presented=0 corrected=1 passes=1 refresh_pixel=91 refresh_passes=1
+R2 sharedFlag=1 async=1 mfg=6 idle_polls>=140 attempts=2 accepted=1 accepted_pixel=64 last_presented=0 corrected=1 passes=1 refresh_pixel=91 refresh_passes=1
+R3 budget_change=0 sink_ok=20 report_ok=20 sink_intermediate=15 state_generated=15 report_generated=15 state_cancelled=5 rows_cancelled=5 passes=5 rows_passes=5
+R3 budget_change=1 sink_ok=16 report_ok=15 sink_intermediate=11 state_generated=11 report_generated=10 state_cancelled=9 rows_cancelled=5 passes=6 rows_passes=5
+C1 chain=100 guarded_64x64=raw resumed_pixel=92 freeze=0 steps=2 closed=1
+C1 chain=100 guarded_64x64=raw resumed_pixel=92 freeze=1 steps=3 closed=1
+C2 d3d11=two_devices pending=1 consumed=0 duplicate=rejected missed=1 resize=128->160 old_invalid=1 new_ok=1

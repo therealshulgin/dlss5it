@@ -2,7 +2,9 @@
 
 **Point de reprise du 28 décembre 2026.** La branche locale `dev/1.4` contient la préversion **1.4**. Le dernier changement du moteur est `67e8c6f`. La version publique de référence reste `v1.3` (`3730237`). La 1.4 reste locale, sans publication GitHub.
 
-**Prochaine étape prévue — [revue adverse de la 1.4](ROADMAP.md#revue-1-4).** Elle n’a pas commencé. Comparer `v1.3..67e8c6f` pour couvrir toute la préversion, y compris les fonctions antérieures au découplage. Le [rapport du 27 décembre](docs/reviews/2d2b5da/README.md) porte sur une révision antérieure. Ses [correctifs et tests](docs/VALIDATION.md#stabilite) servent de référence pour les régressions.
+**[Revue adverse terminée](docs/reviews/67e8c6f/README.md) sur `v1.3..67e8c6f`.** Deux examens indépendants et deux contre-revues. Les [essais avant/après](docs/reviews/67e8c6f/essais.md) modifient seulement des copies sous `build/`. Le moteur et les tests existants restent inchangés. Le [rapport du 27 décembre](docs/reviews/2d2b5da/README.md) et ses [correctifs](docs/VALIDATION.md#stabilite) concernent la révision précédente.
+
+**Prochaine étape — [correctifs de la 1.4](ROADMAP.md#revue-1-4).** Commencer par le raccourci global écrasé en cas de conflit (B4), le témoin ON sur la source brute (B2) et les petits mobiles en diagonale (B1). Les deux variantes du shader laissent des erreurs. Puis traiter le premier usage de l’interpolation (A1), le p50 d’âge incluant les captures brutes (B3) et l’état périmé pendant l’attente d’une nouvelle cible (R1). R3 et B5 décrivent une même limite du CSV. Le refus temporaire R2 reste à établir sur DXGI réel.
 
 ## Où reprendre
 
@@ -34,4 +36,4 @@ cmake --build build/1.4-Local --config Release --parallel 1
 - [Orbit à cinq passes](docs/CADENCE.md#validation-14) — le modèle a terminé 50 calculs pour 100 captures corrigées. Les 60,15 captures/s mesurées décrivent le débit du lecteur.
 - [THE FINALS](docs/LATENCE.md#jeux-reels) — les essais visibles en suivi Windows précèdent le découplage. La prochaine comparaison en jeu se fera à 50 % sur la même sortie 4K, sans changer les réglages du jeu, avec les phases `off,50,decoupled,budget`. La qualité en mouvement, le bureau distant et les écrans rapides restent à qualifier.
 
-Après la revue et les corrections confirmées, reprendre les [jalons](ROADMAP.md#v2) 1.6 à 1.8. Le lot 1.5 reste écarté. La partie D3D12 de la 1.7 est déjà en essai dans la 1.4.
+Après correction et revalidation de la 1.4, reprendre les [jalons](ROADMAP.md#v2) 1.6 à 1.8. Le lot 1.5 reste écarté. La partie D3D12 de la 1.7 est déjà en essai dans la 1.4.

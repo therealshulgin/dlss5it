@@ -6,7 +6,9 @@
 
 ## 1.4 · État des contrôles locaux
 
-**Référence pour la [prochaine revue adverse](../ROADMAP.md#revue-1-4) — `67e8c6f`, 28 décembre 2026.** Les contrôles ci-dessous précèdent la contre-revue. Les essais sur THE FINALS ont été réalisés avant l’intégration du rendu découplé.
+**[Revue contradictoire du 28 décembre 2026](reviews/67e8c6f/README.md) sur `v1.3..67e8c6f`.** La compilation isolée a réussi les [20 tests CTest dont 11 GPU](reviews/67e8c6f/evidence/ctest.txt), les [essais du panneau, des profils et des DLL](reviews/67e8c6f/evidence/controls.txt), la [profondeur](reviews/67e8c6f/evidence/depth.txt) et la [cadence sur Orbit](reviews/67e8c6f/evidence/cadence.txt). Les sondes complémentaires ont isolé six points à corriger. Les [essais sur copies](reviews/67e8c6f/essais.md) n’ont pas modifié le produit.
+
+En partage GPU à cinq passes, la série de revue a obtenu 97 captures corrigées sur 100. Le p50 d’âge de cette série inclut les trois brutes avec un âge de zéro (B3). Ne pas l’utiliser comme médiane des corrections. Les séries antérieures entièrement corrigées restent interprétables. Le pic à froid A1 concerne le travailleur hors écran avec modèle de substitution. Les contrôles de référence ci-dessous précèdent la contre-revue. Les essais sur THE FINALS ont été réalisés avant l’intégration du rendu découplé.
 
 Deux compilations x64 Release sous MSVC avec NGX, Studio, Optical Flow, Vulkan et l’extension ReShade. La compilation de test active `BUILD_TESTING`. La compilation à essayer dans `build/1.4-Local/Release` le désactive. Les binaires et le modèle restent hors Git.
 

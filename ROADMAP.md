@@ -10,14 +10,16 @@ La [1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) reste la v
 
 <a id="revue-1-4"></a>
 
-### Prochaine étape · Revue adverse de la 1.4
+### Revue adverse terminée · Correctifs de la 1.4 à faire
 
-**Prévue, non démarrée.** La révision à examiner est `67e8c6f` sur `dev/1.4`. Le périmètre couvre les changements depuis `v1.3` et leurs interactions avec les trois modes de Direct. La [mémoire de travail](MEMORY.md) indique les builds disponibles. Les [résultats de validation](docs/VALIDATION.md#version-1-4) servent de témoins.
+**28 décembre 2026.** Les deux examens indépendants et les deux contre-revues sur `v1.3..67e8c6f` sont terminés. L’[arbitrage](docs/reviews/67e8c6f/README.md) retient cinq défauts de fonctionnement ou de mesure et un à-coup de première interpolation. Les [variantes testées](docs/reviews/67e8c6f/essais.md) restent isolées du produit. Garder la 1.4 locale pendant les corrections.
 
-1. **Deux examens indépendants.** Les équipes rouge et bleue cherchent chacune des défauts reproductibles. La rouge commence par la capture, la concurrence et le cycle de vie GPU. La bleue commence par la fidélité des pixels, les compteurs, les commandes et la récupération après erreur.
-2. **Une preuve par constat.** Consigner la révision, le chemin de capture, la configuration, les étapes, le résultat attendu, le résultat observé et un témoin. Joindre un test minimal ou une mesure vérifiable, puis proposer un correctif et un test de non-régression. Garder les hypothèses non reproduites dans une liste distincte.
-3. **Contre-revue croisée.** Chaque équipe reproduit les constats de l’autre et varie au moins une condition pertinente. Documenter les contre-exemples et les limites de chaque preuve.
-4. **Arbitrage.** Fusionner les doublons, classer les constats comme confirmés, réfutés ou indéterminés et prioriser les corrections selon leur impact. Conserver les rapports, contre-avis et preuves expurgées sous `docs/reviews/67e8c6f/` lors de la revue. Laisser intacte [la revue précédente](docs/reviews/2d2b5da/README.md).
+1. **Commandes et état affiché.** Préserver le raccourci global après un conflit de profil et une relance (B4). Réserver le témoin ON à un rendu effectivement corrigé en découplé, sans éteindre les métriques indépendantes (B2).
+2. **Fidélité des images générées.** Conserver les carrés de 8 × 8 en diagonale à pleine et demi-grille (B1). Couvrir les fractions 2× à 6×, les zones du HUD, les détails fixes et le coût GPU. Les deux essais partiels échouent encore à 4×.
+3. **Cadence et mesures.** Sortir la préparation de la première interpolation du chemin d’affichage et mesurer aussi le démarrage (A1). Calculer l’âge sur les seules captures corrigées, zéros exacts inclus, avec couverture et valeur absente sur bloc brut (B3).
+4. **Changement de source.** Publier l’attente de la nouvelle génération avant réception de sa première image (R1). Vérifier la reprise et intégrer les six reproductions aux tests permanents. Rejouer les [contrôles de référence](docs/VALIDATION.md#version-1-4), puis vérifier les trois modes visibles, le bureau distant et le jeu réel.
+
+**À suivre séparément.** R3 et B5 relèvent du même périmètre de comptage. Si l’on veut reconstituer chaque envoi, conserver à part les événements des paires interrompues. Pour R2, obtenir un statut temporaire réel de présentation avant de changer la logique de reprise. Les [preuves antérieures](docs/reviews/2d2b5da/README.md) restent archivées.
 
 | À éprouver en priorité | Comportement attendu |
 |---|---|
@@ -64,7 +66,7 @@ Après la 1.4, reprendre la **1.6**, achever les comparaisons de la **1.7**, pui
 
 | Jalon | Périmètre | Condition pour la suite |
 |---|---|---|
-| **1.4 · Latence et profondeur** | Producteur Orbit cadencé et rendu découplé intégrés. Reste à isoler l’attente avant acquisition Windows et à vérifier le découplage en jeu. | Mener la revue croisée et vérifier les régressions. Contrôler p95, débit distinct, fraîcheur des corrections et VRAM. Distinguer gain sur la carte de profondeur et gain sur l’image finale. |
+| **1.4 · Latence et profondeur** | Producteur Orbit cadencé et rendu découplé intégrés. Revue croisée terminée. Reste à isoler l’attente avant acquisition Windows et à vérifier le découplage en jeu. | Corriger les six constats et rejouer les témoins. Contrôler p95, débit distinct, fraîcheur des corrections et VRAM. Distinguer gain sur la carte de profondeur et gain sur l’image finale. |
 | **1.6 · HUD et stabilité** | Détecter éléments fixes, viseurs, cartes, sous-titres, menus et curseurs. Suggérer des masques mobiles, corrigeables au pinceau avec contour progressif. Ajuster le filtrage temporel par région. | Sur mires annotées, quantifier faux positifs, rémanence et délai de récupération après coupe. Préserver les pixels protégés et les masques manuels. Inclure les bandes noires et les textes intermittents. |
 | **1.7 · Génération** | L’adaptation à la fréquence et au budget de délai est déjà en essai dans la 1.4. Comparer le générateur D3D12 à NvFRUC et RIFE via TensorRT si disponibles. Étudier DLSS-G si l’interface externe et le matériel sont admissibles. | Comparer à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides. Identifier le moteur réellement exécuté et documenter ses dépendances et son repli. |
 | **1.8 · Reconstruction** | Vérifier la réponse du modèle aux cartes de profondeur de la 1.4 avant d’envisager un estimateur monoculaire léger. Améliorer les vecteurs, les changements de caméra et les occultations. Tester la stabilité de la profondeur sur une séquence. | Comparer au témoin à profondeur constante et aux scènes dont la géométrie est connue. Rejeter une solution qui dégrade les détails mobiles ou dépasse le budget fixé au début de l’essai. |
