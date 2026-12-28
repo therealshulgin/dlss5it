@@ -2,7 +2,7 @@
 
 [Accueil](../README.md) · [Guide du direct](STUDIO.md#effets) · [Architecture](TECHNIQUE.md#capture) · [Protocole initial](PERFORMANCES.md)
 
-**1.4, essai local.** Le [comparatif sur 2 400 images](PIPELINE.md#essai) distingue l’intervalle après acquisition de l’âge de la texture partagée. Avec Orbit en GPU direct, la médiane de cet âge à la présentation reste supérieure à 21 ms dans les deux configurations. Les scénarios Gate Run ci-dessous utilisent un autre producteur et un autre point de départ.
+**1.4 locale.** Le [premier essai](PIPELINE.md#essai) mesurait un âge de texture supérieur à 21 ms. Le [nouveau banc Orbit](PIPELINE.md#orbit) associe les présentations du producteur et du lecteur à la même image. En déplaçant l’attente DXGI avant le dessin chez le producteur, le délai de présentation à présentation passe de 21,19 à 5,99 ms en médiane sur les deux séries courtes en GPU direct. Le lecteur 1.3 profite autant de ce changement que le 1.4. Les essais suivants sur Gate Run utilisent un autre producteur.
 
 Les essais sur Gate Run et sur le lecteur vidéo en fenêtre flottante datent du développement de DLSS5IT 1.2. Ils mesurent les délais entre les appels de présentation des applications sur la configuration indiquée. Les mesures de la 1.0 en suivi de fenêtre figurent en fin de rapport. La latence physique à l’écran et les délais sur d’autres jeux restent à mesurer. [Pistes pour la V2](../ROADMAP.md#v2).
 

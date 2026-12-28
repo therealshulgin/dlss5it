@@ -125,6 +125,44 @@ void pan(Gpu& gpu,DepthEstimator& estimator) {
     std::cout<<"3 px pan max error="<<error<<'\n';
 }
 
+// A change of internal resolution should not remove the texture evidence
+// in the original capture. Measure both the plane error and the change
+// relative to the native map, ignoring the discontinuities at strip edges.
+void scaleStability(Gpu& gpu,DepthEstimator& estimator) {
+    constexpr unsigned width=768,height=360;
+    constexpr int amplitude[]{11,27,54};
+    constexpr double truth[]{.30,.50,.70};
+    std::vector<uint8_t> pixels(4*width*height,255);
+    uint32_t rng=103;
+    for (unsigned y=0;y<height;++y) for (unsigned x=0;x<width;++x) {
+        rng=rng*1664525u+1013904223u;
+        const unsigned zone=y/(height/3);
+        const bool bright=zone==0 ? (x+y)%2==0 : zone==1 ? x%2==0 : rng>>31!=0;
+        const auto tone=uint8_t(128+(bright ? 1 : -1)*amplitude[x/(width/3)]);
+        std::fill_n(&pixels[4*(y*width+x)],3,tone);
+    }
+    auto image=gpu.make(width,height,rgba);
+    gpu.upload(image.Get(),pixels);
+    const auto full=sample(gpu,estimator,image.Get(),width,height);
+    for (const unsigned scale : {4u,5u,6u,7u}) {
+        const unsigned cols=width*scale/8, rows=height*scale/8;
+        const auto scaled=sample(gpu,estimator,image.Get(),cols,rows);
+        double error=0,drift=0;
+        unsigned count=0;
+        for (unsigned y=0;y<rows;++y) for (unsigned x=0;x<cols;++x) {
+            const auto sx=(2*x+1)*width/(2*cols), sy=(2*y+1)*height/(2*rows);
+            if (sx%(width/3)<4 || sx%(width/3)>=width/3-4 ||
+                sy%(height/3)<4 || sy%(height/3)>=height/3-4) continue;
+            const auto v=scaled[y*cols+x];
+            error+=std::abs(v-truth[sx/(width/3)]);
+            drift+=std::abs(v-full[sy*width+sx]);
+            ++count;
+        }
+        std::cout<<"Scale "<<scale<<"/8 MAE="<<error/count<<" drift="<<drift/count<<" pixels="<<count<<'\n';
+        require(error/count<.07 && drift/count<.01,"Dynamic scale lost source contrast");
+    }
+}
+
 void flatAndTiming(Gpu& gpu,DepthEstimator& estimator) {
     constexpr unsigned width=1920,height=1080;
     auto image=gpu.make(width,height,rgba);
@@ -152,6 +190,7 @@ int main() try {
     DepthEstimator estimator(gpu);
     planes(gpu,estimator);
     pan(gpu,estimator);
+    scaleStability(gpu,estimator);
     flatAndTiming(gpu,estimator);
     std::cout<<"D3D12 depth tests OK\n";
 } catch (const std::exception& e) {

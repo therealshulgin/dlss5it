@@ -8,7 +8,7 @@
 
 Deux compilations x64 Release sous MSVC avec NGX, Studio, Optical Flow, Vulkan et l’extension ReShade. La compilation de test active `BUILD_TESTING`. La compilation à essayer dans `build/1.4-Local/Release` le désactive. Les binaires et le modèle restent hors Git.
 
-La version 1.4 a été vérifiée sur l’application, l’adaptateur, la source autonome, l’extension et le banc en ligne de commande. Les tests de démarrage et du panneau utilisent les binaires renumérotés. Les mesures sur Orbit et les comparaisons de profondeur proviennent des essais du prototype avant la correction de version.
+La version 1.4 a été vérifiée sur l’application, l’adaptateur, la source autonome, l’extension et le banc en ligne de commande. Les tests de démarrage et du panneau utilisent les binaires renumérotés. Le premier comparatif court sur Orbit précède la correction de version. Les séries marquées et les mesures de profondeur à échelle variable ont été effectuées sur la branche 1.4.
 
 | Contrôle | Résultat observé | Périmètre |
 |---|---|---|
@@ -17,7 +17,11 @@ La version 1.4 a été vérifiée sur l’application, l’adaptateur, la source
 | [Profils](PROFILS.md) | Scénario panneau réussi | Trois emplacements, association explicite, relecture après changement de titre, réglages globaux préservés, suppression sans démarrer la capture. L’alternance entre deux applications utilise des identités simulées dans CTest. |
 | [Panneau compact](../tests/design_test.hpp) | Clics et export réussis | Langues, raccourci, cadence, options expérimentales, ouverture du graphique, export et fermeture. Les 80 lignes de la vérification d’interface sont synthétiques. |
 | [Comparaison 1080p](PIPELINE.md#essai) | 24 séries de 100 images | Modèle privé, fenêtre Orbit animée, une passe, deux entrées et deux voies. Les distributions courtes ne justifient pas un changement du réglage par défaut. |
-| [Profondeur](PROFONDEUR.md) | Aucun écart FP16 sur les deux séquences | Modèle privé à 512 × 512. Image fixe et panoramique, puis six images avec occultations et deux plans connus. |
+| [Profondeur](PROFONDEUR.md) | Aucun écart FP16 sur les trois séquences en variant uniquement la profondeur | Modèle privé à 512 × 512. Image fixe et panoramique, occultations entre deux plans, parallaxe entre trois plans, trois styles et deux réglages du masque. La suppression de l’historique sert de témoin positif. |
+
+**Complément 1.4.** Le [banc Orbit](PIPELINE.md#orbit) associe chaque image aux deux appels à `Present` par un marqueur. Les trois configurations longues totalisent 32 409 images sans code manqué dans les blocs. Les trois séquences du [banc de profondeur](PROFONDEUR.md) et les deux évaluations de contrôle vérifient 320 liaisons de texture avec la DLL locale. Après regroupement de la profondeur et de la première passe, les contrôles à 1080p portent sur six séries de 540 images, dont deux en capture Windows avec la 1.4.
+
+Six séries supplémentaires de 540 images séparent le temps de lecture et le traitement après acquisition à deux intervalles DXGI, puis avec la source limitée à 30 images/s. Le [lecteur des traces Orbit](../tools/orbit-report.ps1) a rejeté sept cas de corruption simulés localement. Les cas couverts sont un changement d’intervalle DXGI en cours de bloc, une durée non finie, une durée négative, un marqueur répété, un bloc hors séquence, une fréquence invalide et une série tronquée.
 
 Depuis la racine du dépôt sous PowerShell 7, les commandes suivantes supposent les deux compilations locales et l’archive publique 1.3 déjà extraite pour le cas de mélange d’adaptateurs. Omettre `-IncompatibleBin` pour les six scénarios ordinaires.
 

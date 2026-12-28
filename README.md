@@ -26,7 +26,8 @@ The download above is **1.3**. Building this branch produces **1.4**. Keep the e
 
 - **Live → Rendering → Performance → Frame timings** shows a rolling graph, median and p95. Hold the graph or export a CSV to `local/diagnostics/` without pausing capture. [Timing definitions and 1080p results](docs/PIPELINE.md)
 - **Application profile** lets you link settings to a selected executable, recall them when selecting it again and unlink them. Whole-monitor capture has no app identity. [Profile guide](docs/PROFILS.md)
-- **Async GPU** and **Estimated depth** are independent experiments, both off by default. The short 1080p comparison showed no consistent latency improvement. The [depth test](docs/PROFONDEUR.md) found identical output pixels on both sequences with the local model.
+- **DLSS5IT Source** now waits for a DXGI frame slot before drawing. The [marked Orbit benchmark](docs/PIPELINE.md#orbit) measures latency between presentation calls. This change only controls the standalone producer. Games still manage their own presentation queues.
+- **Async GPU** and **Estimated depth** are independent experiments, both off by default. The [depth test](docs/PROFONDEUR.md) found identical output pixels across three sequences with the local model.
 
 [1.4 status](ROADMAP.md#version-1-4) · [Roadmap to 2.0](ROADMAP.md#v2) · [Local test results](docs/VALIDATION.md#version-1-4)
 

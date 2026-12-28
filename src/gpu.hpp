@@ -30,6 +30,10 @@ public:
     ID3D12Device* device() const { return device_.Get(); }
     ID3D12CommandQueue* queue() const { return queue_.Get(); }
     ID3D12GraphicsCommandList* begin();
+    // Optional prefix from the start of this list, before the timed range.
+    // The cumulative counter advances only when a list retires.
+    void endPreparation();
+    double preparationMs() const { return preparationMs_; }
     // Optionally measure one part of a submission. A range without an end
     // marker extends to finish(). The cumulative time always covers all work.
     void beginTimedRange();
@@ -53,6 +57,11 @@ public:
     };
     [[nodiscard]] Submission submit(Texture source = {}, Texture destination = {});
     bool pending() const noexcept { return pending_ != nullptr; }
+    // Covers only command lists submitted through this Gpu. A raw queue
+    // client may still have outstanding reads outside this timeline.
+    bool retired() const noexcept {
+        return !queryCount_ && !pending_ && !deferredFailure_ && fence_->GetCompletedValue()==serial_;
+    }
     double finish(); // Submit, wait and return range or whole-list GPU milliseconds.
     double elapsedMs() const { return elapsedMs_; }
     double waitMs() const { return waitMs_; } // CPU blocked on this context's fences.
@@ -87,10 +96,12 @@ private:
     uint64_t serial_ = 0;
     double elapsedMs_ = 0;
     uint8_t queryCount_ = 0; // Zero outside begin()/finish().
+    bool hasPreparation_ = false;
     bool debug_ = false;
     Submission* pending_ = nullptr;
     double waitMs_ = 0;
     std::exception_ptr deferredFailure_;
+    double preparationMs_ = 0;
 };
 
 void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* texture,

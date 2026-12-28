@@ -98,6 +98,8 @@ Le script vérifie que le jeu et l’extension proviennent de la compilation ind
 
 ## Essayer la source autonome
 
+**1.4 locale.** La [source Orbit](../examples/gpu_source.cpp) demande à DXGI de signaler la disponibilité du tampon avant de dessiner la scène. La file est limitée à une image. La fenêtre continue de traiter ses messages pendant l’attente. Si la chaîne avec événement est indisponible, la source reprend le chemin D3D11 précédent. Cette modification concerne l’exemple autonome. Les jeux et émulateurs gardent la maîtrise de leur chaîne de présentation. Voir les [mesures par marqueur](PIPELINE.md#orbit).
+
 1. Dans le dossier extrait de la version 1.3, lancez **DLSS5IT-Source.exe** à côté de **DLSS5IT.exe**. Cette démo fonctionne sans installer ReShade. Une planète animée apparaît. Le titre indique **G  Share on**.
 2. Lancez **DLSS5IT.exe**, ouvrez **Fenêtre suivie** (*Track window*), choisissez **DLSS5IT Source** et activez **Priorité au GPU direct** (*Prefer direct GPU input*).
 3. Cliquez sur **Suivre la fenêtre** (*Start tracking*). Le panneau doit indiquer **GPU direct** (*Direct GPU*).

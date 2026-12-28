@@ -157,7 +157,8 @@ struct Studio::Worker {
     fs::path cache;
     std::unique_ptr<ModelFile> file;
     std::unique_ptr<Engine> nr;
-    CaptureContext bridge{gpu};
+    // The worker never submits crop reads through a raw command queue.
+    CaptureContext bridge{gpu,true};
     std::unique_ptr<Capture> grab;
     std::unique_ptr<Presenter> output;
     HMONITOR display = nullptr;
@@ -395,7 +396,8 @@ struct Studio::Worker {
             ID3D12GraphicsCommandList* list=nullptr;
             if (keep) resizeTexture(gpu,reference,s.width,s.height,colorFormat);
             total += nr->step(raw,config.model,beta,useHistory,restart,i ? nullptr : vectors,
-                              dedicated && !i,dedicated && i==1,combine ? &finalBatch : keep ? &list : nullptr);
+                              dedicated && !i,dedicated && i==1,combine ? &finalBatch : keep ? &list : nullptr,
+                              !i && config.estimatedDepth ? &depth : nullptr);
             ++s.inferences;
             if (i+1 == passes) break;
             // Copy only the selected pass before NR reuses the result. Append
@@ -692,7 +694,8 @@ struct Studio::Worker {
         bool cut=false;
         bool evaluated=false;
         MotionResult analysis;
-        double synthesisMs=0, depthMs=0;
+        double synthesisMs=0;
+        const auto beforeDepth=gpu.preparationMs();
         s.motionMs=s.stabilityMs=0;
         s.hasVectors=s.stabilized=false;
         s.optical=config.optical && effect;
@@ -734,9 +737,7 @@ struct Studio::Worker {
                     s.ms=0;
                 } else {
                     if (config.estimatedDepth) {
-                        const auto before=gpu.elapsedMs();
-                        nr->setDepth(depth.estimate(raw,s.width,s.height));
-                        depthMs=gpu.elapsedMs()-before;
+                        nr->setDepth(depth.prepare(raw,s.width,s.height));
                     } else {
                         nr->setDepth(nullptr);
                         depth.clear();
@@ -919,7 +920,7 @@ struct Studio::Worker {
         sample.fenceMs=gpu.waitMs()-waitsAtStart;
         sample.submissions=gpu.submissions()-listsAtStart;
         sample.overlapMs=overlapMs;
-        sample.depthMs=depthMs;
+        sample.depthMs=gpu.preparationMs()-beforeDepth;
         sample.stabilityMs=s.stabilityMs;
         sample.presented=presented;
         sample.fresh=distinct && !s.frozen;

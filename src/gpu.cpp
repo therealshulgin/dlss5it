@@ -122,7 +122,7 @@ Gpu::Gpu(bool debug) : debug_(debug) {
     }
     D3D12_QUERY_HEAP_DESC queries{};
     queries.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-    queries.Count = 4; // List start, optional range start and end, list end.
+    queries.Count = 5; // Start, optional preparation end, optional range, end.
     check(device_->CreateQueryHeap(&queries, IID_PPV_ARGS(&timestamps_)), "CreateQueryHeap");
     ticks_ = buffer(device(), D3D12_HEAP_TYPE_READBACK, queries.Count * sizeof(uint64_t));
 }
@@ -139,16 +139,23 @@ ID3D12GraphicsCommandList* Gpu::begin() {
     check(list_->Reset(allocator_.Get(), nullptr), "CommandList::Reset");
     list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
     queryCount_ = 1;
+    hasPreparation_ = false;
     return list_.Get();
 }
 
+void Gpu::endPreparation() {
+    if (queryCount_!=1 || hasPreparation_) throw std::logic_error("Expected a single preparation prefix");
+    list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, queryCount_++);
+    hasPreparation_=true;
+}
+
 void Gpu::beginTimedRange() {
-    if (queryCount_ != 1) throw std::logic_error("Expected an open list with no timed range");
+    if (queryCount_ != 1+int(hasPreparation_)) throw std::logic_error("Expected an open list with no timed range");
     list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, queryCount_++);
 }
 
 void Gpu::endTimedRange() {
-    if (queryCount_ != 2) throw std::logic_error("No timed range is open");
+    if (queryCount_ != 2+int(hasPreparation_)) throw std::logic_error("No timed range is open");
     list_->EndQuery(timestamps_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, queryCount_++);
 }
 
@@ -228,7 +235,7 @@ double Gpu::retire() {
     check(device_->GetDeviceRemovedReason(), "D3D12 device status");
     check(hr, "Fence::SetEventOnCompletion");
 
-    uint64_t ticks[4]{};
+    uint64_t ticks[5]{};
     const D3D12_RANGE readRange{0, (end + 1) * sizeof(uint64_t)};
     const D3D12_RANGE noWrites{};
     void* mapped = nullptr;
@@ -240,7 +247,9 @@ double Gpu::retire() {
     };
     const double total = ms(ticks[end] - ticks[0]);
     elapsedMs_ += total;
-    return end == 1 ? total : ms(ticks[2] - ticks[1]);
+    if (hasPreparation_) preparationMs_+=ms(ticks[1]-ticks[0]);
+    const UINT first=hasPreparation_ ? 2 : 1;
+    return end==first ? total : ms(ticks[first+1]-ticks[first]);
 }
 
 double Gpu::finish() {

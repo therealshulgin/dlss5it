@@ -42,8 +42,11 @@ void lifecycle(Gpu& gpu, const Pixels& pixels) {
     auto src = gpu.make(width,height,format), dst = gpu.make(width,height,format);
     gpu.upload(src.Get(), pixels);
     const auto count = gpu.submissions();
+    require(gpu.retired(),"Uploaded crop must be idle");
     gpu.begin();
+    require(!gpu.retired(),"Recording must retain the crop");
     gpu.discard();
+    require(gpu.retired(),"Canceled list retained a crop");
     reject([&]{ gpu.finish(); });
     require(count==gpu.submissions(), "Canceled recording reached GPU");
     const double previous = gpu.elapsedMs();
@@ -51,16 +54,39 @@ void lifecycle(Gpu& gpu, const Pixels& pixels) {
     gpu.beginTimedRange(); // An open interval ends at list completion.
     copy(list,src,dst);
     auto pending = gpu.submit(src,dst);
-    require(gpu.pending() && gpu.submissions()==count+1 && gpu.elapsedMs()==previous,
+    require(gpu.pending() && !gpu.retired() && gpu.submissions()==count+1 && gpu.elapsedMs()==previous,
             "Submission did not defer timestamp collection");
     reject([&]{ gpu.begin(); });
     reject([&]{ gpu.finish(); });
     reject([&]{ gpu.beginTimedRange(); });
     const auto range = pending.wait();
-    require(!gpu.pending() && pending.ready() && range>=0 && range<=gpu.elapsedMs()-previous+1e-8,
+    require(gpu.retired() && !gpu.pending() && pending.ready() && range>=0 && range<=gpu.elapsedMs()-previous+1e-8,
             "Incorrect range or completion state");
     reject([&]{ pending.wait(); });
     require(gpu.read(dst.Get())==pixels, "Deferred 1080p copy changed pixels");
+
+    const auto preparation=gpu.preparationMs();
+    const auto total=gpu.elapsedMs();
+    list=gpu.begin();
+    copy(list,src,dst);
+    gpu.endPreparation();
+    reject([&]{gpu.endPreparation();});
+    reject([&]{gpu.endTimedRange();});
+    gpu.beginTimedRange();
+    copy(list,src,dst);
+    gpu.endTimedRange();
+    reject([&]{gpu.beginTimedRange();});
+    const double measured=gpu.submit(src,dst).wait();
+    const double prefix=gpu.preparationMs()-preparation;
+    require(prefix>0 && measured>0 && measured+prefix<=gpu.elapsedMs()-total+1e-8,
+            "Overlapping prefix and main GPU range");
+    const auto completed=gpu.preparationMs();
+    gpu.begin();
+    gpu.endPreparation();
+    gpu.discard();
+    gpu.begin();
+    gpu.finish();
+    require(gpu.preparationMs()==completed,"Canceled prefix leaked into the next batch");
 
     copy(gpu.begin(), src, dst);
     auto canceled = gpu.submit(src,dst);

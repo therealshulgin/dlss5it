@@ -6,6 +6,7 @@
 #include "presenter.hpp"
 #include "clip_counter.hpp"
 #include "motion.hpp"
+#include "depth.hpp"
 #include "synthesis.hpp"
 #include "stabilizer.hpp"
 #include <iostream>
@@ -20,6 +21,7 @@ std::atomic<int> allowed{1}, engines{0}, restarts{0};
 std::atomic<int> depthFrames{0}, submissions{0};
 struct ProbeContext {
     Gpu& gpu;
+    bool managedReads;
     void reset() {}
 };
 struct ProbeInput {
@@ -52,6 +54,7 @@ struct ProbeEngine {
     Gpu& gpu;
     Blend& mixer;
     Texture prior;
+    ID3D12Resource* boundDepth=nullptr;
     template<class... A> ProbeEngine(Gpu& device,Blend& blend,A&&...) : gpu(device),mixer(blend){ ++engines; }
     void resize(unsigned w,unsigned h){ resizeWithin(w,h,w,h); }
     void resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capacityH){
@@ -62,6 +65,7 @@ struct ProbeEngine {
     }
     ID3D12Resource* output(){return prior.Get();}
     void setDepth(ID3D12Resource* map) {
+        boundDepth=map;
         if (!map) return;
         const auto d=map->GetDesc(), dst=prior->GetDesc();
         if (d.Format!=DXGI_FORMAT_R32_FLOAT || d.Width!=dst.Width || d.Height!=dst.Height)
@@ -69,12 +73,16 @@ struct ProbeEngine {
         ++depthFrames;
     }
     double step(ID3D12Resource* src,const Experiment&,float,bool,bool restart,ID3D12Resource*,bool,bool,
-                ID3D12GraphicsCommandList** deferred){
+                ID3D12GraphicsCommandList** deferred,DepthEstimator* estimator){
         if (restart) ++restarts;
-        if (deferred) {
-            *deferred=gpu.begin();
-            mixer.recordMix(*deferred,src,src,prior.Get(),0.f);
-        } else mixer.mix(src,src,prior.Get(),0.f);
+        auto* list=gpu.begin();
+        if (estimator) {
+            estimator->record(list,src,boundDepth);
+            gpu.endPreparation();
+        }
+        mixer.recordMix(list,src,src,prior.Get(),0.f);
+        if (deferred) *deferred=list;
+        else gpu.finish();
         return 0.;
     }
 };
@@ -227,20 +235,25 @@ void experiments(const fs::path& root) {
     wait(s,[](auto x){return x.firstFrame;});
     const auto flat=displayed.load();
     require(!submissions && !depthFrames,"Experiments enabled by default");
+    // ProbeSink::flip() reads the pixels back with one extra list that
+    // the real DXGI presenter does not submit. Compare like for like.
+    const auto flatLists=s.recentMeasurements().back().submissions;
+    require(flatLists==uint64_t(c.livePasses)+1,"Unexpected pass or probe readback count");
     c.asyncGpu=c.estimatedDepth=true;
     s.update(c,v);
     wait(s,[](auto x){return x.inferences==6;});
     require(depthFrames==1 && submissions==1 && *displayed.load()==*flat,"One map per evaluation chain");
     const auto active=s.recentMeasurements();
     require(active.size()==1 && active.front().asyncGpu && active.front().estimatedDepth &&
-            active.front().submissions>=4 && active.front().depthMs>=0,"Mixed diagnostic series");
+            active.front().submissions==flatLists && active.front().depthMs>0,"Depth required an extra submission");
     allowed=7;
     wait(s,[](auto x){return x.distinct==7;});
     auto samples=s.recentMeasurements();
     require(samples.size()==7 && s.recentMeasurements().size()==7 &&
             depthFrames==7 && submissions==7,"Diagnostic snapshot consumed frames");
     for (const auto& f:samples)
-        require(f.presented && f.fenceMs>=0 && f.overlapMs>=0 && f.copyMs<=f.afterAcquireMs &&
+        require(f.presented && f.submissions==flatLists && f.depthMs>0 && f.depthMs<=f.gpuMs &&
+                f.fenceMs>=0 && f.overlapMs>=0 && f.copyMs<=f.afterAcquireMs &&
                 std::abs(f.captureMs+f.afterAcquireMs+f.flipMs-f.frameMs)<.00001,"Worker clock partition");
     s.send(Task::Freeze);
     const auto frozen=wait(s,[](auto x){return x.frozen;});

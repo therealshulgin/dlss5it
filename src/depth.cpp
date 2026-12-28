@@ -15,10 +15,10 @@ using Microsoft::WRL::ComPtr;
 constexpr char shader[]=R"HLSL(
 Texture2D<float4> capture : register(t0);
 RWTexture2D<float> depth : register(u0);
-SamplerState linearClamp : register(s0);
+SamplerState pointClamp : register(s0);
 
 float luma(float2 uv) {
-    float3 c=saturate(capture.SampleLevel(linearClamp,uv,0).rgb);
+    float3 c=saturate(capture.SampleLevel(pointClamp,uv,0).rgb);
     return dot(c,float3(.2126,.7152,.0722));
 }
 
@@ -28,7 +28,11 @@ void main(uint3 id : SV_DispatchThreadID) {
     depth.GetDimensions(size.x,size.y);
     if (any(id.xy>=size)) return;
     capture.GetDimensions(source.x,source.y);
-    float2 uv=(id.xy+.5)/size;
+    // Measure contrast before filtering. Blending colours at fractional
+    // texel positions destroys fine detail at e.g. half resolution. Choose
+    // one source lattice for all taps, even at exact texel boundaries.
+    uint2 pixel=(2*id.xy+1)*source/(2*size);
+    float2 uv=(pixel+.5)/source;
     float center=luma(uv);
     // Work in source pixels so an automatic NR scale change does not also
     // change the size of the contrast neighbourhood. Use two spatial scales.
@@ -62,6 +66,7 @@ struct DepthEstimator::Impl {
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> pipeline;
     Texture result;
+    ID3D12Resource* preparedSource=nullptr;
 
     explicit Impl(ID3D12Device* device) {
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
@@ -75,7 +80,7 @@ struct DepthEstimator::Impl {
         table.ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         table.DescriptorTable={2,ranges};
         D3D12_STATIC_SAMPLER_DESC sampler{};
-        sampler.Filter=D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        sampler.Filter=D3D12_FILTER_MIN_MAG_MIP_POINT;
         sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         sampler.ComparisonFunc=D3D12_COMPARISON_FUNC_ALWAYS;
         sampler.MaxAnisotropy=1;
@@ -98,10 +103,14 @@ struct DepthEstimator::Impl {
 DepthEstimator::DepthEstimator(Gpu& gpu) : gpu_(gpu) {}
 DepthEstimator::~DepthEstimator()=default;
 void DepthEstimator::clear() {
-    if (impl_) impl_->result.Reset();
+    if (impl_) {
+        impl_->preparedSource=nullptr;
+        impl_->result.Reset();
+    }
 }
 
-ID3D12Resource* DepthEstimator::estimate(ID3D12Resource* source,unsigned width,unsigned height) {
+ID3D12Resource* DepthEstimator::prepare(ID3D12Resource* source,unsigned width,unsigned height) {
+    if (!gpu_.retired()) throw std::logic_error("Depth calculation still in flight");
     NrSize{width,height}.requireSupported();
     if (!source || !width || !height || width>8192 || height>8192)
         throw std::invalid_argument("Invalid depth input or dimensions");
@@ -118,7 +127,16 @@ ID3D12Resource* DepthEstimator::estimate(ID3D12Resource* source,unsigned width,u
     if (!p.result || p.result->GetDesc().Width!=width || p.result->GetDesc().Height!=height)
         p.result=gpu_.make(width,height,DXGI_FORMAT_R32_FLOAT,true);
 
-    auto* list=gpu_.begin();
+    p.preparedSource=source;
+    return p.result.Get();
+}
+
+void DepthEstimator::record(ID3D12GraphicsCommandList* list,ID3D12Resource* source,ID3D12Resource* map) {
+    if (!list || !source || !map || !impl_ || impl_->preparedSource!=source || impl_->result.Get()!=map)
+        throw std::logic_error("Depth calculation must match the prepared textures");
+    auto& p=*impl_;
+    p.preparedSource=nullptr;
+    const auto size=map->GetDesc();
     auto slot=p.slots->GetCPUDescriptorHandleForHeapStart();
     gpu_.device()->CreateShaderResourceView(source,nullptr,slot);
     slot.ptr+=gpu_.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -133,10 +151,15 @@ ID3D12Resource* DepthEstimator::estimate(ID3D12Resource* source,unsigned width,u
     constexpr auto write=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     transition(list,source,idle,read);
     transition(list,p.result.Get(),idle,write);
-    list->Dispatch((width+7)/8,(height+7)/8,1);
+    list->Dispatch((UINT(size.Width)+7)/8,(size.Height+7)/8,1);
     transition(list,p.result.Get(),write,idle);
     transition(list,source,read,idle);
+}
+
+ID3D12Resource* DepthEstimator::estimate(ID3D12Resource* source,unsigned width,unsigned height) {
+    auto* result=prepare(source,width,height);
+    record(gpu_.begin(),source,result);
     gpu_.finish();
-    return p.result.Get();
+    return result;
 }
 } // namespace lens

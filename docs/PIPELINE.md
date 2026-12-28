@@ -61,15 +61,15 @@ Le [scénario Direct](../tests/rate_smoke.hpp) utilise la fenêtre animée auton
 
 Depuis l’horodatage de la texture partagée jusqu’au dernier appel à `Present`, la médiane et le p95 atteignent **21,302 et 23,183 ms** en synchrone (14/600 sous 20 ms), puis **21,192 et 23,132 ms** en différé (21/600 sous 20 ms). La capture Windows ne fournit pas ce même repère. Les 4,6 ms après acquisition Windows ne permettent donc pas de la classer devant le partage direct.
 
-Ces séries courtes comparent les deux voies du prototype de la 1.4 avant correction de son numéro de version (commit `fea1a23`). La comparaison avec le binaire 1.3 et la qualification en jeu restent à faire. Prochaine mesure sur source marquée, avec trois séries de 60 s après 10 s de chauffe par condition. Isoler la synchronisation avec le producteur et la disponibilité du tampon de présentation avant de modifier la profondeur de file.
+Ces séries courtes comparent les deux voies du prototype de la 1.4 avant correction de son numéro de version (commit `fea1a23`). La comparaison sur source marquée figure dans la section [Orbit](#orbit). La qualification en jeu reste à faire.
 
-## Reproduire localement
+## Reproduire le premier comparatif
 
 Compiler avec `BUILD_TESTING=ON`, `LENS_NGX=ON` et `LENS_STUDIO=ON`. Les tests CTest ne chargent pas le modèle privé. Le scénario Orbit exige le modèle local, un bureau interactif et une zone de travail pouvant contenir le client 1080p. Le script affiche le répertoire de chaque essai.
 
 ```powershell
 ctest --test-dir build/1.4-Tests -C Release -R '^(diagnostics|gpu-async|gpu-live-worker)$' --output-on-failure
-.\tools\sources.ps1 -Source gpu -App build/1.4-Tests/Release/DLSS5IT.exe -Argument --pipeline-test -Timeout 120
+.\tools\sources.ps1 -Source gpu -App build/1.4-Tests/Release/DLSS5IT.exe -LegacyGpuSource -Argument --pipeline-test -Timeout 120
 ```
 
 Dans PowerShell 7, remplacer les deux noms de répertoires par ceux des essais. Un seul journal suffit pour un passage. [Le script](../tools/report-pipeline.ps1) lit les fichiers de `local/diagnostics/` référencés par les journaux, vérifie les conditions et rejette les séries incomplètes ou dupliquées.
@@ -77,4 +77,100 @@ Dans PowerShell 7, remplacer les deux noms de répertoires par ceux des essais. 
 ```powershell
 $logs = 'runs/essai-a/1-gpu/ui-test.log', 'runs/essai-b/1-gpu/ui-test.log'
 .\tools\report-pipeline.ps1 -Log $logs | Format-List
+```
+
+<a id="orbit"></a>
+
+## Orbit · Délai mesuré entre les deux présentations
+
+La source de démonstration dessinait dans le tampon DXGI avant d’en vérifier la disponibilité. À 60 Hz, la durée de calcul GPU tournait autour de 4,3 ms, alors que la texture partagée arrivait à `Present` avec environ 21 ms d’âge. Ce décalage d’environ un rafraîchissement nous a conduits à tester la cadence du producteur.
+
+La nouvelle [source autonome](../examples/gpu_source.cpp) demande une chaîne DXGI avec événement de disponibilité et limite la file à une image. Elle traite les messages de la fenêtre pendant l’attente, puis dessine et partage la même texture BGRA8 avant `Present(1,0)`. En cas d’indisponibilité de la chaîne avec événement, la source reprend le chemin précédent. L’extension de jeu et les réglages de présentation des applications tierces restent inchangés.
+
+Le [banc Orbit](../tests/orbit_latency.hpp) lit un code de 16 bits sur une ligne de la capture brute. L’horodatage du producteur est relevé immédiatement avant son appel à `Present`, après la publication. Le lecteur prend son horodatage juste avant son propre appel à `Present`. La correspondance avec le compteur du producteur est demandée après chaque bloc. Le script recalcule chaque différence de temps avec la fréquence QPC. Aucun décalage de temps de la capture Windows n’est utilisé. Les intervalles excluent le début de la simulation, l’attente du producteur avant le dessin, la composition suivante, le balayage de l’écran et le streaming.
+
+La capture cible exclusivement la fenêtre Orbit de 1 920 × 1 080 sur RTX 4090, en SDR, avec le modèle local à une passe, échelle native, sans historique ni génération. La source produit environ 60 images par seconde, sauf mention contraire. Le moteur de présentation fonctionne dans une fenêtre de test masquée. Les mesures ne qualifient donc pas une session de jeu visible.
+
+### Effet du changement chez le producteur
+
+Même lecteur 1.4 et même binaire Orbit de test, trois blocs de 180 images par condition après au moins 1,5 s de chauffe. Les percentiles regroupent les observations individuelles.
+
+| Producteur D3D11 | Médiane (ms) | P95 (ms) | Sous 20 ms | Codes manqués | GPU médian (ms) |
+|---|---:|---:|---:|---:|---:|
+| Ancienne présentation | 21,186 | 23,047 | 24/540 | 0 | 4,349 |
+| Attente DXGI avant dessin | 5,991 | 8,069 | 540/540 | 0 | 4,335 |
+
+L’écart de médiane atteint **15,195 ms** avec un travail GPU presque inchangé. Le changement agit sur la disponibilité de l’image dans Orbit. Un jeu tiers qui garde une longue file de présentation peut toujours être en retard.
+
+### Effet du changement chez le lecteur
+
+Trois blocs de 60 s chacun après 10 s de chauffe par bloc. La 1.3 est recompilée depuis `3730237` avec le scénario de test ajouté au panneau. Son moteur, sa capture, sa présentation et son adaptateur sont ceux du commit public. Les lecteurs utilisent exactement le même exécutable de source avec attente DXGI. Le mode asynchrone est activé uniquement sur la dernière ligne. Ces essais précèdent le regroupement du calcul optionnel de profondeur, désactivé sur les trois configurations.
+
+| Lecteur | Médiane (ms) | P95 (ms) | Sous 20 ms | Codes manqués | Images distinctes/s |
+|---|---:|---:|---:|---:|---:|
+| 1.3 | 5,752 | 7,414 | 10 803/10 803 | 0 | 60,00 |
+| 1.4 synchrone | 5,759 | 7,472 | 10 803/10 803 | 0 | 60,00 |
+| 1.4 asynchrone | 5,743 | 7,434 | 10 803/10 803 | 0 | 60,00 |
+
+Les deux versions profitent de la nouvelle source. La suppression de la synchronisation retour lorsque la lecture de la texture est déjà terminée ne démontre aucun gain de délai à elle seule. Le mode synchrone reste la référence. Des tâches de compilation CPU ont pu coïncider avec les essais. Aucun autre banc GPU n’a tourné en parallèle pendant les blocs longs.
+
+### Contrôles après regroupement de la profondeur
+
+Chaque ligne regroupe trois blocs de 180 images. Les contrôles reprennent le même protocole court à 1080p. Aucun code n’a été manqué dans les blocs.
+
+| Lecteur et entrée | Médiane (ms) | P95 (ms) | Sous 20 ms | GPU médian (ms) |
+|---|---:|---:|---:|---:|
+| 1.4 · GPU direct, ancienne présentation | 21,229 | 23,057 | 21/540 | 4,353 |
+| 1.4 · GPU direct, attente DXGI | 5,843 | 7,544 | 540/540 | 4,333 |
+| 1.4 · GPU direct, attente DXGI et profondeur estimée | 6,053 | 7,971 | 540/540 | 4,379 |
+| 1.3 · Capture Windows, attente DXGI | 24,989 | 29,780 | 2/540 | 3,687 |
+| 1.4 · Capture Windows, attente DXGI, premier essai | 25,946 | 30,927 | 0/540 | 3,673 |
+| 1.4 · Capture Windows, attente DXGI, second essai | 24,950 | 29,702 | 0/540 | 3,681 |
+
+Sur les 540 images avec estimation, le banc vérifie une seule soumission pour la profondeur et la première passe neuronale. La [comparaison des cartes et du rendu](PROFONDEUR.md) contrôle séparément les pixels. En capture Windows, aucune des 1 080 images de ces deux essais 1.4 ne passe sous 20 ms, malgré un temps GPU inférieur à celui de la voie directe.
+
+### Où se situe l’attente en capture Windows ?
+
+Le banc 1.4 enregistre également la durée du cycle de lecture qui livre l’image et le temps qui sépare la fin de cette lecture du dernier appel à `Present`. Pour chaque image, le rapport soustrait ce dernier temps du délai total mesuré par les marqueurs. Le reste inclut tout le trajet depuis le `Present` de la source jusqu’à la fin de l’acquisition, y compris le cycle de lecture. Les médianes de ces intervalles sont calculées séparément et ne s’additionnent pas nécessairement.
+
+Les traces antérieures et le lecteur 1.3 permettent d’estimer le temps après acquisition en soustrayant les deux âges signés d’une même image. La date de capture fournie par Windows disparaît dans cette soustraction. Pour ces traces, la durée de lecture reste vide. La publication GPU précède légèrement le `Present` de la source, donc un délai résiduel négatif est possible en entrée directe.
+
+Dans les essais suivants, chaque ligne regroupe 540 images à profondeur constante, en mode synchrone et avec attente DXGI avant dessin. Sur ce bureau, doubler l’intervalle demandé à DXGI laisse le débit distinct proche de 60 images/s. Le banc permet donc aussi de limiter le dessin côté source à 30 images/s, sans changer les réglages d’affichage de Windows.
+
+| Entrée et réglage source | Images/s reçues | Jusqu’à acquisition (ms) | Dont lecture (ms) | Après acquisition (ms) | Total médian (ms) | P95 (ms) | Sous 20 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Windows · intervalle 1 | 59,96 | 19,894 | 0,140 | 4,425 | 24,502 | 29,610 | 0/540 |
+| GPU direct · intervalle 1 | 60,01 | 0,228 | 0,219 | 5,300 | 5,543 | 7,224 | 540/540 |
+| Windows · intervalle 2 | 60,00 | 19,812 | 0,142 | 4,436 | 24,527 | 29,328 | 0/540 |
+| GPU direct · intervalle 2 | 59,96 | 0,220 | 0,207 | 5,261 | 5,511 | 7,052 | 540/540 |
+| Windows · intervalle 1, plafond 30 | 29,97 | 8,672 | 0,166 | 4,554 | 13,772 | 27,706 | 277/540 |
+| GPU direct · intervalle 1, plafond 30 | 30,00 | 0,200 | 0,192 | 4,655 | 4,895 | 6,566 | 540/540 |
+
+À 60 images/s, près de 20 ms s’écoulent avant la fin de l’acquisition Windows. Le cycle de lecture lui-même ne dure qu’environ 0,14 ms. Les mesures ne distinguent pas encore le délai du compositeur, la livraison de l’image et le réveil du lecteur. À 30 images/s, les trois blocs Windows donnent des médianes de 24,487, 11,860 et 9,551 ms. Seules 26, puis 101, puis 150 images sur 180 passent sous 20 ms. La forte dispersion écarte une recommandation de limiter le jeu à 30 images/s sur la base de cet essai. Aucun marqueur n’a été perdu dans les six séries.
+
+### Reproduire les mesures marquées
+
+Utiliser PowerShell 7.4 ou plus récent et une compilation de test avec la source autonome. La commande de référence extrait depuis le Git local le code nécessaire de la 1.3 sous `build/Ref-1.3/` et ajoute uniquement le scénario de test au panneau. Elle utilise les dépendances locales et la source autonome de test 1.4. Le modèle privé reste dans le dossier du projet. Les essais se déroulent séparément.
+
+```powershell
+$app = 'build/1.4-Tests/Release/DLSS5IT.exe'
+$test = @{Source='gpu'; Argument='--orbit-latency-test'}
+.\tools\sources.ps1 @test -App $app -LegacyGpuSource
+.\tools\sources.ps1 @test -App $app
+.\tools\orbit-reference.ps1
+.\tools\sources.ps1 @test -App build/Ref-1.3/Release/DLSS5IT.exe -LongOrbit
+.\tools\sources.ps1 @test -App $app -LongOrbit
+.\tools\sources.ps1 @test -App $app -OrbitInput Async -LongOrbit
+.\tools\sources.ps1 @test -App $app -OrbitInput Windows
+.\tools\sources.ps1 @test -App $app -OrbitInput Depth
+.\tools\sources.ps1 @test -App $app -OrbitInput Windows -OrbitSync 2
+.\tools\sources.ps1 @test -App $app -OrbitInput Direct -OrbitSync 2
+.\tools\sources.ps1 @test -App $app -OrbitInput Windows -OrbitFps 30
+.\tools\sources.ps1 @test -App $app -OrbitInput Direct -OrbitFps 30
+```
+
+Chaque `ui-test.log` sous `runs/` identifie un CSV dans `local/cache/`. N’utiliser que les scénarios terminés par `OK`. Les traces de banc contiennent les compteurs QPC et restent locales. Elles sont distinctes des exports anonymisés du panneau. [Le lecteur de traces](../tools/orbit-report.ps1) vérifie la progression des marqueurs, la durée des blocs, la fréquence et la cohérence des modes avant de regrouper les images. Les sauts entre les blocs sont exclus.
+
+```powershell
+.\tools\orbit-report.ps1 -Path 'local/cache/orbit-EXEMPLE.csv' | Format-List
 ```

@@ -1912,6 +1912,7 @@ HWND createPanel(HINSTANCE instance) {
 #include "game_benchmark.hpp"
 #include "gpu_source_test.hpp"
 #include "rate_smoke.hpp"
+#include "orbit_latency.hpp"
 #include "stream_test.hpp"
 #include "benchmark.hpp"
 #include "features_test.hpp"
@@ -1964,6 +1965,8 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         std::unique_ptr<StreamTest> streamTest;
         std::unique_ptr<GpuSourceTest> gpuTest;
         std::unique_ptr<RateSmoke> rateTest;
+        std::unique_ptr<OrbitLatency> orbitTest;
+        if (mode==L"--orbit-latency-test") orbitTest=std::make_unique<OrbitLatency>(p);
         std::unique_ptr<GameCaptureTest> gameTest;
         std::unique_ptr<GameBenchmark> gameBenchmark;
         if (mode==L"--game-benchmark") gameBenchmark=std::make_unique<GameBenchmark>(p);
@@ -2010,9 +2013,10 @@ int run(HINSTANCE instance, std::wstring_view mode) {
             if (p.close) break;
             try {
 #ifdef LENS_UI_TEST
-                if (rateTest) {
+                if (rateTest || orbitTest) {
                     p.state=p.studio.state();
-                    rateTest->poll(p);
+                    if (orbitTest) orbitTest->poll(p);
+                    else rateTest->poll(p);
                     MsgWaitForMultipleObjectsEx(0,nullptr,4,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
                     continue;
                 }
