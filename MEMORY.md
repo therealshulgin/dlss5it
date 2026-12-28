@@ -1,5 +1,9 @@
 # DLSS5IT · Mémoire de travail
 
+**En local sur `dev/native-dlssg`.** [Prototype NVIDIA DLSS-G](docs/DLSS-G.md) dans Direct, activé à la compilation par `LENS_DLSSG`. L’exécutable de test manuel est `build/FG-Local/Release/DLSS5IT.exe`. Le modèle privé et Streamline restent dans deux dossiers distincts sous `local/`. Aucune publication. Sur la RTX 4090, une image supplémentaire autorisée, MFG dynamique indisponible. Garder les compteurs NVIDIA séparés des soumissions DXGI et des images visibles. La sortie doit avoir le focus. Aucun retour de focus automatique en jeu.
+
+**Régression à surveiller.** Lorsque Streamline crée la file de présentation, utiliser aussi son proxy DXGI dès la création de la sortie, même quand la génération est désactivée. Le mélange avec une chaîne native a provoqué une violation d’accès au premier `Present`. Le banc `native-fg-live` démarre désormais désactivé et teste l’activation, la fermeture active, la réouverture et le retour à la source.
+
 **Point de reprise du 28 décembre 2026.** La [version publique 1.4.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) intègre le changement de chargeur de `d2a46c4`. Elle accepte les variantes compatibles de `nvngx_dlssnr.dll` sans confirmation et sans catalogue de mods. Conserver le nom de fichier, le format x64 et les cinq fonctions NGX D3D12. L’empreinte et la signature servent au diagnostic. La [procédure](README.md#add-your-own-dll) s’applique aux sources et au ZIP. Le scénario `--variant-test` utilise une DLL incomplète générée par CMake dans le répertoire de test.
 
 **Version précédente.** La [1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) reste au commit `e470f08`. Les mesures du tableau du README comparent les modes et les pipelines de la 1.4.
@@ -12,7 +16,7 @@
 
 | Besoin | Point d’entrée |
 |---|---|
-| Essai manuel | `build/1.4-Local/Release/DLSS5IT.exe` avec son adaptateur, `BUILD_TESTING=OFF` |
+| Essai manuel | `build/FG-Local/Release/DLSS5IT.exe` avec son adaptateur, `BUILD_TESTING=OFF`. Voir les [commandes Streamline](docs/DLSS-G.md). |
 | Bancs instrumentés | `build/1.4-Tests/Release/DLSS5IT.exe`, `BUILD_TESTING=ON`. Voir les [commandes de validation](docs/VALIDATION.md#version-1-4). |
 | Configuration | Windows 11 x64, MSVC 2022, Release, RTX 4090, pilote 621.01, écran 60 Hz. NGX, Studio, Optical Flow, ReShade et Vulkan activés à la compilation. |
 | Réglages | [Préférences v8](docs/STUDIO.md) et [profils facultatifs](docs/PROFILS.md). La migration lit les formats 1 à 7 et préserve les anciens fichiers. |

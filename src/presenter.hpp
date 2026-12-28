@@ -1,5 +1,8 @@
 #pragma once
 #include "gpu.hpp"
+#ifdef LENS_DLSSG
+#include "native_fg.hpp"
+#endif
 #include <format>
 #include <stdexcept>
 
@@ -26,9 +29,16 @@ class Presenter {
     unsigned w = 0, h = 0;
     HRESULT lastPresent = S_OK;
 public:
-    Presenter(Gpu& g, HWND window) : gpu(g) {
+    Presenter(Gpu& g, HWND window
+#ifdef LENS_DLSSG
+              , NativeFg* native=nullptr
+#endif
+              ) : gpu(g) {
         Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
         verify(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)), "DXGI");
+#ifdef LENS_DLSSG
+        if (native) native->upgrade(factory.GetAddressOf());
+#endif
         DXGI_SWAP_CHAIN_DESC1 d{};
         d.Format = rgba;
         d.SampleDesc.Count = 1;

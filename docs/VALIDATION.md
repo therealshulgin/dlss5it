@@ -2,6 +2,12 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+## Prototype local NVIDIA DLSS-G
+
+[Commandes et mesures](DLSS-G.md) sur RTX 4090, Windows 11 et pilote 621.01. Le [test isolé](../tests/native_fg_tests.cpp) compare la sortie au premier plan et en arrière-plan. Le [test Live](../tests/native_fg_live.cpp) utilise Orbit à 30 i/s et le modèle réel. La capture Windows et le partage GPU donnent chacun 120 présentations signalées pour 60 images traitées en 960 × 540 puis 1 920 × 1 080. Le test vérifie la continuité des calculs neuronaux après la perte du focus. La mesure ne suit pas le balayage de la dalle.
+
+Le contrôle `--design-test` sélectionne successivement le 6× local, le 2× NVIDIA et de nouveau le 6× local sur le panneau compact. Les deux configurations de compilation, avec et sans `LENS_DLSSG`, passent les 20 tests CTest dont 11 sur GPU. Les essais de présentation avec focus restent séparés de CTest.
+
 <a id="version-1-4-1"></a>
 
 ## 1.4.1 · Chargement des modèles communautaires

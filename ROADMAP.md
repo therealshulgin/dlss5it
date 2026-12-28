@@ -2,6 +2,17 @@
 
 [Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.4.1 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.4.1/DLSS5IT-1.4.1-windows-x64.zip) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
 
+## En local · Génération NVIDIA
+
+Le [prototype Streamline](docs/DLSS-G.md) utilise la sortie de Direct. Le téléchargement de la 1.4.1 reste inchangé.
+
+- [x] Vérifier DLSS-G, Reflex et PCL sur le GPU de rendu. Afficher les facteurs fixes annoncés par le pilote, jusqu’à 6×. Sur la 4090 testée, seul le **2×** est disponible.
+- [x] Séparer l’interpolation locale du traitement NVIDIA. Compter les présentations du runtime après chaque image évaluée. Proposer le focus de la sortie par une action manuelle.
+- [x] Mesurer Orbit en capture Windows et en partage GPU avec le modèle réel. Tester le démarrage sans génération, la désactivation, la fermeture active, la réouverture et la perte du focus.
+- [ ] Évaluer les artefacts rapides, les transparences et le HUD sur une source qui continue en arrière-plan. Mesurer les images effectivement visibles et la latence avec et sans génération.
+- [ ] Vérifier séparément la fenêtre flottante, le suivi et le plein écran en diffusion. Pour les jeux qui exigent le clavier, conserver l’interpolateur local tant que la sortie externe doit avoir le focus.
+- [ ] Évaluer 3× à 6× sur un GPU qui expose ces facteurs. Mesurer le coût du proxy désactivé et décider de la distribution des dépendances avant toute release.
+
 <a id="version-1-4-1"></a>
 
 ## 1.4.1 · Modèles communautaires
@@ -74,7 +85,7 @@ Après la 1.4, reprendre la **1.6**, achever les comparaisons de la **1.7**, pui
 |---|---|---|
 | **1.4 · Latence et profondeur** | Producteur Orbit cadencé, rendu découplé et correctifs de revue intégrés. Reste à isoler l’attente avant acquisition Windows et à vérifier le découplage en jeu. | Contrôler p95, débit distinct, fraîcheur des corrections et VRAM sur une sortie visible. Distinguer gain sur la carte de profondeur et gain sur l’image finale. |
 | **1.6 · HUD et stabilité** | Détecter éléments fixes, viseurs, cartes, sous-titres, menus et curseurs. Suggérer des masques mobiles, corrigeables au pinceau avec contour progressif. Ajuster le filtrage temporel par région. | Sur mires annotées, quantifier faux positifs, rémanence et délai de récupération après coupe. Préserver les pixels protégés et les masques manuels. Inclure les bandes noires et les textes intermittents. |
-| **1.7 · Génération** | L’adaptation à la fréquence et au budget de délai est déjà en essai dans la 1.4. Comparer le générateur D3D12 à NvFRUC et RIFE via TensorRT si disponibles. Étudier DLSS-G si l’interface externe et le matériel sont admissibles. | Comparer à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides. Identifier le moteur réellement exécuté et documenter ses dépendances et son repli. |
+| **1.7 · Génération** | L’adaptation à la fréquence et au budget de délai est déjà en essai dans la 1.4. Comparer le générateur D3D12 au [prototype DLSS-G](docs/DLSS-G.md), à NvFRUC et à RIFE via TensorRT si disponibles. | Comparer à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides. Identifier le moteur réellement exécuté et documenter ses dépendances et son repli. |
 | **1.8 · Reconstruction** | Vérifier la réponse du modèle aux cartes de profondeur de la 1.4 avant d’envisager un estimateur monoculaire léger. Améliorer les vecteurs, les changements de caméra et les occultations. Tester la stabilité de la profondeur sur une séquence. | Comparer au témoin à profondeur constante et aux scènes dont la géométrie est connue. Rejeter une solution qui dégrade les détails mobiles ou dépasse le budget fixé au début de l’essai. |
 | **1.9 · Expérimentation dans Direct** | Figer et comparer quatre rendus. Naviguer entre passes, tracer une carte des écarts et la convergence, programmer intensité et réinjection par passe. Exporter une séquence vidéo et sa configuration. Sélection, exclusion, loupe, plans distincts et plusieurs fenêtres indépendantes. | Rejouer 1, 3, 10, 20 puis 100 passes dans les trois modes. Vérifier cadrage, HUD, PNG et séquence. Borner caches et VRAM, garantir l’arrêt d’un calcul long et empêcher toute recapture entre fenêtres. |
 | **2.0 · Compatibilité et finition** | Panneau compact et avancé, commandes flottantes, classement personnalisable, graphiques et historique de latence, comparaison de profils. Multi-écrans, DPI mixtes, 120 à 240 Hz, SDR puis HDR10 et scRGB. Choix du GPU, diagnostic local, compatibilité modèle par version vérifiée et recherche de mise à jour facultative. | Déplacer entre écrans, tester niveaux de luminance sur mires, reprendre après perte du périphérique et vérifier les pilotes sur les RTX 30, 40 et 50 disponibles, portables compris. Ne publier que les configurations réellement qualifiées. |

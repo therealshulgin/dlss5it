@@ -80,7 +80,9 @@ These measurements exclude physical display latency. Game performance varies wit
 |---|---|
 | **Auto scale** | Adjusts internal resolution within the GPU budget for 30, 60 or 120 source FPS. The scale slider sets the ceiling. Window size and pass count stay fixed. |
 | **Half Rate** | Runs the model on alternating captures and carries the previous correction onto new pixels using motion. Scene cuts force a fresh evaluation. |
-| **Frame generation** | Select **Auto** to follow display refresh or **2×–6×** for up to five intermediate frames per pair. Local D3D12 interpolation uses the [MFG-Unlocker](third_party/MFG-Unlocker) count controller. NVIDIA DLSS-G and Intel XeFG are not loaded. |
+| **Frame generation** | Select **Auto** to follow display refresh or **2×–6×** for up to five intermediate frames per pair. Local D3D12 interpolation uses the [MFG-Unlocker](third_party/MFG-Unlocker) count controller. The 1.4.1 release uses this local path. |
+
+**Experimental NVIDIA DLSS-G** is available in [opt-in source builds](docs/DLSS-G.md). In Live, select **NVIDIA DLSS-G 2×** and click **Focus output**. The RTX 4090 tested here reported a maximum of 2×. Giving the game keyboard focus pauses native generation. For games that need keyboard focus, use local interpolation. The release ZIP is unchanged.
 
 Interpolation can add latency. The budget limits scheduling and cannot guarantee end-to-end latency. For fast games, try Half Rate alone first. **Statistics** distinguishes source FPS, neural processing rate and submissions to DXGI. A display can show fewer frames than the app submits. [Details and test protocol](docs/CADENCE.md).
 

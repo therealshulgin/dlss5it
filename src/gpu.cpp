@@ -97,7 +97,7 @@ struct Transfer {
 
 } // namespace
 
-Gpu::Gpu(bool debug) : debug_(debug) {
+Gpu::Gpu(bool debug,const QueueDevice& onDevice) : debug_(debug) {
     if (debug) {
         ComPtr<ID3D12Debug> layer;
         check(D3D12GetDebugInterface(IID_PPV_ARGS(&layer)),
@@ -107,18 +107,18 @@ Gpu::Gpu(bool debug) : debug_(debug) {
     adapter_ = selectAdapter();
     check(D3D12CreateDevice(adapter_.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device_)),
           "D3D12CreateDevice");
-    createQueue();
+    createQueue(onDevice ? onDevice(device_.Get()) : device_.Get());
 }
 
 Gpu::Gpu(const Gpu& owner, SeparateQueue)
     : adapter_(owner.adapter_), device_(owner.device_), debug_(owner.debug_) {
-    createQueue();
+    createQueue(device_.Get());
 }
 
-void Gpu::createQueue() {
+void Gpu::createQueue(ID3D12Device* queueDevice) {
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    check(device_->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue_)), "CreateCommandQueue");
+    check(queueDevice->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue_)), "CreateCommandQueue");
     check(device_->CreateCommandAllocator(queueDesc.Type, IID_PPV_ARGS(&allocator_)),
           "CreateCommandAllocator");
     check(device_->CreateCommandList(0, queueDesc.Type, allocator_.Get(), nullptr,

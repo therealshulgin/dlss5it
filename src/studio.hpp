@@ -27,6 +27,10 @@ struct Settings {
     bool asyncGpu = false, estimatedDepth = false;
     int targetFps = 60;
     int mfg = 1; // 0 follows monitor refresh, 1 bypasses, 2..6 fixed.
+#ifdef LENS_DLSSG
+    // Experimental, session-only. Never encoded as local interpolation in profiles.
+    unsigned nativeMultiplier = 1;
+#endif
     int count = 10;
     int livePasses = 1;
     int hz = 5;
@@ -138,6 +142,12 @@ struct Status {
     int activeMultiplier = 1;
     double presentedFps = 0, neuralFps = 0;
     uint64_t generated = 0, inferences = 0;
+#ifdef LENS_DLSSG
+    bool nativeReady = false;
+    unsigned nativeMax = 1, nativeLast = 0, nativeMinSize = 0;
+    uint64_t nativeFrames = 0, nativePresented = 0;
+    std::string nativeError;
+#endif
     unsigned vram = 0;
     uint64_t frames = 0;
     uint64_t dropped = 0, distinct = 0, iterations = 0, cuts = 0;

@@ -78,11 +78,22 @@ struct DesignTest {
             move(controls[offset/4]);
             io.AddMouseButtonEvent(0,offset%4==1);
         }
+#ifdef LENS_DLSSG
+        else if (frame>=146 && frame<162) {
+            const ImVec2 controls[]{p.mfgPoint,p.nativePoint,p.mfgPoint,p.sixPoint};
+            const auto offset=frame-146;
+            move(controls[offset/4]);
+            io.AddMouseButtonEvent(0,offset%4==1);
+        }
+#endif
         else move({1,1});
     }
     void check(Panel& p) {
         const auto& s=p.settings;
         if (frame==4 && p.state.busy) return;
+#ifdef LENS_DLSSG
+        if (frame==4 && !p.state.nativeReady && p.state.error.empty()) return;
+#endif
         if (frame==4 || frame==23) {
             p.renderer.screenshot(p.root/"local"/std::format("{}-{}.png",
                 frame==4 ? "rendu" : "hud",GetCurrentProcessId()));
@@ -268,6 +279,22 @@ struct DesignTest {
             p.state.live=p.state.frozen=false;
             if (!p.decoupling()) throw std::runtime_error("Decoupling selection lost on resume");
             log<<"Compact decoupled rendering, Half Rate suspension, MFG budget on/off and sync fallback OK\n";
+#ifdef LENS_DLSSG
+            if (p.state.nativeMax>=2) {
+                ++frame;
+                return;
+            }
+        }
+        if (frame==153) {
+            if (s.nativeMultiplier!=2 || s.mfg!=6)
+                throw std::runtime_error("NVIDIA 2x unavailable or local setting lost");
+            p.renderer.screenshot(p.root/"local"/std::format("dlssg-fr-{}.png",GetCurrentProcessId()));
+        }
+        if (frame==161 && (s.nativeMultiplier!=1 || s.mfg!=6))
+            throw std::runtime_error("Switching back to local 6x failed");
+        if (frame==161) log<<"NVIDIA 2x and local 6x selected independently\n";
+        if (frame==143 || frame==161) {
+#endif
             log<<"PASS\n";
             p.close=true;
         }

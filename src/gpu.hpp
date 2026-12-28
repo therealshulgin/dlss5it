@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -22,7 +23,9 @@ using Texture = Microsoft::WRL::ComPtr<ID3D12Resource>;
 // does CPU work, without queuing a second frame or resetting the allocator.
 class Gpu {
 public:
-    explicit Gpu(bool debug);
+    // Optional presentation hook. The GPU and all render resources stay native.
+    using QueueDevice = std::function<ID3D12Device*(ID3D12Device*)>;
+    explicit Gpu(bool debug,const QueueDevice& onDevice={});
     struct SeparateQueue {};
     Gpu(const Gpu& owner, SeparateQueue);
     ~Gpu();
@@ -82,7 +85,7 @@ public:
     std::string info() const;
 
 private:
-    void createQueue();
+    void createQueue(ID3D12Device* queueDevice);
     DXGI_QUERY_VIDEO_MEMORY_INFO memory() const;
     HRESULT waitFence() noexcept;
     double retire();

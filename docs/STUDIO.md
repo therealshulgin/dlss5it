@@ -15,6 +15,7 @@ Ces réglages se trouvent dans **Direct** (*Live*) et fonctionnent en fenêtre f
 - Les interrupteurs **GPU asynchrone** et [**Profondeur estimée**](PROFONDEUR.md) sont indépendants. Ils sont éteints à la première utilisation. Pour une comparaison, changer une seule option à la fois.
 - Dans **Rendu**, essayer **Rendu découplé** avec la génération coupée. Sur une scène en mouvement, comparer les i/s de la source, du modèle et des envois. **Source brute** indique une image sans correction utilisable. Le nombre de millisecondes après **Correction** indique l’écart entre les deux captures utilisées.
 - Pour interpoler, sélectionner **Auto** ou un maximum de **2× à 6×**, puis activer **Budget MFG**. La limite initiale de 20 ms se règle entre 8 et 100 ms. Les [deux options](CADENCE.md#rendu-decouple) fonctionnent dans les trois modes et sont désactivées par défaut.
+- Dans la [compilation expérimentale DLSS-G](DLSS-G.md), ouvrir la sortie puis choisir **NVIDIA DLSS-G 2×** et **Activer la sortie**. Le jeu perd alors le focus clavier. Le lui rendre suspend la génération native. Les présentations comptées par NVIDIA apparaissent sous le sélecteur. Ce choix vaut pour la session en cours.
 
 La 1.4.1 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce fichier manque. Elle écrit dans le format 8 et préserve les anciens fichiers. Les associations d’applications restent séparées dans `local/app-profiles/`.
 

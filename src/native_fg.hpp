@@ -1,0 +1,31 @@
+#pragma once
+#include "gpu.hpp"
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+
+namespace lens {
+
+// One Streamline runtime per process. Only the output swap chain uses a proxy.
+class NativeFg {
+    struct Impl;
+    std::unique_ptr<Impl> p_;
+public:
+    struct Error : std::runtime_error { using std::runtime_error::runtime_error; };
+    explicit NativeFg(const std::filesystem::path& plugins);
+    ~NativeFg();
+    ID3D12Device* attach(ID3D12Device* device);
+    unsigned maximum() const;
+    bool dynamic() const;
+    unsigned minimumDimension() const;
+    void upgrade(IDXGIFactory4** factory);
+    void enable(unsigned multiplier,bool autoScale=false);
+    void disable();
+    void begin();
+    void tag(ID3D12GraphicsCommandList*, ID3D12Resource* color,
+             ID3D12Resource* motion, ID3D12Resource* depth, bool reset);
+    void beforePresent();
+    struct State { unsigned presented, status; };
+    State afterPresent();
+};
+}

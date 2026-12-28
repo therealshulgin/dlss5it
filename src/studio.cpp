@@ -46,6 +46,9 @@ bool different(const Settings& a, const Settings& b) {
 
 bool liveChanged(const Settings& a, const Settings& b) {
     return different(a,b) || a.scale != b.scale || a.effect != b.effect || a.livePasses != b.livePasses
+#ifdef LENS_DLSSG
+        || a.nativeMultiplier != b.nativeMultiplier
+#endif
         || a.estimatedDepth!=b.estimatedDepth
         || (!a.liveLoop && (a.autoScale != b.autoScale || (a.autoScale && a.targetFps != b.targetFps)))
         // A loop never runs Half Rate or MFG. Changing presentation while
@@ -116,7 +119,34 @@ struct Studio::Worker {
     Status s;
     Settings config, used;
     Viewport port;
+#ifdef LENS_DLSSG
+    // Keep SL alive until both queues, the output and NR session are gone.
+    std::string nativeFailure;
+    std::unique_ptr<NativeFg> startStreamline() {
+        try {
+            return std::make_unique<NativeFg>(host.root_/"local/streamline-2.14.16/bin/x64");
+        } catch (const std::exception& e) {
+            nativeFailure=e.what();
+            return {};
+        }
+    }
+    std::unique_ptr<NativeFg> native=startStreamline();
+    Gpu gpu{false,[this](ID3D12Device* device) {
+        if (!native) return device;
+        try {
+            return native->attach(device);
+        } catch (const std::exception& e) {
+            nativeFailure=e.what();
+            native.reset();
+            return device;
+        }
+    }};
+    DepthEstimator nativeDepth{gpu};
+    // A proxy queue must always be paired with a proxy swap chain, even in Off.
+    unsigned nativeMode=1;
+#else
     Gpu gpu{false};
+#endif
     Blend mixer{gpu};
     DepthEstimator depth{gpu};
     Motion motion{gpu};
@@ -252,6 +282,11 @@ struct Studio::Worker {
         log.open(cache / std::format("studio-{}-{}.log", GetCurrentProcessId(), GetTickCount64()));
         modelLog.open(cache / std::format("neural-{}-{}.log", GetCurrentProcessId(), GetTickCount64()));
         log << std::unitbuf << gpu.info() << '\n';
+#ifdef LENS_DLSSG
+        if (native) log<<"dlssg.max="<<native->maximum()<<" dynamic="<<native->dynamic()
+                       <<" min="<<native->minimumDimension()<<'\n';
+        else log<<"dlssg.unavailable "<<nativeFailure<<'\n';
+#endif
 #ifdef LENS_STUDIO_PROBES
         if (previous) load(*previous,std::move(name));
         else load(makeScene(512,512,2),"Canal");
@@ -262,6 +297,12 @@ struct Studio::Worker {
     }
 
     void publish() {
+#ifdef LENS_DLSSG
+        s.nativeReady=true;
+        s.nativeMax=native && nativeFailure.empty() ? native->maximum() : 1;
+        s.nativeMinSize=native ? native->minimumDimension() : 0;
+        s.nativeError=nativeFailure;
+#endif
         std::scoped_lock lock(host.mutex_);
         host.state_ = s;
     }
@@ -289,7 +330,35 @@ struct Studio::Worker {
         return std::make_shared<Image>(Image{unsigned(d.Width),d.Height,gpu.read(t)});
     }
 
+#ifdef LENS_DLSSG
+    void pauseNative() noexcept {
+        if (nativeMode>1) {
+            try {
+                // A fence before Present only covers our own copy. Drain the
+                // presenting queue again before releasing SL's input textures.
+                if (gpu.retired()) {
+                    gpu.begin();
+                    gpu.finish();
+                }
+                native->disable();
+            }
+            catch(const std::exception& e) {
+                nativeFailure=e.what();
+                log<<"dlssg.off "<<nativeFailure<<'\n';
+                output.reset();
+                resetLive=true;
+            }
+            nativeMode=1;
+        }
+        s.nativeLast=0;
+    }
+#endif
     void endLive() {
+#ifdef LENS_DLSSG
+        pauseNative();
+        nativeDepth.clear();
+        if (s.nativeFrames) log<<"dlssg.frames="<<s.nativeFrames<<" reported="<<s.nativePresented<<'\n';
+#endif
         if (s.live) log << "live end frames=" << s.frames << '\n';
         stopNeural();
         if (nr) nr->setDepth(nullptr);
@@ -574,6 +643,10 @@ struct Studio::Worker {
     }
 
     void capture() {
+#ifdef LENS_DLSSG
+        if (!port.window || port.dragging || port.paused || GetForegroundWindow()!=port.window)
+            pauseNative();
+#endif
         if (!port.window || port.dragging) { resetLive = true; return; }
         if (port.paused) {
             if (!s.paused) {
@@ -736,8 +809,18 @@ struct Studio::Worker {
         const bool moving=effect && !loop && !s.frozen && !config.compareLive;
         const bool detached=moving && config.decoupled;
         const bool half=moving && config.halfRate && !detached;
-        const bool interpolate=moving && config.mfg!=1;
-        const bool needFlow=half || interpolate;
+#ifdef LENS_DLSSG
+        const bool selected=config.nativeMultiplier>1;
+        const bool eligible=selected && native && moving && config.nativeMultiplier<=native->maximum()
+            && native->minimumDimension()<=std::min(w,h) && GetForegroundWindow()==port.window;
+        if (!eligible || resized || resetLive || config.nativeMultiplier!=nativeMode) pauseNative();
+        const bool wantNative=eligible && nativeFailure.empty();
+        ID3D12Resource* fgMap=nullptr;
+#else
+        constexpr bool selected=false, wantNative=false;
+#endif
+        const bool interpolate=moving && !selected && config.mfg!=1;
+        const bool needFlow=half || interpolate || wantNative;
         if (!half || resetLive) neuralInput.Reset();
         const double intervalMs=double(stamp-lastTime)/10000.;
         const auto missed=s.dropped>=droppedAtCapture ? s.dropped-droppedAtCapture : 0;
@@ -830,6 +913,14 @@ struct Studio::Worker {
                     s.hasVectors=analysis.vectors!=nullptr;
                 }
             }
+#ifdef LENS_DLSSG
+            // Optical flow and depth are estimates from the current capture.
+            // Never reuse another queue's map or a previous source's motion.
+            if (wantNative && distinct && analysis.vectors && !cut && !resetLive &&
+                std::min(s.width,s.height)>=native->minimumDimension()) {
+                fgMap=nativeDepth.prepare(raw,s.width,s.height);
+            } else pauseNative();
+#endif
             if (detached) {
                 evaluated=neural->take(anchor,spare);
                 s.ms=evaluated ? anchor.nrMs : 0.;
@@ -895,15 +986,32 @@ struct Studio::Worker {
             resetLive=true;
             return;
         }
+#ifdef LENS_DLSSG
+        if (!output) output=std::make_unique<Presenter>(gpu,port.window,native.get());
+#else
         if (!output) output = std::make_unique<Presenter>(gpu, port.window);
+#endif
         auto* target = output->target(w,h);
         auto* batch = finalBatch ? finalBatch : gpu.begin();
+#ifdef LENS_DLSSG
+        if (fgMap) {
+            if (nativeMode==1) {
+                native->enable(config.nativeMultiplier,autoScale);
+                nativeMode=config.nativeMultiplier;
+            }
+            native->begin();
+            nativeDepth.record(batch,raw,fgMap);
+        }
+#endif
         mixer.recordShow(batch,raw,result,target,effect && (!detached || s.corrected) ? config.gain : 0.f,
                          effect && config.compareLive ? config.split : 0.f,
                          badgeUntil > Clock::now() ? unsigned(passes) : 0u,config.regions(),
                          effect && config.compareLive ? config.comparison : Comparison{},
                          effect && config.reference() ? reference.Get() : nullptr);
         if (half && evaluated) remember(gpu,batch,neuralInput,raw);
+#ifdef LENS_DLSSG
+        if (fgMap) native->tag(batch,target,analysis.vectors,fgMap,!s.nativeLast);
+#endif
         if (snapshot) remember(gpu,batch,spare.raw,raw);
         const auto video=host.measureClip_.load();
         if (video) {
@@ -982,7 +1090,7 @@ struct Studio::Worker {
         // into its separate pending slot. Never poll into the current crop,
         // change targets or call Present before the fence has completed.
         const auto copyStart=Clock::now();
-        const bool async=config.asyncGpu && !loop && !s.frozen && plan.frames==1;
+        const bool async=config.asyncGpu && !loop && !s.frozen && plan.frames==1 && !wantNative;
         double copyMs=0, overlapMs=0;
         bool superseded=false;
         if (async) {
@@ -1013,6 +1121,9 @@ struct Studio::Worker {
         if (finalBatch) s.ms+=timed;
         if (superseded || ((finalBatch || async || detached || plan.frames>1) && interrupted())) {
             if (plan.frames>1) abandonPair();
+#ifdef LENS_DLSSG
+            if (fgMap) pauseNative();
+#endif
             resetLive=true;
             return;
         }
@@ -1024,7 +1135,21 @@ struct Studio::Worker {
         QueryPerformanceCounter(&qpc);
         const auto flipStart=Clock::now();
         s.postAcquireMs=s.frozen ? 0. : std::chrono::duration<double,std::milli>(flipStart-acquiredAt).count();
+#ifdef LENS_DLSSG
+        if (fgMap) native->beforePresent();
+#endif
         const bool presented=output->flip();
+#ifdef LENS_DLSSG
+        if (fgMap) {
+            const auto report=native->afterPresent();
+            if (report.status) throw NativeFg::Error(std::format("DLSS-G status 0x{:X}",report.status));
+            s.nativeLast=presented ? report.presented : 0;
+            if (presented) {
+                ++s.nativeFrames;
+                s.nativePresented+=report.presented;
+            }
+        }
+#endif
         const auto flipped=Clock::now();
         if (presented || newInput || setup || evaluated) presentRetries=0;
         retryPresentAt={};
@@ -1235,6 +1360,25 @@ struct Studio::Worker {
 #ifdef LENS_STUDIO_PROBES
                 else if (s.running && Clock::now() >= next) step();
                 else if (s.step && offlineGain != config.gain) inspect(s.step);
+#endif
+#ifdef LENS_DLSSG
+            } catch (const NativeFg::Error& e) {
+                gpu.discard();
+                log<<"dlssg.error "<<e.what()<<'\n';
+                const bool canRetry=output && nativeFailure.empty();
+                nativeFailure=e.what();
+                pauseNative();
+                output.reset();
+                resetLive=true;
+                const bool lost=FAILED(gpu.device()->GetDeviceRemovedReason());
+                if (lost || !canRetry) {
+                    endLive();
+                    s.deviceLost=lost;
+                    s.error=e.what();
+                    publish();
+                    if (lost) return;
+                    continue;
+                }
 #endif
             } catch (const std::exception& e) {
                 log << "error " << e.what() << '\n';
