@@ -1,4 +1,4 @@
-# Profils par application · DLSS5IT 1.4.1
+# Profils par application · DLSS5IT 1.6
 
 [Guide de Direct](STUDIO.md) · [Feuille de route](../ROADMAP.md#version-1-4)
 
@@ -16,6 +16,7 @@ Le profil d’une application se charge quand on choisit une fenêtre de cette a
 ## Ce qui change au passage d’une application à l’autre
 
 - Le profil contient les réglages de rendu et de modèle, le comparateur, la boucle, les effets, les zones du HUD, la cadence, les options expérimentales, les indicateurs et le raccourci de l’effet. Le format 8 ajoute le rendu découplé et le budget de génération. Tous deux démarrent désactivés lors de la migration.
+- Le facteur [NVIDIA DLSS-G](DLSS-G.md), le MFG adaptatif et la génération découplée valent uniquement pour la session en cours. Après un redémarrage, choisir à nouveau ces options dans **Direct → Rendu**.
 - La langue, le mode de capture, la géométrie, l’opacité, le choix de la capture directe et les trois profils locaux restent indépendants. Si Windows refuse le raccourci demandé, DLSS5IT conserve le précédent et affiche un avertissement.
 - Le rappel se fait une fois en changeant d’exécutable. Déplacer ou redimensionner la fenêtre, changer son titre ou basculer entre deux fenêtres du même exécutable conserve les ajustements en cours.
 - Quitter une application liée rétablit les réglages précédents ou charge le profil de la nouvelle cible. Les ajustements d’essai se perdent si on quitte la cible sans cliquer sur **Sauver**. Ils ne remplacent pas le profil global à la fermeture.

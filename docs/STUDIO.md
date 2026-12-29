@@ -2,11 +2,13 @@
 
 [Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md)
 
-## Nouveautés de la 1.4.1
+## Nouveautés de la 1.6
+
+La [génération NVIDIA DLSS-G](DLSS-G.md) est disponible en option dans **Direct**. Elle fonctionne sur les textures de sortie de DLSS5IT et laisse le jeu recevoir les entrées au clavier et à la souris. L’interpolation locale D3D12 reste disponible sans DLL de génération.
 
 DLSS5IT accepte les [modèles communautaires compatibles](#changer-de-modèle-communautaire) sans liste de versions autorisées. Le ZIP contient l’adaptateur. Le modèle reste à fournir séparément.
 
-### Réglages de la 1.4
+### Réglages de Direct
 
 Ces réglages se trouvent dans **Direct** (*Live*) et fonctionnent en fenêtre flottante, en suivi de fenêtre et en plein écran.
 
@@ -14,23 +16,35 @@ Ces réglages se trouvent dans **Direct** (*Live*) et fonctionnent en fenêtre f
 - **Profil par application** se trouve en bas du panneau de droite. Sélectionner une fenêtre et [lier les réglages](PROFILS.md) pour les rappeler à la prochaine sélection.
 - Les interrupteurs **GPU asynchrone** et [**Profondeur estimée**](PROFONDEUR.md) sont indépendants. Ils sont éteints à la première utilisation. Pour une comparaison, changer une seule option à la fois.
 - Dans **Rendu**, essayer **Rendu découplé** avec la génération coupée. Sur une scène en mouvement, comparer les i/s de la source, du modèle et des envois. **Source brute** indique une image sans correction utilisable. Le nombre de millisecondes après **Correction** indique l’écart entre les deux captures utilisées.
-- Pour interpoler, sélectionner **Auto** ou un maximum de **2× à 6×**, puis activer **Budget MFG**. La limite initiale de 20 ms se règle entre 8 et 100 ms. Les [deux options](CADENCE.md#rendu-decouple) fonctionnent dans les trois modes et sont désactivées par défaut.
-- Dans la [compilation expérimentale DLSS-G](DLSS-G.md), ouvrir la sortie puis choisir **NVIDIA DLSS-G 2×**. Revenir au jeu pour utiliser le clavier et la souris. Sous le sélecteur, le facteur indique les envois acceptés par Windows pour la dernière entrée. La sélection vaut pour cette session. Un facteur élevé peut augmenter le délai de réponse et déformer les contours pendant les mouvements rapides.
+- Pour utiliser l’interpolation locale, sélectionner **Auto** ou un maximum de **2× à 6×**, puis activer **Budget MFG**. La limite initiale de 20 ms se règle entre 8 et 100 ms. Les [deux options](CADENCE.md#rendu-decouple) fonctionnent dans les trois modes et sont désactivées par défaut.
+- Après [installation de la DLL NVIDIA](#installer-dlss-g-en-option), ouvrir la sortie puis choisir **NVIDIA DLSS-G 2×**. Revenir au jeu pour utiliser le clavier et la souris. Sous le sélecteur, le facteur indique les envois acceptés par Windows pour la dernière entrée. La sélection vaut pour cette session. Un facteur élevé peut augmenter le délai de réponse et déformer les contours pendant les mouvements rapides.
 - **MFG adaptatif** fait du facteur NVIDIA choisi un plafond. Le calcul tient compte de la fréquence de l’écran, du coût de rendu, du mouvement et du délai disponible. Pendant les mouvements rapides, il revient à 1× et envoie uniquement les images réelles. Deux captures calmes sont nécessaires avant de réamorcer l’interpolation. Si le jeu remplit déjà les créneaux de l’écran, 1× peut rester affiché. Le traitement DLSS5 continue. **Budget MFG** permet de choisir une limite de 8 à 100 ms. Laisser ce réglage désactivé pour utiliser le budget automatique. Un rendu lent peut dépasser la limite même sans intermédiaire. Après un ralentissement isolé, l’application réessaie automatiquement à 2× dès que la charge, le mouvement et la fréquence de l’écran le permettent. Changer le budget laisse finir la paire NVIDIA en cours.
 - **Génération découplée** permet de commencer la capture et le rendu suivants pendant que la génération NVIDIA prépare et présente les images précédentes. Elle fonctionne aussi à facteur fixe. **Rendu découplé** reste une option séparée qui déplace le calcul neuronal sur une autre file. Modifier le facteur ou ces options pendant une boucle en pause conserve sa progression. Les réglages NVIDIA prennent effet au retour au direct.
-- Pour reproduire le [2× fixe en 1080p interne](VALIDATION.md#finals-x2) sur un bureau 4K à 60 Hz, choisir une passe à **50 %**, **SM86 DLSS-G 2×** ou **NVIDIA DLSS-G 2×**, **Génération découplée** activée et **MFG adaptatif** désactivé. Laisser la résolution dynamique, Half Rate, Optical Flow, la stabilisation, le rendu temporel et le rendu découplé désactivés pour cette comparaison. En 2× fixe, une image réelle est prévue tous les deux rafraîchissements. Le jeu reste libre de sa cadence. En cas de déformations sur les mouvements rapides, réactiver le mode adaptatif pour laisser passer les images réelles seules.
+- Pour essayer les réglages du [2× fixe en 1080p interne](VALIDATION.md#finals-x2) sur un bureau 4K à 60 Hz, choisir une passe à **50 %**, **SM86 DLSS-G 2×** ou **NVIDIA DLSS-G 2×**, **Génération découplée** activée et **MFG adaptatif** désactivé. Laisser la résolution dynamique, Half Rate, Optical Flow, la stabilisation, le rendu temporel et le rendu découplé désactivés pour cette comparaison. En 2× fixe, une image réelle est prévue tous les deux rafraîchissements. Le jeu reste libre de sa cadence. En cas de déformations sur les mouvements rapides, réactiver le mode adaptatif pour laisser passer les images réelles seules.
 
-La 1.4.1 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce fichier manque. Elle écrit dans le format 8 et préserve les anciens fichiers. Les associations d’applications restent séparées dans `local/app-profiles/`.
+La 1.6 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce fichier manque. Elle écrit dans le format 8 et préserve les anciens fichiers. Les associations d’applications restent séparées dans `local/app-profiles/`.
 
-## Installer la version 1.4.1
+## Installer la version 1.6
 
-1. Télécharger [DLSS5IT-1.4.1-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.4.1/DLSS5IT-1.4.1-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
+1. Télécharger [DLSS5IT-1.6-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.6/DLSS5IT-1.6-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
 2. Placer sa propre DLL x64 dans `local\model\nvngx_dlssnr.dll` à partir du dossier extrait. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`.
 3. Ouvrir **DLSS5IT.exe**. Le [premier essai](#premier-essai-en-une-minute) fonctionne avec la capture Windows, sans modifier le jeu.
 
-**Mise à jour depuis la 1.4 ou une version antérieure.** Fermer DLSS5IT, conserver le dossier `local` avec le modèle, les préférences et les profils, puis extraire l’archive complète. Pour une installation séparée, recopier ce dossier au même emplacement. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.4.1.
+**Mise à jour depuis la 1.4.1 ou une version antérieure.** Fermer DLSS5IT, conserver le dossier `local` avec le modèle, les préférences et les profils, puis extraire l’archive complète. Pour une installation séparée, recopier ce dossier au même emplacement. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.6.
 
-DLSS5IT regroupe toutes les commandes dans **Direct** (*Live*). Le gel de l’image, la comparaison et l’enregistrement PNG s’utilisent en fenêtre flottante, en suivi de fenêtre et en plein écran.
+### Installer DLSS-G en option
+
+1. Fermer DLSS5IT et télécharger `streamline-sdk-v2.14.16.zip` depuis la [publication officielle de NVIDIA](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16).
+2. Copier uniquement `bin\x64\nvngx_dlssg.dll` dans `local\streamline-2.14.16\bin\x64\` sous le dossier de DLSS5IT. Créer le dossier si nécessaire. Conserver `nvngx_dlssnr.dll` dans `local\model\` pour le rendu neuronal. Aucun fichier ne va dans le jeu.
+3. Relancer DLSS5IT, ouvrir la sortie puis choisir **Direct → Rendu → Génération d’images → NVIDIA DLSS-G 2×**. Les facteurs proposés dépendent du GPU et du moteur chargé. Si l’option manque, vérifier le chemin et la signature Authenticode de la DLL, puis consulter le [guide DLSS-G](DLSS-G.md).
+
+### Ouvrir la sortie
+
+Dans **Direct** (*Live*), choisir le mode de capture puis lancer la sortie. Le gel de l’image, la comparaison et l’enregistrement PNG fonctionnent dans les trois modes.
+
+- **Fenêtre flottante** → **Ouvrir la fenêtre**. Le [premier essai](#premier-essai-en-une-minute) décrit les commandes de cette fenêtre.
+- **Fenêtre suivie** → sélectionner la source puis cliquer sur **Suivre la fenêtre**.
+- **Plein écran** → **Activer le plein écran**.
 
 ### Protections et reprise
 
@@ -46,7 +60,7 @@ Avant d’ouvrir le panneau, DLSS5IT réunit dans une seule alerte les chemins c
 - **Adaptateur manquant**. Remettre `lens-nvngx.dll` à côté de `DLSS5IT.exe` depuis la même archive, puis cliquer sur **Réessayer**. Si le fichier est présent mais incompatible, fermer l’application et extraire à nouveau la paire.
 - **Modèle manquant**. Placer son propre `nvngx_dlssnr.dll` au chemin indiqué. Si seul le modèle manque, **OK** ouvre le panneau. Le modèle peut être ajouté avant le premier calcul, sans redémarrage.
 
-Le contrôle porte sur ces deux fichiers. Windows gère les bibliothèques Visual C++ avant le lancement. Les composants facultatifs pour Optical Flow ou ReShade peuvent rester absents. Seul le modèle est à fournir. La [génération d’images locale](CADENCE.md) fonctionne avec le traitement neuronal actif, sans DLL supplémentaire.
+Le contrôle porte sur ces deux fichiers. Windows gère les bibliothèques Visual C++ avant le lancement. Les composants facultatifs pour DLSS-G, Optical Flow ou ReShade peuvent rester absents. La [génération d’images locale](CADENCE.md) fonctionne avec le traitement neuronal actif, sans DLL supplémentaire.
 
 ### Changer de modèle communautaire
 
@@ -60,7 +74,7 @@ Dans **Direct → Rendu**, les trois options sous l’échelle sont désactivée
 
 - **Échelle auto** vise un budget GPU par capture pour 30, 60 ou 120 i/s. Régler le maximum à 100 % pour autoriser toute la plage de 50 à 100 %. Un maximum de 50 % ou moins conserve cette valeur fixe. La taille de la fenêtre reste identique.
 - **Demi-cadence** réduit les appels au modèle en réutilisant la correction précédente sur l’image courante. Sur les mouvements rapides, comparer le résultat avec et sans **NVIDIA Optical Flow**. Désactiver la demi-cadence si les détails scintillent.
-- **Génération d’images** propose **Auto**, **Non** et **2× à 6×**. Commencer par **Auto** pour viser la fréquence du moniteur. À 30 captures/s sur un écran 60 Hz, essayer **2×**. Le calcul local ajoute du délai. En jeu compétitif, commencer sur **Non**.
+- **Génération d’images** propose pour le moteur local **Auto**, **Non** et **2× à 6×**. Commencer par **Auto** pour viser la fréquence du moniteur. À 30 captures/s sur un écran 60 Hz, essayer **2×**. Le calcul local ajoute du délai. En jeu compétitif, commencer sur **Non**.
 
 Dans **Statistiques**, les i/s suivent les captures distinctes. **Modèle** compte les images traitées par le réseau par seconde, même si chacune demande plusieurs passes. **Envoi** compte les présentations acceptées par DXGI, images intermédiaires comprises. Les images effectivement visibles dépendent aussi du moniteur et de Windows. Le gel et la boucle suspendent ces automatismes. **Comparer** impose une évaluation complète sans interpolation. [Détails et protocole](CADENCE.md).
 
@@ -227,11 +241,11 @@ Les images du bureau restent en mémoire, sauf export volontaire. Les journaux d
 
 Le [rapport de validation](VALIDATION.md#comparaison-live) détaille les essais de comparaison, de gel et de partage GPU. Les commandes ci-dessous créent une compilation de test de la branche courante. Pour reconstruire également l’extension, consulter le [guide de compilation ReShade](FLUX-GPU.md#jeux).
 
-Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit CUDA. L’option `-Optical` prépare également les en-têtes NVIDIA. Sans cette option, seul l’interrupteur matériel devient indisponible. Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
+Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit CUDA. L’option `-Optical` prépare également les en-têtes NVIDIA. Sans cette option, seul l’interrupteur matériel devient indisponible. L’option `-DlssG` prépare le SDK Streamline et active la génération NVIDIA. Depuis la racine du dépôt sous PowerShell 7, exécuter les commandes suivantes.
 
 ```powershell
 .\tools\get-ngx.ps1
-.\tools\build.ps1 -Studio -Optical -Config Release -GpuTests
+.\tools\build.ps1 -Studio -DlssG -Optical -Config Release -GpuTests
 .\build\Release-ON\Release\DLSS5IT.exe
 ```
 

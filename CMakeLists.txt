@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(DLSS5IT VERSION 1.4.1 LANGUAGES CXX RC)
+project(DLSS5IT VERSION 1.6 LANGUAGES CXX RC)
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Use MSVC on Windows x64")
 endif()
@@ -12,6 +12,10 @@ include(CTest)
 
 # Use the same version for Windows file properties, the CLI and the NGX host.
 function(dlss5it_version target description)
+  # Windows requires four numeric components even on a major.minor release.
+  if("${PROJECT_VERSION_PATCH}" STREQUAL "")
+    set(PROJECT_VERSION_PATCH 0)
+  endif()
   get_target_property(kind ${target} TYPE)
   if(kind STREQUAL "MODULE_LIBRARY")
     set(file_type VFT_DLL)

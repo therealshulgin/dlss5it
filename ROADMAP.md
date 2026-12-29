@@ -1,10 +1,15 @@
-# DLSS5IT · De la 1.4.1 à la 2.0
+# DLSS5IT · De la 1.6 à la 2.0
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.4.1 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.4.1/DLSS5IT-1.4.1-windows-x64.zip) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.6 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.6/DLSS5IT-1.6-windows-x64.zip) · [Version 1.4.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
 
-## En local · Génération NVIDIA
+<a id="version-1-6"></a>
 
-Le [prototype NGX D3D12](docs/DLSS-G.md) utilise la sortie de Direct. Les anciens essais Streamline servent de témoin. Le téléchargement de la 1.4.1 reste inchangé.
+## 1.6 · Génération NVIDIA
+
+La [version 1.6](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) propose la [génération sur textures NGX D3D12](docs/DLSS-G.md) en option expérimentale dans Direct. Le jeu garde le clavier et la souris. L’interpolation locale D3D12 fonctionne sans DLL de génération. Les essais Streamline décrivent le chemin historique.
+
+- [x] Distribuer le support NVIDIA avec l’application. L’utilisateur fournit son modèle et, pour DLSS-G, la [DLL de génération signée](docs/STUDIO.md#installer-dlss-g-en-option). Le ZIP exclut ces DLL et SM86.
+- [x] [Valider la 1.6](docs/VALIDATION.md#version-1-6) sur RTX 4090 avec une seule DLL de génération, puis contrôler le contenu du ZIP et le démarrage sans cette DLL.
 
 - [x] Vérifier DLSS-G, Reflex et PCL sur le GPU de rendu. Afficher les facteurs fixes annoncés par le pilote, jusqu’à 6×. Sur la 4090 sans mod, seul le **2×** est disponible.
 - [x] Séparer l’interpolation locale du traitement NVIDIA. Relever les compteurs du runtime dans le banc Streamline.
@@ -29,7 +34,7 @@ Le [prototype NGX D3D12](docs/DLSS-G.md) utilise la sortie de Direct. Les ancien
 
 ### Correctifs de la [revue contradictoire de f55fa91](docs/reviews/f55fa91/README.md)
 
-[Tests de régression et mesures sur la RTX 4090](docs/VALIDATION.md#correctifs-f55fa91). Changements locaux sur `dev/native-dlssg`.
+[Tests de régression et mesures sur la RTX 4090](docs/VALIDATION.md#correctifs-f55fa91). Ces correctifs sont inclus dans la 1.6.
 
 - [x] **B1 et R2** · Réessayer l’interpolation après un pic de coût si la cadence et le mouvement le permettent. Préserver la réelle en cours lors d’un changement de budget, même si la source cesse d’émettre. Tester en série et en parallèle.
 - [x] **I1** · Réconcilier le travail GPU par capture entre l’échelle auto, le panneau, le badge, le p95 et les relevés. Vérifier la répartition sur deux files et les groupes interrompus.
@@ -38,7 +43,7 @@ Le [prototype NGX D3D12](docs/DLSS-G.md) utilise la sortie de Direct. Les ancien
 - [x] **I2 et I3** · Aligner le choix SM86 sur l’adaptateur de rendu et préciser la portée de son INI hors extension. Vérifier le moteur standard et le cas d’un module déjà chargé.
 - [x] **R3** · Conserver les envois acceptés avant une exception et vérifier qu’ils sont comptés une seule fois lors du repli.
 
-### Prochains essais du prototype
+### Prochains essais du moteur NVIDIA
 
 - [ ] Reprendre les essais en jeu avec les nouveaux contrôles après calibration. Vérifier la lisibilité des éléments animés du HUD et la reprise de l’adaptatif après une surcharge. Comparer les temps GPU corrigés à la nouvelle référence.
 - [ ] Vérifier la sélection de l’adaptateur sur une machine physique avec deux GeForce de générations différentes.
@@ -49,7 +54,7 @@ Le [prototype NGX D3D12](docs/DLSS-G.md) utilise la sortie de Direct. Les ancien
 - [ ] Tester séparément le MFG dynamique annoncé par le runtime R3 et comparer son comportement au 4× fixe lorsque la cadence source fluctue.
 - [ ] Évaluer les artefacts rapides, les transparences et le HUD sur une source qui continue en arrière-plan. Mesurer les images effectivement visibles et la latence avec et sans génération.
 - [ ] Vérifier séparément la fenêtre flottante, le suivi et le plein écran en diffusion avec NGX, notamment sur RTX 30.
-- [ ] Mesurer le coût au repos de NGX et décider de la distribution des dépendances avant toute release.
+- [ ] Mesurer le coût au repos de NGX avec et sans DLL de génération installée.
 
 <a id="version-1-4-1"></a>
 
@@ -117,13 +122,13 @@ Les six correctifs ont passé leurs [tests de régression](docs/VALIDATION.md#ve
 
 ## Jalons vers la 2.0
 
-Après la 1.4, reprendre la **1.6**, achever les comparaisons de la **1.7**, puis passer à la **1.8**. Le lot 1.5 reste écarté. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
+La **1.6** apporte la génération NVIDIA et la restauration des régions protégées du HUD. La détection automatique du HUD reste à étudier en parallèle des comparaisons de la **1.7**, avant la **1.8**. Le lot 1.5 reste écarté. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
 
 | Jalon | Périmètre | Condition pour la suite |
 |---|---|---|
 | **1.4 · Latence et profondeur** | Producteur Orbit cadencé, rendu découplé et correctifs de revue intégrés. Reste à isoler l’attente avant acquisition Windows et à vérifier le découplage en jeu. | Contrôler p95, débit distinct, fraîcheur des corrections et VRAM sur une sortie visible. Distinguer gain sur la carte de profondeur et gain sur l’image finale. |
-| **1.6 · HUD et stabilité** | Détecter éléments fixes, viseurs, cartes, sous-titres, menus et curseurs. Suggérer des masques mobiles, corrigeables au pinceau avec contour progressif. Ajuster le filtrage temporel par région. | Sur mires annotées, quantifier faux positifs, rémanence et délai de récupération après coupe. Préserver les pixels protégés et les masques manuels. Inclure les bandes noires et les textes intermittents. |
-| **1.7 · Génération** | L’adaptation à la fréquence et au budget de délai est déjà en essai dans la 1.4. Comparer le générateur D3D12 au [prototype DLSS-G](docs/DLSS-G.md), à NvFRUC et à RIFE via TensorRT si disponibles. | Comparer à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides. Identifier le moteur réellement exécuté et documenter ses dépendances et son repli. |
+| **Après 1.6 · HUD et stabilité** | Détecter éléments fixes, viseurs, cartes, sous-titres, menus et curseurs. Suggérer des masques mobiles, corrigeables au pinceau avec contour progressif. Ajuster le filtrage temporel par région. | Sur mires annotées, quantifier faux positifs, rémanence et délai de récupération après coupe. Préserver les pixels protégés et les masques manuels. Inclure les bandes noires et les textes intermittents. |
+| **1.7 · Génération** | L’adaptation à la fréquence et au budget de délai est déjà en essai dans la 1.4. Comparer le générateur D3D12 au [moteur DLSS-G de la 1.6](docs/DLSS-G.md), à NvFRUC et à RIFE via TensorRT si disponibles. | Comparer à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides. Identifier le moteur réellement exécuté et documenter ses dépendances et son repli. |
 | **1.8 · Reconstruction** | Vérifier la réponse du modèle aux cartes de profondeur de la 1.4 avant d’envisager un estimateur monoculaire léger. Améliorer les vecteurs, les changements de caméra et les occultations. Tester la stabilité de la profondeur sur une séquence. | Comparer au témoin à profondeur constante et aux scènes dont la géométrie est connue. Rejeter une solution qui dégrade les détails mobiles ou dépasse le budget fixé au début de l’essai. |
 | **1.9 · Expérimentation dans Direct** | Figer et comparer quatre rendus. Naviguer entre passes, tracer une carte des écarts et la convergence, programmer intensité et réinjection par passe. Exporter une séquence vidéo et sa configuration. Sélection, exclusion, loupe, plans distincts et plusieurs fenêtres indépendantes. | Rejouer 1, 3, 10, 20 puis 100 passes dans les trois modes. Vérifier cadrage, HUD, PNG et séquence. Borner caches et VRAM, garantir l’arrêt d’un calcul long et empêcher toute recapture entre fenêtres. |
 | **2.0 · Compatibilité et finition** | Panneau compact et avancé, commandes flottantes, classement personnalisable, graphiques et historique de latence, comparaison de profils. Multi-écrans, DPI mixtes, 120 à 240 Hz, SDR puis HDR10 et scRGB. Choix du GPU, diagnostic local, compatibilité modèle par version vérifiée et recherche de mise à jour facultative. | Déplacer entre écrans, tester niveaux de luminance sur mires, reprendre après perte du périphérique et vérifier les pilotes sur les RTX 30, 40 et 50 disponibles, portables compris. Ne publier que les configurations réellement qualifiées. |

@@ -1,10 +1,12 @@
 # DLSS5IT · Génération NVIDIA en sortie de Live
 
-**Prototype local sur Windows 11 x64.** La [version publique 1.4.1](../README.md) conserve son interpolateur D3D12. La branche `dev/native-dlssg` ajoute un moteur NVIDIA facultatif sur la sortie de DLSS5IT. Aucun composant n’est installé dans le jeu.
+**Option expérimentale de DLSS5IT 1.6 pour Windows 11 x64.** L’[archive publique](../README.md#nvidia-frame-generation) propose la génération NVIDIA en complément de l’interpolateur D3D12 local. Elle ne contient ni le modèle neuronal, ni la DLL de génération, ni l’extension communautaire SM86.
+
+Pour la [configuration NVIDIA standard](STUDIO.md#installer-dlss-g-en-option), conserver le modèle dans `local\model\nvngx_dlssnr.dll` et copier uniquement `bin\x64\nvngx_dlssg.dll` du [SDK Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) dans `local\streamline-2.14.16\bin\x64\` sous le dossier de l’application. DLSS5IT vérifie sa signature Authenticode au démarrage. Aucun composant de génération n’est installé dans le jeu.
 
 **[THE FINALS avec le jeu au premier plan](VALIDATION.md#finals-x2).** Live confie les intermédiaires à [NGX D3D12](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_helpers_dlssg_d3d.h) et les présente dans sa propre fenêtre. Sur la 4090 avec SM86 et l’écran 60 Hz, essayer une passe à 50 % et la génération coupée comme référence. Pour privilégier les images réelles, essayer les deux options ci-dessous en budget automatique. Pour augmenter le débit des envois, essayer 2× fixe avec génération découplée.
 
-Les diagnostics des kits R2 et R3 ci-dessous utilisent encore Streamline. Leurs compteurs et leur contrainte de focus concernent ce chemin historique. Le nouveau chemin sur textures reste à vérifier sur la RTX 3080 Laptop.
+Les kits R2 et R3 décrits ci-dessous sont des archives de test distinctes du ZIP public. Leurs diagnostics utilisent Streamline. Leurs compteurs et leur contrainte de focus concernent ce chemin historique. Le nouveau chemin sur textures reste à vérifier sur la RTX 3080 Laptop.
 
 ## Direct · Deux réglages indépendants
 
@@ -106,7 +108,7 @@ Le diagnostic R2 initialise Streamline avant sa première requête DXGI. Pour d�
 
 Pour reprendre un essai du premier kit, remplacer uniquement `native-fg-tests.exe` dans le dossier du témoin ou dans `SM86/`, puis relancer le diagnostic. Commencer par la copie SM86. Pour automatiser le même test sans boîte de résultat, utiliser `native-fg-tests.exe --report-only`. La mire reste visible si la génération est disponible. Les codes de sortie sont 0 pour un succès, 1 pour un essai non concluant ou une erreur de fichier, 2 pour des arguments invalides et 3 pour une indisponibilité.
 
-## Sélection de SM86 dans la compilation locale
+## Sélection de SM86
 
 - En mode textures, DLSS5IT utilise l’adaptateur réellement choisi par DXGI, avant de créer le périphérique D3D12. Si le kit est activé, SM86 est demandé sur RTX 30 et sur RTX 40 avec `DLSS5IT_SM86_ADA=1`. Un autre GPU présent dans le PC ne déclenche pas l’extension à sa place.
 - Le diagnostic Streamline doit démarrer avant DXGI. Quand les cartes admissibles de l’inventaire Plug-and-Play ne conduisent pas toutes au même choix, il démarre en mode standard et signale l’ambiguïté.
@@ -114,9 +116,9 @@ Pour reprendre un essai du premier kit, remplacer uniquement `native-fg-tests.ex
 
 ## Essayer la sortie
 
-**Sur le portable.** Utiliser le dossier `SM86/` du kit complet R2. Si seul `native-fg-tests.exe` a été remplacé dans le premier kit, fermer DLSS5IT et mettre à jour ensemble `DLSS5IT.exe` et `lens-nvngx.dll` depuis `DLSS5IT-Live-R2.zip`. Conserver l’extension et ajouter le modèle privé dans `local/model/nvngx_dlssnr.dll`. Lancer l’application depuis ce dossier. Le sélecteur indique **SM86 DLSS-G 2×** quand le module est détecté. Le journal `local/cache/studio-*.log` indique l’état du module et les capacités relevées au démarrage de Live.
+**Ancien kit de test R2 sur le portable.** Utiliser le dossier `SM86/` du kit complet R2. Si seul `native-fg-tests.exe` a été remplacé dans le premier kit, fermer DLSS5IT et mettre à jour ensemble `DLSS5IT.exe` et `lens-nvngx.dll` depuis `DLSS5IT-Live-R2.zip`. Conserver l’extension et ajouter le modèle privé dans `local/model/nvngx_dlssnr.dll`. Lancer l’application depuis ce dossier. Le sélecteur indique **SM86 DLSS-G 2×** quand le module est détecté. Le journal `local/cache/studio-*.log` indique l’état du module et les capacités relevées au démarrage de Live.
 
-1. Lancer `build/FG-Local/Release/DLSS5IT.exe` depuis la copie de travail. Utiliser une animation qui continue en arrière-plan. Pour une première vérification, lancer `DLSS5IT-Source.exe` du même dossier et appuyer sur **R** dans sa fenêtre.
+1. Lancer `DLSS5IT.exe` dans le dossier extrait ou `build/FG-Local/Release/DLSS5IT.exe` pour la compilation CMake ci-dessous. Utiliser une animation qui continue en arrière-plan. Pour une première vérification, lancer `DLSS5IT-Source.exe` du même dossier et appuyer sur **R** dans sa fenêtre.
 2. Sélectionner la fenêtre source dans **Direct**, activer l’effet et ouvrir la sortie. Garder une passe et désactiver la comparaison, le gel et la boucle.
 3. Dans **Direct → Rendu → Génération d’images** ou **Live → Rendering → Frame generation**, choisir **NVIDIA DLSS-G 2×**. Revenir au jeu et garder le clavier dans sa fenêtre.
 4. Vérifier les envois DXGI et les entrées sous le sélecteur. Une source animée et deux images exploitables sont nécessaires. La sélection native vaut pour la session en cours.
@@ -151,7 +153,7 @@ Les interruptions de plus de 100 ms lors de certains changements de mode ont pro
 
 ## Compiler et reproduire
 
-Partir du [projet configuré](../README.md) avec MSVC 2022, NGX, Dear ImGui et le modèle privé `local/model/nvngx_dlssnr.dll`. Le script [get-streamline.ps1](../tools/get-streamline.ps1) vérifie le SHA-256 de l’archive NVIDIA, puis chaque fichier extrait. Ajouter `-Offline` si l’archive est déjà dans `local/streamline-2.14.16`. La compilation et le démarrage ne font aucun téléchargement de SDK. Les bibliothèques restent hors Git.
+Partir du [projet configuré](../README.md) avec MSVC 2022, NGX, Dear ImGui et le modèle privé `local/model/nvngx_dlssnr.dll`. Le script [get-streamline.ps1](../tools/get-streamline.ps1) vérifie le SHA-256 de l’archive NVIDIA, puis chaque fichier extrait. Ajouter `-Offline` si l’archive est déjà dans `local/streamline-2.14.16`. La commande `.\tools\build.ps1 -Studio -DlssG -Config Release` exécute ce script avant la compilation. L’application ne télécharge rien au démarrage. Les bibliothèques restent hors Git. Pour séparer les compilations de production et de test, procéder ainsi.
 
 ```powershell
 .\tools\get-ngx.ps1

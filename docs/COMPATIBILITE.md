@@ -1,4 +1,4 @@
-# DLSS5IT 1.4.1 · Compatibilité des trois modes
+# DLSS5IT 1.6 · Compatibilité des trois modes
 
 [Guide](STUDIO.md) · [Validation](VALIDATION.md) · [Performances](PERFORMANCES.md) · [Sources](SOURCES.md)
 
@@ -6,9 +6,11 @@
 
 ## Cartes graphiques
 
-Sous Windows 11 x64, DLSS5IT 1.4.1 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont la compatibilité avec le modèle testé est probable. Les tests matériels ont porté sur la **GeForce RTX 4090**. Il reste à confirmer le rendu et les performances sur les autres cartes.
+Sous Windows 11 x64, DLSS5IT 1.6 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont une [RTX 3080 Laptop testée avec le kit R3](VALIDATION.md#r3-3080). La **GeForce RTX 4090** reste la carte de référence des essais de la 1.6.
 
-La compatibilité dépend aussi du pilote et de la [DLL communautaire choisie](STUDIO.md#changer-de-modèle-communautaire). La version 1.4.1 accepte les modèles x64 qui prennent en charge la fonctionnalité 18 de NGX sous D3D12. L’empreinte du fichier sert à identifier le modèle dans les journaux.
+La compatibilité dépend aussi du pilote et de la [DLL communautaire choisie](STUDIO.md#changer-de-modèle-communautaire). La version 1.6 accepte les modèles x64 qui prennent en charge la fonctionnalité 18 de NGX sous D3D12. L’empreinte du fichier sert à identifier le modèle dans les journaux.
+
+La [génération NVIDIA](DLSS-G.md) est une option expérimentale. La RTX 4090 a produit du 2× avec la DLL officielle. Les essais jusqu’à 6× sur cette carte ont utilisé l’extension communautaire SM86, absente de l’archive. Les résultats du kit R3 sur portable concernent la voie Streamline. La génération sur textures de la 1.6 reste à vérifier sur la RTX 3080 Laptop.
 
 ## Capture Windows et GPU direct
 
@@ -16,9 +18,11 @@ La capture Windows fonctionne dans les trois modes sans extension. Pour essayer 
 
 Les essais de [comparaison dans Direct](VALIDATION.md#comparaison-live) couvrent les trois modes. Les essais [DirectX 11](VALIDATION.md#jeu-d3d11), [DirectX 12 et Vulkan](VALIDATION.md#jeux-explicites) utilisent le jeu de test Gate Run sur RTX 4090.
 
+**Essai en développement, avant les correctifs de la 1.6.** Sur le [terrain d’entraînement de THE FINALS](VALIDATION.md#finals-x2), la 4090 avec SM86 a produit des intermédiaires à 2× fixe en capture Windows. Le jeu gardait le clavier et la souris. L’essai utilisait une sortie 4K à 60 Hz, une passe à 50 % et la génération découplée.
+
 **Essai local 1.4 avant découplage.** Le [terrain d’entraînement de THE FINALS](LATENCE.md#jeux-reels) fonctionne en suivi de fenêtre via la capture Windows, en 4K sans bordure sur RTX 4090. Le traitement à 100 % descend à environ 21 images/s sur la scène testée. Commencer à 50 % sur une source 4K. L’essai exclut les extensions dans le jeu, les parties publiques et la capture GPU directe. Les [résultats du découplage sur Orbit](PIPELINE.md#orbit-decouple) restent à confirmer en jeu.
 
-Les [réglages de cadence](CADENCE.md) ont été testés sur des sources contrôlées. La génération d’images utilise l’interpolation D3D12 de DLSS5IT, sans DLL supplémentaire. À une taille interne de 64 × 64 exactement, une [protection](VALIDATION.md#stabilite) suspend le traitement neuronal. Augmenter l’échelle ou agrandir la source pour le rétablir.
+Les [réglages de cadence](CADENCE.md) ont été testés sur des sources contrôlées. La génération d’images locale utilise l’interpolation D3D12 de DLSS5IT, sans DLL supplémentaire. À une taille interne de 64 × 64 exactement, une [protection](VALIDATION.md#stabilite) suspend le traitement neuronal. Augmenter l’échelle ou agrandir la source pour le rétablir.
 
 ## Archives 1.0 · Essais des trois modes
 

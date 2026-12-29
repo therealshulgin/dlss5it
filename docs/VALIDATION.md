@@ -2,6 +2,17 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="version-1-6"></a>
+## Version 1.6 pour Windows x64 · 29 décembre 2026
+
+**Distribution.** La [version 1.6](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) inclut les supports NGX, DLSS-G, Optical Flow, ReShade et Vulkan. Compilation Release sans sondes de test. L’application, la source de démonstration, l’adaptateur et l’extension ReShade affichent la version 1.6. Contrôle après extraction des 17 fichiers par nom et SHA-256. Seule DLL du ZIP, `lens-nvngx.dll` accompagne l’exécutable. Le modèle, la DLL de génération et SM86 restent hors distribution.
+
+**Démarrage.** [Sept scénarios](../tests/startup_dlls.ps1) réussis avec les binaires extraits, sans DLL de génération. Les cas couvrent l’absence du modèle, de l’adaptateur ou des deux, la nouvelle tentative, un adaptateur invalide, un adaptateur de la 1.3 et l’ouverture du panneau avec les fichiers présents. Le test vérifie les dialogues et l’ouverture du panneau sans évaluer le modèle neuronal.
+
+**Génération sur RTX 4090.** La compilation de test correspondante a réussi 24/24 tests CTest dont 11 sur GPU. Dans un dossier isolé, seule la DLL de génération signée `nvngx_dlssg.dll` du SDK Streamline 2.14.16 a été fournie aux bancs. Le [test sur textures](../tests/texture_fg_tests.cpp) relève 2× au maximum et 12/12 séquences ordonnées. Le [test du moteur](../tests/native_worker_tests.cpp) vérifie la dernière réelle et les régions du HUD dans quatre configurations, en série et en parallèle, avec et sans changement de budget. Après un blocage injecté de 80 ms, le moteur produit 29 intermédiaires sur les 40 entrées suivant les dix premières. La pause et le pas à pas passent aussi.
+
+Les [mesures dans THE FINALS](#finals-x2) ont été effectuées avant les [derniers correctifs](#correctifs-f55fa91) avec l’extension SM86 installée séparément. La validation de cette archive n’inclut pas de nouvelle session en jeu.
+
 <a id="correctifs-f55fa91"></a>
 ## Régressions de la génération NVIDIA · 29 décembre 2026
 
