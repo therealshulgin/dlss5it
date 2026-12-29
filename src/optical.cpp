@@ -14,13 +14,14 @@ constexpr auto write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 constexpr auto from = D3D12_RESOURCE_STATE_COPY_SOURCE;
 constexpr auto to = D3D12_RESOURCE_STATE_COPY_DEST;
 
-Texture scalar(ID3D12Device* device, bool cpu) {
+using Scores = float[2];
+Texture scoreBuffer(ID3D12Device* device, bool cpu) {
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = cpu ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_DEFAULT;
     heap.CreationNodeMask = heap.VisibleNodeMask = 1;
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = sizeof(float);
+    desc.Width = sizeof(Scores);
     desc.Height = desc.SampleDesc.Count = 1;
     desc.DepthOrArraySize = desc.MipLevels = 1;
     desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
@@ -57,7 +58,7 @@ struct OpticalFlow::Impl {
     D3D12_RESOURCE_DESC last{};
 
     explicit Impl(Gpu& g) : gpu(g), driver(g.device()->GetAdapterLuid()),
-        score(scalar(g.device(),false)), readback(scalar(g.device(),true)) {
+        score(scoreBuffer(g.device(),false)), readback(scoreBuffer(g.device(),true)) {
         auto* device = gpu.device();
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -194,7 +195,7 @@ struct OpticalFlow::Impl {
             cmd->Dispatch(1,1,1);
             transition(cmd,previous,read,idle);
             transition(cmd,score.Get(),write,from);
-            cmd->CopyBufferRegion(readback.Get(),0,score.Get(),0,sizeof(float));
+            cmd->CopyBufferRegion(readback.Get(),0,score.Get(),0,sizeof(Scores));
             transition(cmd,score.Get(),from,idle);
         }
         transition(cmd,current,write,idle);
@@ -202,11 +203,14 @@ struct OpticalFlow::Impl {
 
         MotionResult result;
         if (!reset) {
-            const D3D12_RANGE readRange{0,sizeof(float)}, noWrites{};
+            const D3D12_RANGE readRange{0,sizeof(Scores)}, noWrites{};
             void* ptr = nullptr;
             check(readback->Map(0,&readRange,&ptr),"map cut score");
-            std::memcpy(&result.score,ptr,sizeof(float));
+            Scores values;
+            std::memcpy(values,ptr,sizeof(values));
             readback->Unmap(0,&noWrites);
+            result.score = values[0];
+            result.activity = values[1];
             result.cut = result.score >= 0.16f;
         }
         if (anchor) {

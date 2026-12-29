@@ -14,6 +14,14 @@ Dans **Rendu → Génération d’images**, choisir un facteur NVIDIA ou SM86. L
 - **Génération découplée** confie NGX et la présentation à [un second thread et une file D3D12 dédiée](../src/native_output.hpp). Le producteur copie la couleur, les vecteurs et la profondeur, puis attend la fin de la copie avant le transfert. Un seul groupe peut être en cours. L’acquisition suivante commence peu avant la présentation réelle prévue, avec une avance de 2 à 8 ms. Le producteur peut préparer l’image suivante pendant les envois. Il récupère les textures après la fin du groupe. Ce réglage fonctionne à facteur fixe aussi. **Rendu découplé** reste indépendant.
 - **Budget MFG** désactivé laisse le mode adaptatif calculer un délai cible plafonné à 95 ms. Activé, il accepte 8 à 100 ms. Le décompte va de l’acquisition au début du `Present` réel. Si le temps vient à manquer, la sortie écourte les intermédiaires et conserve l’image réelle. Le calcul déjà engagé peut dépasser la cible.
 
+### Délai et mouvements rapides
+
+En adaptatif, le détecteur compare deux captures brutes sur 4 096 points. Le score de coupure compare les moyennes de 256 zones. L’activité mesure la moyenne des différences absolues maximales entre composantes RVB par point. Elle repère notamment les textures dont les variations se compensent dans une même zone. Le calcul utilise les mêmes lectures, avec le détecteur par blocs ou Optical Flow.
+
+- Dès 0,040 de changement ou 0,085 d’activité, DLSS5IT conserve uniquement l’image réelle. La protection reste active jusqu’à deux observations consécutives sous 0,025 et 0,055. Sans pointe préalable, un mouvement modéré limite le facteur à 2×. La détection des coupures reste à 0,16.
+- Si le rendu spatial peut se passer des vecteurs et du score, DLSS5IT enregistre leur calcul dans la liste de commandes de la dernière passe. Il lit le résultat après la même clôture GPU, avant le choix du facteur. Une coupure réinitialise alors l’historique de génération. L’analyse reste séparée avec le mode temporel, les vecteurs du modèle, la stabilisation, Optical Flow, Half Rate ou le rendu neuronal découplé.
+- Dans la file de sortie, chaque interpolation destinée à l’écran et sa copie vers DXGI partagent désormais une soumission. Le contrôle de fin avant `Present` reste en place. Le facteur fixe conserve sa cadence et ignore les seuils de protection adaptative.
+
 ### Reproduire les essais du banc
 
 Utiliser la version instrumentée avec le modèle et les bibliothèques dans le dossier du banc. Remplacer les deux valeurs entre chevrons par le PID et le HWND décimal de la fenêtre plein écran. Garder le jeu au premier plan. Rester immobile les cinq premières secondes puis bouger après `motion=START`.
@@ -24,7 +32,9 @@ native-fg-focus.exe --external <pid> <hwnd> game --textures --half-scale --2x --
 native-fg-focus.exe --external <pid> <hwnd> game --textures --half-scale --2x --moving
 ```
 
-Omettre `--half-scale` pour la résolution interne native. Avec `--adaptive`, ajouter par exemple `--budget-ms 35` pour essayer une limite. Le banc accepte `--passes 1` à `--passes 6`. Le 6× demande un runtime qui l’autorise. Comparer les groupes planifiés (`plan_*x`) et effectivement envoyés (`sent_*x`), les intermédiaires acceptés (`generated`) et les intermédiaires écartés (`trimmed`). Un passage intégral à 1× est possible et ne valide aucune interpolation. Par défaut, le banc exige une interpolation effective. Pour vérifier le repli, utiliser `--adaptive --parallel --passes 3 --budget-ms 20 --expect-1x` en 4K. Dans ce cas, il exige que toutes les entrées soient planifiées et envoyées à 1×. Voir le [rapport détaillé](VALIDATION.md#finals-adaptive).
+Remplacer `--half-scale` par `--two-thirds` pour 1440p interne sur une source 4K. Omettre les deux pour la taille native. Avec `--adaptive`, ajouter par exemple `--budget-ms 35` pour essayer une limite. Le banc accepte `--passes 1` à `--passes 6`. Le 6× demande un runtime qui l’autorise. Comparer les groupes planifiés (`plan_*x`) et effectivement envoyés (`sent_*x`), les intermédiaires acceptés (`generated`) et les intermédiaires écartés (`trimmed`). Un passage intégral à 1× est possible et ne valide aucune interpolation. Par défaut, le banc exige une interpolation effective. Pour vérifier le repli, utiliser `--adaptive --parallel --passes 3 --budget-ms 20 --expect-1x` en 4K. Dans ce cas, il exige que toutes les entrées soient planifiées et envoyées à 1×. Voir le [rapport détaillé](VALIDATION.md#finals-motion).
+
+Le banc rapporte la part des présentations réelles strictement sous 20 ms (`under20_pct`), la médiane et le p95 à 1× et après interpolation. Les séries adaptatives échouent si un groupe rapide reçoit un intermédiaire. `fast_n` utilise le même seuil de changement sur les deux versions. `texture_fast_n` compte les déclenchements dus à la seule activité. `motion_batched` compte les analyses groupées, dont le temps GPU est inclus dans le total et ne possède plus de chronométrage isolé. Le temps de copie de sortie inclut l’attente de l’interpolation groupée. Les temps d’attente et les temps GPU se chevauchent.
 
 ## Kit R3 · Essai combiné de 2× à 6×
 

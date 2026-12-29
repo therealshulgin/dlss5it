@@ -1079,6 +1079,7 @@ struct Studio::Worker {
         bool cut=false;
         bool evaluated=false;
         MotionResult analysis;
+        bool batchMotion=false;
         double synthesisMs=0;
         const auto beforeDepth=gpu.preparationMs();
         s.motionMs=s.stabilityMs=0;
@@ -1105,8 +1106,17 @@ struct Studio::Worker {
                 if (!detached) ensure(s.width,s.height,capacity.width,capacity.height);
                 cachedPass=0;
                 if (!config.reference()) reference.Reset();
-                if ((detached || loop || (passes==1 && config.temporal) || config.stabilize || config.optical || needFlow) &&
-                    (newInput || resetLive)) {
+#ifdef LENS_DLSSG
+                // A spatial pass consumes neither motion nor the cut decision.
+                // Keep the original fence if any upstream operation needs them.
+                batchMotion=useStage && config.nativeAdaptive && distinct && !resetLive &&
+                    !half && !detached && !config.temporal && !config.motion &&
+                    !config.optical && !config.stabilize &&
+                    std::min(s.width,s.height)>=minimumDimension() &&
+                    motion.canAppend(raw,s.width,s.height);
+#endif
+                if (!batchMotion && (detached || loop || (passes==1 && config.temporal) || config.stabilize ||
+                    config.optical || needFlow) && (newInput || resetLive)) {
                     if (config.optical && (!detached || config.stabilize || needFlow)) {
 #ifdef LENS_OPTICAL
                         analysis=optical.analyze(raw,s.width,s.height,resetLive,
@@ -1133,7 +1143,7 @@ struct Studio::Worker {
 #ifdef LENS_DLSSG
             // Optical flow and depth are estimates from the current capture.
             // Never reuse another queue's map or a previous source's motion.
-            if (wantNative && distinct && analysis.vectors && !cut && !resetLive &&
+            if (wantNative && distinct && (analysis.vectors || batchMotion) && !cut && !resetLive &&
                 std::min(s.width,s.height)>=minimumDimension()) {
                 // The consumer borrows the NGX feature until its final fence.
                 // A scale change must drain it before reconfiguring textures.
@@ -1232,6 +1242,7 @@ struct Studio::Worker {
 #endif
             }
             if (native) native->begin();
+            if (batchMotion) analysis.vectors=motion.append(batch,raw);
             nativeDepth.record(batch,raw,fgMap);
         }
 #endif
@@ -1398,6 +1409,14 @@ struct Studio::Worker {
         NativeOutput::Input handoff;
         if (staged) {
             const auto ready=Clock::now();
+            if (batchMotion) {
+                analysis=motion.resolve();
+                s.hasVectors=analysis.vectors!=nullptr;
+                if (analysis.cut) {
+                    cut=true;
+                    ++s.cuts;
+                }
+            }
             handoff.frame=std::move(available);
             collectOutput(acquiredAt,ready);
             if (interrupted()) { resetLive=true; pauseNative(); return; }
@@ -1411,10 +1430,13 @@ struct Studio::Worker {
             handoff.interval=intervalMs;
             handoff.missed=double(missed);
             handoff.change=analysis.score;
+            handoff.activity=analysis.activity;
             handoff.ceiling=nativeMode;
             handoff.budget=config.generationBudgetMs;
             handoff.adaptive=config.nativeAdaptive;
-            handoff.reset=!s.nativeLast;
+            // A late cut has no effect on the spatial NR pass. Invalidate the
+            // output history before planning this pair and send the real only.
+            handoff.reset=cut || !s.nativeLast;
 #ifdef LENS_STUDIO_PROBES
             handoff.pixels=port.testFgPixels;
             handoff.peer=port.testFocusPeer;
@@ -1530,7 +1552,11 @@ struct Studio::Worker {
         sample.sourceWidth=w;
         sample.sourceHeight=h;
 #ifdef LENS_STUDIO_PROBES
-        if (analysis.vectors && distinct && !cut) sample.sourceChange=analysis.score;
+        if (analysis.vectors && distinct && !cut) {
+            sample.sourceChange=analysis.score;
+            sample.sourceActivity=analysis.activity;
+            sample.batchedMotion=batchMotion;
+        }
 #ifdef LENS_DLSSG
         if (fgMap && !staged) sample.nativeFactor=nativeMode;
         if (inspectPixels) sample.fgMinDifference=fgPixels.minimumDifference(nativeMode,!generated);

@@ -149,8 +149,14 @@ void checkNativeCadence() {
     check(plan(13.).factor==6 && plan().factor==6,"native isolated overload changed factor");
     check(plan(13.).factor==6 && plan(13.).factor==5,"native persistent overload ignored");
     check(plan().factor==5 && plan().factor==5 && plan().factor==6,"native premature recovery");
-    check(plan(2.,.039f).factor==6 && plan(2.,.04f).factor==2 && plan(2.,.109f).factor==2 &&
-          plan(2.,.11f).factor==1 && plan().factor==6,"native motion limits or recovery");
+    check(plan(2.,.024f).factor==6 && plan(2.,.025f).factor==2 && plan(2.,.039f).factor==2 &&
+          plan(2.,.04f).factor==1 && plan(2.,.11f).factor==1,"native rapid motion bypass");
+    check(plan().factor==1 && plan(2.,.035f).factor==1 && plan().factor==1 &&
+          plan().factor==1 && plan().factor==6,"native rapid motion recovery");
+    auto texture=[&](double activity){ return c.next(6,100.,60.,0.,5.,0.,2.,0.,0,activity); };
+    check(texture(.055f).factor==2 && texture(.085f).factor==1 && texture(.06).factor==1 &&
+          texture(0.).factor==1 && texture(0.).factor==1 && texture(.001).factor==6,
+          "native fine texture cancellation or recovery");
     const auto automatic=plan();
     check(automatic.allowanceMs>50. && automatic.allowanceMs<=95.,"native automatic budget");
     check(plan(2.,0.,0.,2).allowanceMs==8. && plan(2.,0.,0.,250).allowanceMs==100.,
@@ -189,6 +195,7 @@ void checkNativeCadence() {
         invalid(plan(2.,0.,bad));
         invalid(plan(bad));
         invalid(plan(2.,bad));
+        invalid(texture(bad));
     }
 }
 

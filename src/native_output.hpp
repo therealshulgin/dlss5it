@@ -29,7 +29,7 @@ public:
     struct Input {
         Surfaces frame;
         Time acquired, ready;
-        double hz=60, interval=0, missed=0, change=0;
+        double hz=60, interval=0, missed=0, change=0, activity=0;
         unsigned ceiling=2;
         int budget=0;
         bool adaptive=false, reset=false;
@@ -127,7 +127,7 @@ private:
         auto stop=[&] { return cancelled_.load() || interrupted(); };
         if (in.reset) { policy_={}; due_=last_={}; history_=false; cost_=0; }
         const auto plan=in.adaptive ? policy_.next(in.ceiling,in.hz,in.interval,in.missed,
-            ms(in.ready-in.acquired),ms(r.started-in.acquired),cost_,in.change,in.budget)
+            ms(in.ready-in.acquired),ms(r.started-in.acquired),cost_,in.change,in.budget,in.activity)
             : NativeCadence::Plan{in.ceiling,0};
         const auto limit=in.adaptive ? in.acquired+std::chrono::duration_cast<Clock::duration>(
             std::chrono::duration<double,std::milli>(plan.allowanceMs)) : Time::max();
@@ -160,9 +160,9 @@ private:
             }
             return !stop() && (real || Clock::now()<limit);
         };
-        auto copy=[&](ID3D12Resource* resource,unsigned index) {
+        auto copy=[&](ID3D12Resource* resource,unsigned index,ID3D12GraphicsCommandList* batch=nullptr) {
             const auto start=Clock::now();
-            auto* list=gpu.begin();
+            auto* list=batch ? batch : gpu.begin();
 #ifdef LENS_STUDIO_PROBES
             if (in.pixels) pixels_.record(gpu,list,resource,index);
 #else
@@ -176,10 +176,13 @@ private:
             if (stop()) { r.cancelled=true; return finish(); }
             if (Clock::now()>=limit) { full=false; break; }
             const auto before=Clock::now();
+            // The swapchain consumes the interpolated texture on this very
+            // queue. Only the completed copy needs a fence before Present.
+            ID3D12GraphicsCommandList* batch=nullptr;
             auto* image=fg.interpolate(frame.color.Get(),frame.vectors.Get(),frame.depth.Get(),
-                                       plan.factor,index,seed,&gpu);
+                                       plan.factor,index,seed,&gpu,seed ? nullptr : &batch);
             if (seed) continue;
-            copy(image,index);
+            copy(image,index,batch);
             const auto cost=ms(Clock::now()-before);
             cost_=cost_ ? std::lerp(cost_,cost,.15) : cost;
             if (!pace(false)) { full=false; break; }

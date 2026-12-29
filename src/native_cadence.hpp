@@ -7,16 +7,16 @@ namespace lens {
 // never feed back into demand for more intermediate frames.
 class NativeCadence {
     double period_=0,refresh_=0;
-    unsigned level_=1, candidate_=1, streak_=0;
+    unsigned level_=1, candidate_=1, streak_=0, recovery_=0;
 public:
     struct Plan { unsigned factor; double allowanceMs; };
     Plan next(unsigned ceiling,double hz,double intervalMs,double missed,double workMs,
-              double ageMs,double costMs,double change,int budgetMs) {
+              double ageMs,double costMs,double change,int budgetMs,double activity=0.) {
         if (ceiling<2 || ceiling>6 || !std::isfinite(hz) || hz<20 || hz>1000 ||
             !std::isfinite(intervalMs) || intervalMs<=0 || intervalMs>250 ||
             !std::isfinite(workMs) || workMs<0 || !std::isfinite(ageMs) || ageMs<0 ||
             !std::isfinite(missed) || missed<0 || !std::isfinite(change) || change<0 || budgetMs<0 ||
-            !std::isfinite(costMs) || costMs<0) {
+            !std::isfinite(activity) || activity<0 || !std::isfinite(costMs) || costMs<0) {
             *this={};
             return {1,0};
         }
@@ -40,7 +40,14 @@ public:
             : std::min(95.,std::max(2.5*tick,period_+std::max(tick,period_*.55)));
         const double remaining=std::max(0.,allowance-ageMs);
         const unsigned byTime=1+unsigned(std::max(0.,remaining-.6)/slot);
-        const unsigned byMotion=change>=.11f ? 1u : change>=.04f ? 2u : ceiling;
+        // The global cut detector averages each patch before differencing.
+        // Fine textures moving in opposite directions can cancel in that
+        // signal, so also check the absolute differences of the same taps.
+        const bool rapid=change>=.04f || activity>=.085f;
+        const bool moving=change>=.025f || activity>=.055f;
+        if (rapid || (recovery_ && moving)) recovery_=2;
+        const unsigned byMotion=recovery_ ? 1u : moving ? 2u : ceiling;
+        if (recovery_ && !moving) --recovery_;
         return {std::min({level_,byTime,byMotion}),allowance};
     }
 };

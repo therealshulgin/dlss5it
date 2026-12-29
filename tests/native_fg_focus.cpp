@@ -123,9 +123,13 @@ double percentile(const std::vector<double>& sorted,size_t p) {
 // generation, afterAcquireMs includes the earlier intermediate presentations.
 struct Metrics {
     std::vector<double> timings,scene,overlaps;
+    std::vector<double> oneX,interpolated,acquire,stampToPresent,capture,beforeCopy,copy,flip;
+    std::vector<double> motion,renderBatch,gpu,fence;
     std::array<uint64_t,7> planned{},sent{};
     uint64_t extras=0,exact=0,pixelChecks=0,different=0,substantial=0;
     uint64_t groups=0,trimmed=0;
+    uint64_t fast=0,fastInterpolated=0,fastExtras=0;
+    uint64_t textureFast=0,textureInterpolated=0,batched=0;
     Metrics(const std::vector<FrameSample>& samples,uint64_t from,uint64_t to,unsigned factor,int passes) {
         uint64_t last=from;
         for (const auto& f:samples) {
@@ -137,6 +141,21 @@ struct Metrics {
             require(std::isfinite(f.afterAcquireMs) && f.afterAcquireMs>=0. && f.presentQpc>0,
                     "Missing acquisition-to-Present timing");
             timings.push_back(f.afterAcquireMs);
+            // Classify by accepted intermediates. Priming and fully trimmed
+            // groups both present only a real image, even at a high ceiling.
+            (f.generated ? interpolated : oneX).push_back(f.afterAcquireMs);
+            // Keep signed WGC stamp offsets. Sum per frame before computing
+            // percentiles. GPU times and fence waits overlap the wall times.
+            acquire.push_back(f.acquireMs);
+            stampToPresent.push_back(f.acquireMs+f.afterAcquireMs);
+            capture.push_back(f.captureMs);
+            beforeCopy.push_back(f.beforeCopyMs);
+            copy.push_back(f.copyMs);
+            flip.push_back(f.flipMs);
+            motion.push_back(f.motionMs);
+            renderBatch.push_back(f.ms);
+            gpu.push_back(f.gpuMs);
+            fence.push_back(f.fenceMs);
             extras+=f.generated;
             exact+=(unsigned(f.generated)==factor-1);
             if (f.nativeFactor) {
@@ -149,16 +168,32 @@ struct Metrics {
                 require(std::isfinite(f.nativeOverlapMs) && f.nativeOverlapMs>=0.,"Invalid NGX overlap duration");
                 if (f.nativeOverlapMs>0.) overlaps.push_back(f.nativeOverlapMs);
             }
-            if (f.sourceChange>=0 && !f.cut) scene.push_back(f.sourceChange);
+            if (f.sourceChange>=0 && !f.cut) {
+                scene.push_back(f.sourceChange);
+                batched+=f.batchedMotion;
+                if (f.sourceChange<.04f && f.sourceActivity>=.085f) {
+                    ++textureFast;
+                    textureInterpolated+=f.generated>0;
+                }
+                // Keep this threshold fixed for comparisons across revisions.
+                if (f.sourceChange>=.04f) {
+                    ++fast;
+                    fastInterpolated+=f.generated>0;
+                    fastExtras+=f.generated;
+                }
+            }
             if (f.generated && f.fgMinDifference>=0) {
                 ++pixelChecks;
                 different+=f.fgMinDifference>0;
                 substantial+=f.fgMinDifference>=1.;
             }
         }
-        std::sort(timings.begin(),timings.end());
-        std::sort(scene.begin(),scene.end());
-        std::sort(overlaps.begin(),overlaps.end());
+        for (auto* values:{&timings,&scene,&overlaps,&oneX,&interpolated,&acquire,&stampToPresent,
+                          &capture,&beforeCopy,&copy,&flip,&motion,&renderBatch,&gpu,&fence}) {
+            require(std::all_of(values->begin(),values->end(),[](double v){return std::isfinite(v);}),
+                    "Non-finite measurement");
+            std::sort(values->begin(),values->end());
+        }
     }
     void print() const {
         std::cout<<" timed="<<timings.size()<<" after_p50="<<percentile(timings,50)
@@ -173,11 +208,33 @@ struct Metrics {
             for (unsigned n=1;n<=6;++n)
                 std::cout<<" plan_"<<n<<"x="<<planned[n]<<" sent_"<<n<<"x="<<sent[n];
         }
+        const auto under20=std::lower_bound(timings.begin(),timings.end(),20.)-timings.begin();
+        std::cout<<" fast_n="<<fast<<" fast_interpolated="<<fastInterpolated<<" fast_extras="<<fastExtras
+                 <<" texture_fast_n="<<textureFast<<" texture_interpolated="<<textureInterpolated
+                 <<" motion_batched="<<batched
+                 <<" under20_n="<<under20<<" under20_pct="<<(timings.empty()?-1.:100.*under20/timings.size())
+                 <<" one_x_n="<<oneX.size()<<" interpolated_n="<<interpolated.size();
+        auto stage=[](const char* name,const std::vector<double>& sorted) {
+            std::cout<<' '<<name<<"_p50_ms="<<percentile(sorted,50)
+                     <<' '<<name<<"_p95_ms="<<percentile(sorted,95);
+        };
+        stage("after_1x",oneX);
+        stage("after_interpolated",interpolated);
+        stage("acquire",acquire);
+        stage("stamp_to_present",stampToPresent);
+        stage("capture",capture);
+        stage("before_copy",beforeCopy);
+        stage("copy",copy);
+        stage("flip",flip);
+        stage("motion_gpu",motion);
+        stage("render_batch",renderBatch);
+        stage("gpu",gpu);
+        stage("fence",fence);
     }
 };
 
 struct Policy {
-    bool adaptive=false,parallel=false,expectOne=false;
+    bool adaptive=false,parallel=false,expectOne=false,twoThirds=false;
     int budgetMs=0,passes=1;
 };
 
@@ -285,7 +342,7 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
     port.testFgPixels=moving;
     Settings config{};
     config.effect=true;
-    config.scale=halfScale?.5f:1.f;
+    config.scale=halfScale?.5f:policy.twoThirds?2.f/3:1.f;
     config.livePasses=policy.passes;
     config.mfg=1;
     config.nativeMultiplier=first;
@@ -315,8 +372,8 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
                     (textures || !s.generated) && !s.directGpu &&
                     s.presentedWidth==width && s.presentedHeight==height,"Unexpected Live pipeline");
             require(covers(source,r) && covers(out.win,r) &&
-                    (GetWindowLongPtrW(out.win,GWL_EXSTYLE)&WS_EX_TOPMOST) &&
-                    GetAncestor(WindowFromPoint(center),GA_ROOT)==source,"Overlay no longer covers the game or intercepts clicks");
+                    (GetWindowLongPtrW(out.win,GWL_EXSTYLE)&WS_EX_TOPMOST),"Overlay no longer covers the game");
+            require(GetAncestor(WindowFromPoint(center),GA_ROOT)==source,"Game not accessible at center");
             return s;
         }
     };
@@ -412,6 +469,8 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
             // In adaptive mode 1x is a valid outcome for an individual pair.
             // A whole run at 1x cannot demonstrate interpolation. A budget
             // cutoff can also leave a group without a full set of scanlines.
+            if (policy.adaptive && textures)
+                require(!m.fastInterpolated && !m.textureInterpolated,"Unsafe pair interpolated during rapid movement");
             const bool adaptive=active && concurrent && matched && submitted>=30 && m.groups==submitted && m.extras>0 &&
                                 (!moving || (m.pixelChecks>0 && m.substantial>0));
             const bool generated=sampling && (policy.adaptive ? adaptive : fixed);
@@ -444,7 +503,7 @@ int wmain(int argc,wchar_t** argv) try {
     auto usage=[] {
         std::cerr<<"native-fg-focus <absolute-GateRun12.exe> [--window] [--control|--textures] [--2x|--6x]\n"
                  <<"native-fg-focus --external <pid> <hwnd> game|output [--control|--textures] [--2x|--6x] [--half-scale]\n"
-                 <<"native-fg-focus --external <pid> <hwnd> game --textures --2x|--6x --moving [--half-scale]\n"
+                 <<"native-fg-focus --external <pid> <hwnd> game --textures --2x|--6x --moving [--half-scale|--two-thirds]\n"
                  <<"All modes support [--passes 1..6] (default 1).\n"
                  <<"Additional --textures options: [--adaptive [--budget-ms 8..100 [--expect-1x]]] [--parallel]\n";
         return 2;
@@ -493,13 +552,14 @@ int wmain(int argc,wchar_t** argv) try {
             policy.budgetMs=std::stoi(std::wstring(value));
             if (policy.budgetMs<8 || policy.budgetMs>100) return usage();
         } else if (arg==L"--moving") moving=true;
+        else if (arg==L"--two-thirds") policy.twoThirds=true;
         else if (arg==L"--2x") two=true;
         else if (arg==L"--6x") six=true;
         else return usage();
     }
     if ((two && six) || (control && textures) ||
         (!textures && (policy.adaptive || policy.parallel)) || (policy.budgetMs && !policy.adaptive) ||
-        (policy.expectOne && !policy.budgetMs) ||
+        (policy.expectOne && !policy.budgetMs) || (policy.twoThirds && halfScale) ||
         (moving && (!external.gameFocus || !textures || !(two || six)))) return usage();
     std::cout<<std::unitbuf;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

@@ -121,7 +121,8 @@ struct FrameSample {
     // Work on an interrupted pair, without a final Present or a new frame.
     bool interrupted=false;
 #ifdef LENS_STUDIO_PROBES
-    float sourceChange=-1;
+    float sourceChange=-1, sourceActivity=-1;
+    bool batchedMotion=false;
     double fgMinDifference=-1, nativeOverlapMs=0;
     unsigned nativeFactor=0;
 #endif

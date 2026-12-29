@@ -84,7 +84,7 @@ These measurements exclude physical display latency. Game performance varies wit
 
 **Experimental NVIDIA DLSS-G** is available in [opt-in source builds](docs/DLSS-G.md). In Live, choose **NVIDIA DLSS-G 2×** and keep the game in focus. DLSS5IT presents the generated frames through its own window. The stock RTX 4090 supported 2×. A separate [local SM86 experiment](docs/VALIDATION.md#finals-ngx) reached 6× in THE FINALS, with higher latency and visible distortion during jumps.
 
-[Adaptive MFG and decoupled generation](docs/VALIDATION.md#finals-adaptive) can be enabled independently. Adaptive MFG treats the multiplier as a ceiling. Decoupled generation lets DLSS5IT work on the next capture while sending the current frames. The release ZIP is unchanged.
+[Adaptive MFG and decoupled generation](docs/VALIDATION.md#finals-motion) can be enabled independently. Adaptive MFG treats the multiplier as a ceiling and pauses interpolation during fast movement. At 1×, neural rendering stays active. Decoupled generation lets DLSS5IT work on the next capture while sending the current frames. The release ZIP is unchanged.
 
 **RTX 30 testing** is experimental. [NVIDIA’s hardware table](https://www.nvidia.com/en-us/geforce/technologies/dlss/) lists Frame Generation for RTX 40 and 50. The [portable test kit](tools/package-fg-test.ps1) can compare stock Streamline and a separately installed community SM86 extension without a game or neural rendering model. [Fixed factors passed on an RTX 3080 Laptop GPU](docs/VALIDATION.md#r3-3080) in the Streamline test kit. The new NGX path still needs testing on that machine.
 

@@ -2,6 +2,31 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="finals-motion"></a>
+## THE FINALS · Délai en adaptatif et mouvements rapides
+
+**29 décembre 2026, essais locaux sur la RTX 4090.** Sur cinq sauts, une passe à 50 % donne **8,14 puis 9,90 ms** de délai médian, contre **17,51 ms** pour la révision `06a1d04` dans cette session. Ces séquences en 1080p interne sont restées à 1×. Les mesures sous charge confirment l’interpolation sur les mouvements plus lents. La médiane des groupes effectivement interpolés dépasse encore 20 ms.
+
+**Protocole.** THE FINALS, terrain d’entraînement individuel, clavier et souris dans le jeu. Pilote 621.01, SM86 dans le processus du banc, capture Windows de la fenêtre sans bordure en 4K, sortie 4K 60 Hz. [MFG adaptatif et génération découplée](DLSS-G.md) activés, plafond 6×, budget automatique sauf mention. Rendu spatial avec estimation par blocs. Le témoin utilise l’ancien moteur avec les mêmes chronomètres et le même seuil de mouvement rapide. Après chauffe, 5 s immobile puis 25 s avec cinq sauts ponctuels. Les mesures couvrent les 30 s. La charge varie entre essais. La [série précédente](#finals-adaptive) à 26,78 ms comprenait des intermédiaires et ne constitue pas un témoin à charge égale.
+
+| Calcul interne | Réelles + générées | Envois DXGI/s | Médiane / p95 (ms) | Part < 20 ms | Rapides interpolés / détectés |
+|---|---:|---:|---:|---:|---:|
+| 1080p · avant | 1 626 + 0 | 54,20 | 17,51 / 25,78 | 71,5 % | 0 / 35 |
+| 1080p · après | 1 766 + 0 | 58,86 | 8,14 / 21,22 | 92,6 % | 0 / 26 |
+| 1080p · répétition | 1 719 + 0 | 57,30 | 9,90 / 23,68 | 86,1 % | 0 / 29 |
+| 1440p · après | 1 210 + 24 | 41,13 | 25,07 / 32,11 | 13,1 % | 0 / 52 |
+| 4K · avant | 580 + 521 | 36,70 | 70,71 / 77,00 | 0 % | 44 / 49 |
+| 4K · après | 595 + 474 | 35,63 | 68,20 / 75,77 | 0 % | 0 / 53 |
+| 1080p · après, deux passes | 877 + 76 | 31,77 | 33,21 / 47,45 | 0,1 % | 0 / 60 |
+
+**Lecture des mesures.** Le délai part de l’acquisition de la texture et se termine au début de l’appel DXGI `Present` de l’image réelle. Il inclut l’attente des intermédiaires. Le banc compte les présentations acceptées. Ni le balayage, ni le temps de rendu du jeu, ni la latence clavier-écran ne sont mesurés. Les horodatages Windows devancent parfois l’acquisition d’environ 8 ms. Le banc conserve leur décalage signé séparément. Avec une sortie en cours à la limite du chronométrage, le nombre de présentations réelles peut différer d’une unité du nombre d’inférences achevées pendant l’intervalle.
+
+**Groupes interpolés.** Médianes de 41,71 ms en 1440p, 70,04 ms en 4K et 47,20 ms en 1080p à deux passes. Les lignes de pixels échantillonnées sont distinctes dans les 574 groupes interpolés de ces trois séries. Aucune interpolation sur les 165 paires rapides correspondantes, définies par le même seuil de changement de 0,040 avant et après. Le second critère d’activité a été vérifié sur une mire de bandes inversées donnant un changement nul et une activité de 0,5. Il n’a pas identifié de paire rapide supplémentaire sur ces trois séries. Cette protection écarte des synthèses risquées. Elle ne quantifie pas le nombre de défauts perceptibles. Le recul de l’arme déforme également le décor dans un essai du jeu seul, sans DLSS5IT.
+
+**Sauts et tir à la souris.** Avec le budget explicite de 20 ms à 50 %, 1 735 images réelles, aucun intermédiaire, 8,02 ms de médiane et 23,21 ms au p95. 1 547 images sur 1 735 sous 20 ms. Le budget ne borne pas la durée de l’inférence. Le témoin en budget automatique avec sauts et tir donne 16,93 ms et 1 672 images réelles. Deux passages automatiques de la nouvelle version avec tir ont chacun détecté une coupure et restent hors comparatif. Un avis sur le bureau avait aussi interrompu une tentative avant mesure. Le passage de diagnostic avec contrôle latéral a été écarté. Les séries du tableau vérifient le clic au centre et le focus dans le jeu.
+
+**Contrôles.** Le banc signale `ONE_TO_ONE` sur les séries 1080p à une passe. Sans `--expect-1x`, son code de retour est non nul car aucune interpolation ne peut être confirmée. Les séries 1440p, 4K et deux passes du tableau donnent `GENERATED`. Les traces locales restent dans `runs/ngx-motion-1229/`. Sur Gate Run, avec le jeu actif, trois passes 4K en adaptatif donnent 90 envois pour 45 entrées. Le 6× fixe découplé à 50 % donne 270 envois pour 45 entrées dans chacune des trois phases de focus. Les 21 tests de régression passent, dont 11 sur GPU.
+
 <a id="finals-adaptive"></a>
 ## THE FINALS · MFG adaptatif et génération découplée
 
