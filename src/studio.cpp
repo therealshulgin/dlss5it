@@ -3,7 +3,7 @@
 #include "depth.hpp"
 #include "neural_stream.hpp"
 #include "anchor_motion.hpp"
-#include "adaptive_scale.hpp"
+#include "frame_costs.hpp"
 #include "synthesis.hpp"
 #include "cadence.hpp"
 #include "../third_party/MFG-Unlocker/cadence_stats.h"
@@ -55,9 +55,9 @@ bool different(const Settings& a, const Settings& b) {
 bool liveChanged(const Settings& a, const Settings& b) {
     return different(a,b) || a.scale != b.scale || a.effect != b.effect || a.livePasses != b.livePasses
 #ifdef LENS_DLSSG
-        || a.nativeMultiplier != b.nativeMultiplier
-        || a.nativeParallel != b.nativeParallel || a.nativeAdaptive != b.nativeAdaptive
-        || (!a.liveLoop && a.nativeMultiplier>1 && a.compareLive!=b.compareLive)
+        || (!a.liveLoop && (a.nativeMultiplier != b.nativeMultiplier ||
+            a.nativeParallel != b.nativeParallel || a.nativeAdaptive != b.nativeAdaptive ||
+            (a.nativeMultiplier>1 && a.compareLive!=b.compareLive)))
 #endif
         || a.estimatedDepth!=b.estimatedDepth
         || (!a.liveLoop && (a.autoScale != b.autoScale || (a.autoScale && a.targetFps != b.targetFps)))
@@ -125,10 +125,7 @@ struct Studio::Worker {
     fg::Community community;
     std::unique_ptr<NativeFg> startStreamline() {
         try {
-            if (host.fgPath_==FgPath::textures) {
-                community=NativeFg::prepareRuntime(plugins);
-                return {};
-            }
+            if (host.fgPath_==FgPath::textures) return {};
             return std::make_unique<NativeFg>(plugins);
         } catch (const std::exception& e) {
             failNative(e);
@@ -145,6 +142,11 @@ struct Studio::Worker {
             native.reset();
             return device;
         }
+    },[this](const DXGI_ADAPTER_DESC1& adapter) {
+        // NGX can wait for DXGI selection. Streamline must start before DXGI.
+        if (host.fgPath_!=FgPath::textures) return;
+        try { community=NativeFg::prepareRuntime(plugins,&adapter); }
+        catch (const std::exception& e) { failNative(e); }
     }};
     std::unique_ptr<TextureFg> textures;
     unsigned maximum() const {
@@ -185,7 +187,7 @@ struct Studio::Worker {
     unsigned presentRetries=0;
     unsigned failures = 0;
     uint64_t discarded = 0;
-    std::deque<double> costs;
+    FrameCosts costs;
     bool single = false;
     std::ofstream log, modelLog;
     fs::path cache;
@@ -218,6 +220,8 @@ struct Studio::Worker {
         FrameSample sample{};
         bool changed=false;
         Clock::time_point acquired{},start{};
+        double scaleInterval=0;
+        bool resetStats=false;
     } pendingOutput;
     ~Worker() {
         // Join before any state captured by the stop callback can disappear.
@@ -403,7 +407,6 @@ struct Studio::Worker {
         s.cancelledGenerated+=sample.cancelledGenerated;
         sample.synthesisMs+=r.gpuMs;
         sample.fenceMs+=r.waitMs;
-        sample.gpuMs+=r.gpuMs;
         sample.submissions+=r.submissions;
         sample.presented=r.presented;
         sample.tick=r.tick;
@@ -413,7 +416,8 @@ struct Studio::Worker {
             sample.interrupted=true;
             s.activeMultiplier=1;
             s.nativeLast=0;
-            if (!r.cancelled) {
+            if (r.failure) ++s.nativeInvalid;
+            else if (!r.cancelled) {
                 ++s.nativeInvalid;
                 s.presentRejected=true;
                 retryPresentAt=Clock::now()+50ms;
@@ -456,7 +460,9 @@ struct Studio::Worker {
             (void)nextAcquired; (void)nextReady;
 #endif
         }
+        costs.complete(s,adaptive,sample,r.gpuMs,pending.scaleInterval,pending.resetStats);
         record(sample,pending.changed);
+        if (r.failure) std::rethrow_exception(r.failure);
     }
 
     void pauseNative() noexcept {
@@ -571,7 +577,13 @@ struct Studio::Worker {
             || view.target != expected.target || view.paused || view.generation != expected.generation
             || (expected.target && view.preferDirect!=expected.preferDirect)
             || (!expected.target && !EqualRect(&view.rect,&expected.rect)) || liveChanged(pending,options)
+            // Native groups own a snapshot of their budget. A slider edit
+            // applies to the next group, even during an intermediate flip.
+#ifdef LENS_DLSSG
+            || (options.nativeMultiplier<=1 && pending.generationBudgetMs!=options.generationBudgetMs)
+#else
             || pending.generationBudgetMs!=options.generationBudgetMs
+#endif
             || std::any_of(host.requests_.begin(),host.requests_.end(),[](const Request& r) {
                 return r.task == Task::ResetLive || r.task == Task::CloseLive || r.task == Task::Freeze || r.task == Task::Live;
             });
@@ -610,7 +622,8 @@ struct Studio::Worker {
         const double before=gpu.elapsedMs();
         for (unsigned index=1;index<nativeMode;++index) {
             if (interrupted()) return false;
-            auto* frame=textures->interpolate(target,vectors,map,nativeMode,index,seed);
+            auto* frame=textures->interpolate(target,vectors,map,nativeMode,index,seed,
+                                              nullptr,nullptr,config.regions());
             if (seed) continue;
             auto* copy=gpu.begin();
 #ifdef LENS_STUDIO_PROBES
@@ -625,6 +638,7 @@ struct Studio::Worker {
             submitted(true);
             ++generated;
             ++s.generated;
+            ++s.nativePresented;
         }
         synthesisMs+=gpu.elapsedMs()-before;
         return seed || waitSlot();
@@ -1352,7 +1366,14 @@ struct Studio::Worker {
             bool current;
 #ifdef LENS_DLSSG
             if (fgMap && textures) {
-                current=presentTextures(target,analysis.vectors,fgMap,generated,synthesisMs);
+                try {
+                    current=presentTextures(target,analysis.vectors,fgMap,generated,synthesisMs);
+                } catch (...) {
+                    ++s.nativeInvalid;
+                    if (!seedTextures) s.cancelledGenerated+=plan.frames-1-generated;
+                    abandonPair();
+                    throw;
+                }
                 if (!current) pauseNative();
             } else
 #endif
@@ -1376,7 +1397,8 @@ struct Studio::Worker {
         // change targets or call Present before the fence has completed.
         const auto copyStart=Clock::now();
         const bool async=config.asyncGpu && !loop && !s.frozen && plan.frames==1 && !wantNative;
-        double copyMs=0, overlapMs=0;
+        double copyMs=0, overlapMs=0, bypassGpuMs=0, bypassWaitMs=0;
+        uint64_t bypassLists=0;
         bool superseded=false;
         if (async) {
             std::exception_ptr captureFailure;
@@ -1405,7 +1427,14 @@ struct Studio::Worker {
         else if (stage) {
             copyMs=gpu.finish();
             // The first real frame and cuts bypass interpolation.
-            if (!staged) output->copy(stage->gpu.begin());
+            if (!staged) {
+                const auto before=stage->gpu.elapsedMs(),wait=stage->gpu.waitMs();
+                const auto lists=stage->gpu.submissions();
+                output->copy(stage->gpu.begin());
+                bypassGpuMs=stage->gpu.elapsedMs()-before;
+                bypassWaitMs=stage->gpu.waitMs()-wait;
+                bypassLists=stage->gpu.submissions()-lists;
+            }
         }
 #endif
         else copyMs=output->copy(batch);
@@ -1454,6 +1483,8 @@ struct Studio::Worker {
             handoff.ceiling=nativeMode;
             handoff.budget=config.generationBudgetMs;
             handoff.adaptive=config.nativeAdaptive;
+            handoff.hud=config.hud;
+            handoff.hudCount=unsigned(config.regions().size());
             // A late cut has no effect on the spatial NR pass. Invalidate the
             // output history before planning this pair and send the real only.
             handoff.reset=cut || !s.nativeLast;
@@ -1487,7 +1518,8 @@ struct Studio::Worker {
                 s.nativeCompletedFrame=s.frames+1;
                 if (port.testFocusPeer && GetForegroundWindow()==port.testFocusPeer) ++s.nativePeerFrames;
 #endif
-                s.nativePresented+=report.presented;
+                // The texture path publishes each successful intermediate immediately.
+                s.nativePresented+=native ? report.presented : 1u;
                 s.nativeExact+=(report.presented==nativeMode);
             }
             s.nativeInvalid+=(!presented || !report.presented || report.presented>nativeMode);
@@ -1508,15 +1540,14 @@ struct Studio::Worker {
         if (presented && !s.frozen) submitted(interpolate || wantNative);
         if (!presented && interpolate) clearPair();
         if (!staged) s.activeMultiplier=presented ? 1+generated : 1;
-        s.gpuMs=gpu.elapsedMs()-gpuStart;
-        if (autoScale && distinct && !s.frozen && !setup && !cut && (!detached || evaluated))
-            adaptive.sample(s.gpuMs+(detached ? anchor.gpuMs : 0.),intervalMs);
-        s.frameMs=std::chrono::duration<double,std::milli>(flipped-start).count();
+        const double renderMs=gpu.elapsedMs()-gpuStart+bypassGpuMs;
+        const double scaleInterval=autoScale && distinct && !s.frozen && !setup && !cut &&
+                                   (!detached || evaluated) ? intervalMs : 0.;
+        const auto frameMs=std::chrono::duration<double,std::milli>(flipped-start).count();
         // Replacing pixels at the same instant invalidates motion, but keep
         // the rolling cost window and normal preview readback rate.
         const bool resetStats = setup || cut || (resetLive && !repeatedStamp);
         const bool updatePreview = resetStats || redraw || (detached && evaluated && !newInput);
-        if (resetStats) costs.clear();
         resetLive = redraw = false;
         lastTime=stamp;
         lastContent=content;
@@ -1529,8 +1560,6 @@ struct Studio::Worker {
         ++s.frames;
         if (evaluated) ++sampledNeural;
         if (distinct) { ++sampled; ++s.distinct; }
-        if (costs.size()>=240) costs.pop_front();
-        costs.push_back(s.gpuMs);
         const auto now = Clock::now();
         if (now - stats >= 500ms || !s.ram || updatePreview) {
             if (now - stats >= 500ms) {
@@ -1538,12 +1567,9 @@ struct Studio::Worker {
             }
             s.vram = unsigned(gpu.memoryUsed() >> 20);
             s.ram = memoryMiB();
-            auto sorted=costs;
-            std::sort(sorted.begin(),sorted.end());
-            s.p95=sorted[(sorted.size()*95-1)/100];
         }
-        FrameSample sample{s.frames,s.dropped,tick,qpc.QuadPart,stamp,s.ms,s.motionMs,s.gpuMs,s.age,
-                s.frameMs,acquired,video ? clip.read() : -1,s.vram,s.ram,s.width,s.height,passes,cut,
+        FrameSample sample{s.frames,s.dropped,tick,qpc.QuadPart,stamp,s.ms,s.motionMs,renderMs,s.age,
+                frameMs,acquired,video ? clip.read() : -1,s.vram,s.ram,s.width,s.height,passes,cut,
                 std::chrono::duration<double,std::milli>(beforeCopy-acquiredAt).count(),
                 std::chrono::duration<double,std::milli>(flipped-flipStart).count(),s.directGpu,
                 generated,evaluated ? passes : 0,s.reused,synthesisMs};
@@ -1552,8 +1578,8 @@ struct Studio::Worker {
         sample.captureMs=ms(acquiredAt-start);
         sample.afterAcquireMs=ms(flipStart-acquiredAt);
         sample.copyMs=ms(flipStart-copyStart);
-        sample.fenceMs=gpu.waitMs()-waitsAtStart;
-        sample.submissions=gpu.submissions()-listsAtStart;
+        sample.fenceMs=gpu.waitMs()-waitsAtStart+bypassWaitMs;
+        sample.submissions=gpu.submissions()-listsAtStart+bypassLists;
         sample.overlapMs=overlapMs;
         sample.depthMs=detached ? (evaluated ? anchor.depthMs : 0.) : gpu.preparationMs()-beforeDepth;
         sample.decoupled=detached;
@@ -1594,13 +1620,16 @@ struct Studio::Worker {
 #ifdef LENS_STUDIO_PROBES
             sample.nativeLateCapture=lateCapture;
 #endif
-            pendingOutput={sample,changedSeries,acquiredAt,start};
+            pendingOutput={sample,changedSeries,acquiredAt,start,scaleInterval,resetStats};
             stage->submit(*textures,*output,std::move(handoff),config.nativeParallel,
                 [this,view=port,options=config]{ return interrupted(view,options); });
             if (!config.nativeParallel) collectOutput();
         } else
 #endif
+        {
+            costs.complete(s,adaptive,sample,0.,scaleInterval,resetStats);
             record(sample,changedSeries);
+        }
     }
 
     void command(const Request& r) {

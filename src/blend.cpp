@@ -367,6 +367,31 @@ struct Blend::Impl {
 Blend::Blend(Gpu& gpu) : impl_(std::make_unique<Impl>(gpu)) {}
 Blend::~Blend() = default;
 
+void Blend::restoreHud(ID3D12GraphicsCommandList* list, ID3D12Resource* real,
+                       ID3D12Resource* generated, std::span<const HudRegion> regions) {
+    if (regions.empty()) return;
+    if (regions.size()>maxHudRegions || !list || !real || !generated || real==generated)
+        throw std::invalid_argument("Invalid HUD copy");
+    const auto src=real->GetDesc(),dst=generated->GetDesc();
+    if (src.Width!=dst.Width || src.Height!=dst.Height || src.Format!=dst.Format)
+        throw std::invalid_argument("Mismatched HUD textures");
+
+    D3D12_BOX boxes[maxHudRegions]{};
+    for (size_t i=0;i<regions.size();++i) {
+        const auto r=pixels(regions[i],UINT(src.Width),src.Height);
+        boxes[i]={r.x0,r.y0,0,r.x1,r.y1,1};
+    }
+    const D3D12_TEXTURE_COPY_LOCATION from{real,D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,{}};
+    const D3D12_TEXTURE_COPY_LOCATION to{generated,D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,{}};
+    constexpr auto common=D3D12_RESOURCE_STATE_COMMON;
+    transition(list,real,common,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    transition(list,generated,common,D3D12_RESOURCE_STATE_COPY_DEST);
+    for (size_t i=0;i<regions.size();++i)
+        list->CopyTextureRegion(&to,boxes[i].left,boxes[i].top,0,&from,&boxes[i]);
+    transition(list,generated,D3D12_RESOURCE_STATE_COPY_DEST,common);
+    transition(list,real,D3D12_RESOURCE_STATE_COPY_SOURCE,common);
+}
+
 void Blend::mix(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst, float weight) {
     impl_->dispatch(a, b, dst, weight, 0.f, 0u, 0u);
 }

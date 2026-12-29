@@ -89,7 +89,8 @@ void TextureFg::configure(unsigned w,unsigned h,unsigned rw,unsigned rh) {
 }
 ID3D12Resource* TextureFg::interpolate(ID3D12Resource* color,ID3D12Resource* vectors,ID3D12Resource* depth,
                                        unsigned factor,unsigned index,bool reset,Gpu* context,
-                                       ID3D12GraphicsCommandList** deferred) {
+                                       ID3D12GraphicsCommandList** deferred,
+                                       std::span<const HudRegion> regions) {
     if (!p->handle || factor<2 || factor>maximum() || !index || index>=factor)
         throw NativeFg::Error("Invalid NGX DLSS-G input");
     NVSDK_NGX_D3D12_DLSSG_Eval_Params tex{};
@@ -127,6 +128,10 @@ ID3D12Resource* TextureFg::interpolate(ID3D12Resource* color,ID3D12Resource* vec
     if (NVSDK_NGX_FAILED(result)) {gpu.discard();check(result,"evaluate");}
     for (auto* t:{tex.pOutputInterpFrame,tex.pOutputRealFrame}) transition(list,t,write,common);
     for (auto* t:{color,vectors,depth}) transition(list,t,read,common);
+    // NGX interpolates the entire color surface, including protected UI.
+    // Patch only the generated output, before diagnostics or presentation.
+    if (!reset && !regions.empty())
+        Blend::restoreHud(list,color,tex.pOutputInterpFrame,regions);
     if (deferred) *deferred=list;
     else gpu.finish();
     return tex.pOutputInterpFrame;

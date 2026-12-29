@@ -1,5 +1,4 @@
 #include "native_fg.hpp"
-#include "adapter_selection.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -16,15 +15,7 @@
 
 namespace lens {
 namespace {
-// slInit must precede our first DXGI factory. Only use the Plug and Play
-// inventory to decide whether to start the optional extension. DXGI still
-// selects the actual rendering adapter, including on hybrid laptops.
-bool needsCommunityExtension() {
-    struct Displays {
-        HDEVINFO devices=SetupDiGetClassDevsW(&GUID_DEVCLASS_DISPLAY,nullptr,nullptr,DIGCF_PRESENT);
-        ~Displays() { if (devices!=INVALID_HANDLE_VALUE) SetupDiDestroyDeviceInfoList(devices); }
-    } displays;
-    if (displays.devices==INVALID_HANDLE_VALUE) throw NativeFg::Error("Cannot enumerate display devices");
+bool needsCommunityExtension(const DXGI_ADAPTER_DESC1* adapter) {
     // Explicit, per-launch opt-in on Ada. A stock install has no loader.
     auto optedIn=[](const wchar_t* name) {
         wchar_t value[2]{};
@@ -34,7 +25,16 @@ bool needsCommunityExtension() {
 #ifdef LENS_FG_PROBES
     allowAda |= optedIn(L"DLSS5IT_TEST_SM86_ADA");
 #endif
-    bool found=false;
+    if (adapter) return fg::requestsCommunity(adapter->VendorId,
+        (adapter->Flags & DXGI_ADAPTER_FLAG_SOFTWARE)!=0,adapter->Description,allowAda);
+
+    // slInit must precede DXGI for the Streamline diagnostic only.
+    struct Displays {
+        HDEVINFO devices=SetupDiGetClassDevsW(&GUID_DEVCLASS_DISPLAY,nullptr,nullptr,DIGCF_PRESENT);
+        ~Displays() { if (devices!=INVALID_HANDLE_VALUE) SetupDiDestroyDeviceInfoList(devices); }
+    } displays;
+    if (displays.devices==INVALID_HANDLE_VALUE) throw NativeFg::Error("Cannot enumerate display devices");
+    fg::StreamlineInventory inventory;
     SP_DEVINFO_DATA info{};
     info.cbSize=sizeof(info);
     for (DWORD i=0;SetupDiEnumDeviceInfo(displays.devices,i,&info);++i) {
@@ -46,14 +46,12 @@ bool needsCommunityExtension() {
         constexpr std::wstring_view nvidia=L"PCI\\VEN_10DE&";
         if (!read(SPDRP_HARDWAREID,id) || _wcsnicmp(id,nvidia.data(),nvidia.size())!=0 ||
             !read(SPDRP_DEVICEDESC,name)) continue;
-        const auto rank=adapterPreference(0x10de,false,name);
-        if (rank==AdapterPreference::preferred) {
-            return allowAda && std::wstring_view(name).find(L"GeForce RTX 40")!=std::wstring_view::npos;
-        }
-        if (rank==AdapterPreference::fallback) found=true;
+        inventory.add(name,allowAda);
     }
     if (GetLastError()!=ERROR_NO_MORE_ITEMS) throw NativeFg::Error("Incomplete display device inventory");
-    return found;
+    if (inventory.ambiguous())
+        std::fprintf(stderr,"Streamline: mixed adapter inventory before DXGI. Skipping SM86.\n");
+    return inventory.requested();
 }
 
 void require(sl::Result result, const char* stage) {
@@ -152,7 +150,7 @@ bool NativeFg::communityLoaded() {
     return GetModuleHandleW(L"sm86_backend.dll")!=nullptr;
 }
 
-fg::Community NativeFg::prepareRuntime(const std::filesystem::path& path) {
+fg::Community NativeFg::prepareRuntime(const std::filesystem::path& path,const DXGI_ADAPTER_DESC1* adapter) {
     const auto model=path/L"nvngx_dlssg.dll";
     WINTRUST_FILE_INFO file{};
     file.cbStruct=sizeof(file);
@@ -170,24 +168,23 @@ fg::Community NativeFg::prepareRuntime(const std::filesystem::path& path) {
     // Optional community integrations are installed by the owner in a separate
     // app folder. Never search a game, the working directory or the system PATH.
     const auto here=directory();
-    const auto community=fg::settings(here);
+    const bool resident=communityLoaded();
+    const auto community=fg::settings(here,resident,[&]{return needsCommunityExtension(adapter);});
     if (!community.valid) throw Error("Invalid SM86 configuration",fg::Issue::configuration);
-    if (community.configured && !communityLoaded()) {
-        if (needsCommunityExtension()) {
-            for (const auto* required : {L"version.dll",L"dlssg_sm86/backend/sm86_backend.dll",
-                                         L"dlssg_sm86/kernels/fg_kernels.dll",L"dlssg_sm86/runtime/nvngx_dlssg.dll"}) {
-                if (!std::filesystem::is_regular_file(here/required))
-                    throw Error("Incomplete SM86 installation: "+std::filesystem::path(required).filename().string());
-            }
-            // Keep the user-supplied extension resident for the process lifetime.
-            // No unload/reload while D3D12, Streamline or NGX objects still exist.
-            const auto loader=here/L"version.dll";
-            static const auto extension=LoadLibraryExW(loader.c_str(),nullptr,
-                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
-            if (!extension) throw Error(std::format("SM86 extension could not load ({})",GetLastError()));
-            if (GetModuleHandleW(loader.c_str())!=extension)
-                throw Error("SM86 loader does not match the application folder");
+    if (community.configured && !resident) {
+        for (const auto* required : {L"version.dll",L"dlssg_sm86/backend/sm86_backend.dll",
+                                     L"dlssg_sm86/kernels/fg_kernels.dll",L"dlssg_sm86/runtime/nvngx_dlssg.dll"}) {
+            if (!std::filesystem::is_regular_file(here/required))
+                throw Error("Incomplete SM86 installation: "+std::filesystem::path(required).filename().string());
         }
+        // Keep the user-supplied extension resident for the process lifetime.
+        // No unload/reload while D3D12, Streamline or NGX objects still exist.
+        const auto loader=here/L"version.dll";
+        static const auto extension=LoadLibraryExW(loader.c_str(),nullptr,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!extension) throw Error(std::format("SM86 extension could not load ({})",GetLastError()));
+        if (GetModuleHandleW(loader.c_str())!=extension)
+            throw Error("SM86 loader does not match the application folder");
     }
     return community;
 }
@@ -257,6 +254,7 @@ ID3D12Device* NativeFg::attach(ID3D12Device* device) {
     return p.proxy.Get();
 }
 unsigned NativeFg::reportedExtraLimit() const { return p_->caps.numFramesToGenerateMax; }
+fg::Community NativeFg::communitySettings() const { return p_->community; }
 unsigned NativeFg::maximum() const { return fg::maximum(reportedExtraLimit(),p_->community); }
 unsigned NativeFg::minimumDimension() const { return p_->caps.minWidthOrHeight; }
 bool NativeFg::dynamic() const { return p_->caps.bIsDynamicMFGSupported==sl::eTrue; }

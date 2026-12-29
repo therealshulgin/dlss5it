@@ -327,13 +327,14 @@ Le [corpus](CORPUS.md) et les [séries longues](DERIVES.md) montrent comment com
 
 ### Signification des compteurs
 
-Le panneau permet de masquer les statistiques. Le fil de travail distingue les présentations, les horodatages de capture successifs et les itérations de boucle. Il conserve jusqu’à 1 024 enregistrements à retirer via `Studio::takeMeasurements`. Le p95 affiché porte sur les temps GPU des 240 dernières présentations au maximum depuis la dernière réinitialisation de la chaîne. Le rapport du banc calcule ses quantiles sur les essais complets.
+Le panneau permet de masquer les statistiques. Le fil de travail distingue les présentations, les horodatages de capture successifs et les itérations de boucle. Il conserve jusqu’à 1 024 enregistrements à retirer via `Studio::takeMeasurements`. Le p95 affiché porte sur les temps GPU des 240 dernières images réelles acceptées au maximum depuis la dernière réinitialisation de la chaîne. Le rapport du banc calcule ses quantiles sur les essais complets.
 
 | Mesure | Couverture |
 |---|---|
 | `nr_ms` | Somme des temps GPU des appels à NR pour l’image. Un simple rafraîchissement peut conserver la dernière valeur. Le rapport filtre les nouvelles captures pour analyser NR. Le quotient par N donne le coût moyen des passes dans cette image. |
 | `motion_ms` | Analyse des captures, y compris le contrôle de coupe lorsqu’il est actif. |
-| `gpu_ms` | Somme des lots D3D12 chronométrés depuis l’acquisition jusqu’à la copie de présentation. Les copies D3D11, l’attente de WGC et le balayage de l’écran sont hors de ce compteur. |
+| `gpu_ms` | Somme des lots D3D12 chronométrés du rendu et de la sortie, y compris les intermédiaires et la copie de présentation. Le [panneau et le p95](../src/frame_costs.hpp) utilisent cette valeur une fois la réelle acceptée. Les copies D3D11, l’attente de WGC et le balayage de l’écran sont hors de ce compteur. |
+| `neural_queue_ms` | Coût séparé d’une mise à jour neuronale en rendu découplé. Le contrôleur d’échelle l’ajoute une fois au travail GPU de cette entrée. Le cumul peut dépasser le temps écoulé si les files se chevauchent. |
 | `frame_ms` | Temps écoulé sur le fil de travail depuis l’interrogation de capture jusqu’au retour de `Present`. L’attente préalable de l’événement et la lecture ultérieure de l’aperçu en sont exclues. |
 | `acquire_ms` et `age_ms` | Âge depuis [`SystemRelativeTime`](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframe.systemrelativetime?view=winrt-26100) pour WGC ou depuis le repère fourni par le producteur GPU, en unités de 100 ns sur la base de `QueryPerformanceCounter`. Mesure à l’acquisition puis juste avant `Present`. Le signe est conservé si l’horodatage WGC devance la lecture locale. |
 | `source_ms` | Pour le clip instrumenté, délai entre les lectures de l’horloge haute résolution avant la présentation du lecteur et avant celle de DLSS5IT. Les temps d’affichage physique restent inconnus. |

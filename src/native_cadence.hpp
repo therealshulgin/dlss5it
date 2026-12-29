@@ -20,8 +20,10 @@ inline double pairAdjustmentMs(double tick,double interval,double age) {
 class NativeCadence {
     double period_=0,refresh_=0;
     unsigned level_=1, candidate_=1, streak_=0, recovery_=0;
+    static constexpr double firstRetryMs=500.;
+    double blockedMs_=0, retryMs_=firstRetryMs;
 public:
-    struct Plan { unsigned factor; double allowanceMs; };
+    struct Plan { unsigned factor; double allowanceMs; bool expireCost=false; };
     Plan next(unsigned ceiling,double hz,double intervalMs,double missed,double workMs,
               double ageMs,double costMs,double change,int budgetMs,double activity=0.) {
         if (ceiling<2 || ceiling>6 || !std::isfinite(hz) || hz<20 || hz>1000 ||
@@ -60,7 +62,25 @@ public:
         if (rapid || (recovery_ && moving)) recovery_=2;
         const unsigned byMotion=recovery_ ? 1u : moving ? 2u : ceiling;
         if (recovery_ && !moving) --recovery_;
-        return {std::min({level_,byTime,byMotion}),allowance};
+        const unsigned factor=std::min({level_,byTime,byMotion});
+        // A 1x group measures no interpolation cost. If the last measurement
+        // alone prevents 2x, briefly forget it and re-prime at 2x. Count only
+        // eligible source time, with exponential backoff on repeated overload.
+        if (factor==1 && costMs>tick && span/tick+.62>=2. &&
+            remaining>=tick+.6 && byMotion>=2) {
+            blockedMs_+=base;
+            if (blockedMs_>=retryMs_) {
+                blockedMs_=0;
+                retryMs_=std::min(4000.,retryMs_*2);
+                level_=candidate_=2;
+                streak_=0;
+                return {2,allowance,true};
+            }
+        } else {
+            blockedMs_=0;
+            if (factor>1 && target>1 && costMs>0) retryMs_=firstRetryMs;
+        }
+        return {factor,allowance};
     }
 };
 }

@@ -25,7 +25,10 @@ class Gpu {
 public:
     // Optional presentation hook. The GPU and all render resources stay native.
     using QueueDevice = std::function<ID3D12Device*(ID3D12Device*)>;
-    explicit Gpu(bool debug,const QueueDevice& onDevice={});
+    // Called synchronously on the actual rendering adapter before creating
+    // the device. Never run this hook for a second queue on the same device.
+    using BeforeDevice = std::function<void(const DXGI_ADAPTER_DESC1&)>;
+    explicit Gpu(bool debug,const QueueDevice& onDevice={},const BeforeDevice& beforeDevice={});
     struct SeparateQueue {};
     Gpu(const Gpu& owner, SeparateQueue);
     ~Gpu();

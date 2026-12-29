@@ -138,6 +138,8 @@ Result run(const std::filesystem::path& here,const std::filesystem::path& plugin
     std::string confirmed;
     try {
         native=std::make_unique<NativeFg>(plugins);
+        const auto effective=native->communitySettings();
+        report<<"sm86_applied="<<effective.configured<<'\n';
         adapter=Gpu::adapterInfo();
         report<<adapter<<'\n';
         Gpu gpu(false,[&](ID3D12Device* device) {
@@ -171,7 +173,7 @@ Result run(const std::filesystem::path& here,const std::filesystem::path& plugin
                     report<<"requested="<<mult<<" verdict=SKIPPED reason="
                           <<(reportedLimit<mult-1?"runtime_limit":"sm86_limit")<<'\n';
                 result.message+="\nPlafond de cet essai "+std::to_string(last)+"×";
-                result.message+=reportedLimit<=community.generatedLimit ?
+                result.message+=reportedLimit<=effective.generatedLimit ?
                     " (limite signalée par Streamline)." : " (limite configurée dans SM86).";
             }
         }

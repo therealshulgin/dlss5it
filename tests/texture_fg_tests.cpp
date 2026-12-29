@@ -25,8 +25,10 @@ int wmain(int argc,wchar_t** argv) try {
     SetErrorMode(SEM_NOGPFAULTERRORBOX|SEM_FAILCRITICALERRORS);
     std::cout<<std::unitbuf;
     const auto path=argc>1 ? std::filesystem::absolute(argv[1]) : NativeFg::directory()/L"local/streamline-2.14.16/bin/x64";
-    const auto community=NativeFg::prepareRuntime(path);
-    Gpu gpu(false);
+    fg::Community community;
+    Gpu gpu(false,{},[&](const DXGI_ADAPTER_DESC1& adapter) {
+        community=NativeFg::prepareRuntime(path,&adapter);
+    });
     TextureFg fg(gpu,path,NativeFg::directory()/L"fg-cache",community.generatedLimit);
     std::cout<<"headless=1 max="<<fg.maximum()<<" community="<<NativeFg::communityLoaded()<<'\n';
     auto color=gpu.make(width,height,DXGI_FORMAT_R8G8B8A8_UNORM);

@@ -55,6 +55,11 @@ public:
               std::span<const HudRegion> protectedRegions = {}, Comparison comparison = {},
               ID3D12Resource* reference = nullptr);
 
+    // Restore the protected pixels after frame generation. Both full-size
+    // textures enter and leave in COMMON. No shader, descriptor or extra fence.
+    static void restoreHud(ID3D12GraphicsCommandList*, ID3D12Resource* real,
+                           ID3D12Resource* generated, std::span<const HudRegion> regions);
+
     // One mix and one show can share a submission. Finish the list before
     // reusing either operation's shader-visible descriptor table.
     void recordMix(ID3D12GraphicsCommandList*, ID3D12Resource* a, ID3D12Resource* b,

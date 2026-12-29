@@ -19,11 +19,14 @@ public:
     };
     static std::filesystem::path directory();
     static bool communityLoaded();
-    static fg::Community prepareRuntime(const std::filesystem::path& path);
+    // Textures pass the selected DXGI adapter. Streamline must start before DXGI.
+    static fg::Community prepareRuntime(const std::filesystem::path& path,
+                                        const DXGI_ADAPTER_DESC1* adapter=nullptr);
     explicit NativeFg(const std::filesystem::path& plugins);
     ~NativeFg();
     ID3D12Device* attach(ID3D12Device* device);
     unsigned reportedExtraLimit() const;
+    fg::Community communitySettings() const;
     unsigned maximum() const;
     bool dynamic() const;
     std::string diagnostics() const;

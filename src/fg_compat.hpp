@@ -1,4 +1,5 @@
 #pragma once
+#include "adapter_selection.hpp"
 #include <windows.h>
 #include <cstdint>
 #include <algorithm>
@@ -18,14 +19,42 @@ struct Community {
     bool valid=true;
 };
 
-inline Community settings(const std::filesystem::path& directory) {
+constexpr bool requestsCommunity(unsigned vendor,bool software,std::wstring_view name,bool allowAda) {
+    const auto rank=adapterPreference(vendor,software,name);
+    return rank==AdapterPreference::fallback ||
+           (rank==AdapterPreference::preferred && allowAda && name.find(L"GeForce RTX 40")!=name.npos);
+}
+
+// Streamline starts before DXGI. If the eligible cards disagree about SM86,
+// no enumeration order can tell us which one DXGI will eventually choose.
+struct StreamlineInventory {
+    bool community=false,stock=false;
+    constexpr void add(std::wstring_view name,bool allowAda) {
+        if (adapterPreference(0x10de,false,name)==AdapterPreference::excluded) return;
+        if (requestsCommunity(0x10de,false,name,allowAda)) community=true;
+        else stock=true;
+    }
+    constexpr bool ambiguous() const { return community && stock; }
+    constexpr bool requested() const { return community && !stock; }
+};
+
+// Consult the adapter policy only for an enabled installation. In particular,
+// a stale INI must not validate, cap or prevent a stock runtime from starting.
+template<class Request>
+inline Community settings(const std::filesystem::path& directory,bool resident,Request request) {
     const auto file=directory/L"dlssg_sm86.ini";
     if (!std::filesystem::is_regular_file(file)) return {};
     if (GetPrivateProfileIntW(L"General",L"Enabled",1,file.c_str())==0) return {};
+    if (!resident && !request()) return {};
     wchar_t engine[32]{};
     GetPrivateProfileStringW(L"FrameGeneration",L"Engine",L"DLSS",engine,32,file.c_str());
     const auto extra=GetPrivateProfileIntW(L"FrameGeneration",L"MaxGeneratedFrames",3,file.c_str());
     return {true,extra,_wcsicmp(engine,L"DLSS")==0 && extra>=1 && extra<=5};
+}
+
+// Diagnostics report a file configured on disk even when no runtime started.
+inline Community settings(const std::filesystem::path& directory) {
+    return settings(directory,false,[]{return true;});
 }
 
 constexpr unsigned maximum(unsigned reported,Community community) {

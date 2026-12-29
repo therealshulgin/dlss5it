@@ -97,7 +97,7 @@ struct Transfer {
 
 } // namespace
 
-Gpu::Gpu(bool debug,const QueueDevice& onDevice) : debug_(debug) {
+Gpu::Gpu(bool debug,const QueueDevice& onDevice,const BeforeDevice& beforeDevice) : debug_(debug) {
     if (debug) {
         ComPtr<ID3D12Debug> layer;
         check(D3D12GetDebugInterface(IID_PPV_ARGS(&layer)),
@@ -105,6 +105,11 @@ Gpu::Gpu(bool debug,const QueueDevice& onDevice) : debug_(debug) {
         layer->EnableDebugLayer();
     }
     adapter_ = selectAdapter();
+    if (beforeDevice) {
+        DXGI_ADAPTER_DESC1 selected{};
+        check(adapter_->GetDesc1(&selected),"GetDesc1 (selected adapter)");
+        beforeDevice(selected);
+    }
     check(D3D12CreateDevice(adapter_.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device_)),
           "D3D12CreateDevice");
     createQueue(onDevice ? onDevice(device_.Get()) : device_.Get());

@@ -1,5 +1,6 @@
 #pragma once
 #include "native_cadence.hpp"
+#include "blend.hpp"
 #include "texture_fg.hpp"
 #include "presenter.hpp"
 #include "slot_timer.hpp"
@@ -9,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <exception>
 #include <functional>
 #include <future>
 #include <thread>
@@ -20,7 +22,7 @@ namespace lens {
 // One group in flight. Its three inputs belong to the consumer until take()
 // has observed the final fence. There is no queue of completed real frames.
 class NativeOutput {
-    using Clock=std::chrono::steady_clock;
+    using Clock=SlotTimer::Clock;
     using Time=Clock::time_point;
     static double ms(Clock::duration d) { return std::chrono::duration<double,std::milli>(d).count(); }
 public:
@@ -28,6 +30,8 @@ public:
     struct Surfaces { Texture color, vectors, depth; };
     struct Input {
         Surfaces frame;
+        std::array<HudRegion,maxHudRegions> hud{};
+        unsigned hudCount=0;
         Time pollStart, acquired, ready;
         double phaseMs=0;
         double hz=60, interval=0, missed=0, change=0, activity=0;
@@ -42,6 +46,7 @@ public:
     };
     struct Result {
         Surfaces spare;
+        std::exception_ptr failure;
         Time started{},flip{},ended{};
         std::array<Time,5> intermediateEnds{};
         uint64_t tick=0,submissions=0;
@@ -109,6 +114,7 @@ public:
     Result take() { return result_.get(); }
     void submit(TextureFg& fg,Presenter& output,Input in,bool parallel,std::function<bool()> interrupted) {
         if (pending()) throw std::logic_error("NGX output still in use");
+        if (in.hudCount>in.hud.size()) throw std::invalid_argument("Invalid NGX HUD count");
         // One new endpoint per two refresh periods. Recover at most half a
         // refresh after a stall, never a burst of overdue pairs.
         if (parallel && !in.adaptive && in.ceiling==2 && !in.reset) {
@@ -122,8 +128,21 @@ public:
         cancelled_=false;
         acquireAt_=Time::max();
         std::packaged_task<Result()> job([this,&fg,&output,in=std::move(in),stop=std::move(interrupted)]() mutable {
-            try { return run(fg,output,in,stop); }
-            catch (...) { gpu.discard(); history_=false; throw; }
+            Result result;
+            const auto startGpu=gpu.elapsedMs(),startWait=gpu.waitMs();
+            const auto startLists=gpu.submissions();
+            try { run(fg,output,in,stop,result); }
+            catch (...) {
+                // A later failure cannot undo an accepted Present. Return its
+                // timestamps and textures before the producer handles the error.
+                result.failure=std::current_exception();
+                gpu.discard();
+                history_=false;
+            }
+            result.gpuMs=gpu.elapsedMs()-startGpu;
+            result.waitMs=gpu.waitMs()-startWait;
+            result.submissions=gpu.submissions()-startLists;
+            return result;
         });
         if (parallel && !worker_.joinable()) worker_=std::thread([this] {
             for (;;) {
@@ -162,9 +181,8 @@ private:
     FgPixels pixels_;
 #endif
 
-    Result run(TextureFg& fg,Presenter& out,Input& in,const std::function<bool()>& interrupted) {
+    void run(TextureFg& fg,Presenter& out,Input& in,const std::function<bool()>& interrupted,Result& r) {
         using namespace std::chrono_literals;
-        Result r;
         r.started=Clock::now();
 #ifdef LENS_STUDIO_PROBES
         r.onWorker=std::this_thread::get_id()!=in.producer;
@@ -178,17 +196,10 @@ private:
         const auto plan=in.adaptive ? policy_.next(in.ceiling,in.hz,in.interval,in.missed,
             ms(in.ready-in.acquired),ms(r.started-in.acquired),cost_,in.change,in.budget,in.activity)
             : NativeCadence::Plan{in.ceiling,0};
+        if (plan.expireCost) cost_=0;
         const auto limit=in.adaptive ? in.acquired+std::chrono::duration_cast<Clock::duration>(
             std::chrono::duration<double,std::milli>(plan.allowanceMs)) : Time::max();
         const auto spacing=std::chrono::ceil<Clock::duration>(std::chrono::duration<double>(1./in.hz));
-        const auto startGpu=gpu.elapsedMs(),startWait=gpu.waitMs();
-        const auto startLists=gpu.submissions();
-        auto finish=[&]() -> Result {
-            r.gpuMs=gpu.elapsedMs()-startGpu;
-            r.waitMs=gpu.waitMs()-startWait;
-            r.submissions=gpu.submissions()-startLists;
-            return std::move(r);
-        };
         const bool seed=!history_;
         const auto lead=std::chrono::ceil<Clock::duration>(std::chrono::duration<double,std::milli>(
             std::clamp(ms(in.ready-in.acquired)*.6,2.,8.)));
@@ -232,14 +243,15 @@ private:
         };
         bool full=true;
         for (unsigned index=1;index<plan.factor;++index) {
-            if (stop()) { r.cancelled=true; return finish(); }
+            if (stop()) { r.cancelled=true; return; }
             if (Clock::now()>=limit) { full=false; break; }
             const auto before=Clock::now();
             // The swapchain consumes the interpolated texture on this very
             // queue. Only the completed copy needs a fence before Present.
             ID3D12GraphicsCommandList* batch=nullptr;
             auto* image=fg.interpolate(frame.color.Get(),frame.vectors.Get(),frame.depth.Get(),
-                                       plan.factor,index,seed,&gpu,seed ? nullptr : &batch);
+                                       plan.factor,index,seed,&gpu,seed ? nullptr : &batch,
+                                       std::span<const HudRegion>(in.hud.data(),in.hudCount));
             if (seed) continue;
             copy(image,index,batch);
             const auto cost=ms(Clock::now()-before);
@@ -255,7 +267,7 @@ private:
 #endif
             }
             midStart=Clock::now();
-            if (!out.flip(pair)) return finish();
+            if (!out.flip(pair)) return;
 #ifdef LENS_STUDIO_PROBES
             if (pair) r.midId=out.lastPresentId();
             if (!r.generated) r.firstIntermediate=midStart;
@@ -265,11 +277,11 @@ private:
             if (due_==Time{}) due_=last_;
             r.intermediateEnds[r.generated++]=last_;
         }
-        if (stop()) { r.cancelled=true; return finish(); }
+        if (stop()) { r.cancelled=true; return; }
         // Never discard the real frame on a missed deadline.
         copy(frame.color.Get(),r.generated+1);
         if (!full || !r.generated) due_={};
-        if (!pace(true)) { r.cancelled=true; return finish(); }
+        if (!pace(true)) { r.cancelled=true; return; }
 #ifdef LENS_STUDIO_PROBES
         if (pair) r.observedBeforeReal=out.observedId(&r.refreshBeforeReal);
 #endif
@@ -287,7 +299,6 @@ private:
         r.gameFocus=in.peer && GetForegroundWindow()==in.peer;
         if (in.pixels) r.difference=pixels_.minimumDifference(r.generated+1,!r.generated);
 #endif
-        return finish();
     }
 };
 }

@@ -1,4 +1,4 @@
-#include "adaptive_scale.hpp"
+#include "frame_costs.hpp"
 #include "cadence.hpp"
 #include "native_cadence.hpp"
 #include <iostream>
@@ -9,6 +9,53 @@
 namespace {
 void check(bool good,const char* why) {
     if (!good) throw std::runtime_error(why);
+}
+void checkFrameCosts() {
+    // At 60 fps the adaptation threshold is 14 ms. Splitting work across
+    // queues must not turn a costly group into an apparently cheap one.
+    for (double producer:{10.,14.,14.25,15.,18.}) {
+        lens::FrameCosts costs;
+        lens::AdaptiveScale scale;
+        scale.reset(1.f,60);
+        lens::Status status{};
+        for (int i=0;i<30;i++) {
+            lens::FrameSample f{};
+            f.presented=true;
+            f.frameMs=25;
+            f.gpuMs=producer;
+            costs.complete(status,scale,f,18.-producer,1000./30,i==0);
+            check(f.gpuMs==18 && status.gpuMs==18 && status.p95==18 && status.frameMs==25,
+                  "missing or duplicated output cost");
+        }
+        check(scale.scale()==.875f,"split GPU work did not lower scale");
+        lens::FrameSample bad{};
+        bad.gpuMs=101;
+        for (int i=0;i<30;i++) {
+            bad.interrupted=i%2==0;
+            bad.presented=bad.interrupted;
+            costs.complete(status,scale,bad,0,1000./30,false);
+        }
+        check(status.p95==18 && status.gpuMs==18 && scale.scale()==.875f,
+              "rejected or interrupted presentation counted");
+        for (int i=1;i<=270;i++) {
+            lens::FrameSample f{};
+            f.gpuMs=i;
+            f.presented=true;
+            costs.complete(status,scale,f,0,0,i==1);
+            if (i==1) check(status.p95==1,"old source in cost window");
+        }
+        check(status.p95==258 && scale.scale()==.875f,"rolling window or ineligible group");
+        scale.reset(1.f,60);
+        for (int i=0;i<30;i++) {
+            lens::FrameSample f{};
+            f.presented=true;
+            f.gpuMs=5;
+            f.neuralQueueMs=8;
+            costs.complete(status,scale,f,5,1000./30,i==0);
+        }
+        check(status.gpuMs==10 && status.p95==10 && scale.scale()==.875f,
+              "detached work should affect scale and retain a separate column");
+    }
 }
 void checkScale() {
     lens::AdaptiveScale a;
@@ -210,6 +257,36 @@ void checkNativeCadence() {
     }
 }
 
+void checkNativeRetryLimits() {
+    // At 100 Hz with a 10 ms age a 21 ms budget leaves room for 2x.
+    // An expired 35 ms cost may not override any other limit.
+    lens::NativeCadence cadence;
+    auto plan=[&](double dt,int budget,double change,double activity) {
+        return cadence.next(6,100.,dt,0.,10.,10.,35.,change,budget,activity);
+    };
+    auto blocked=[&](double dt,int budget,double change,double activity) {
+        cadence={};
+        for (int i=0;i<600;++i) {
+            const auto p=plan(dt,budget,change,activity);
+            check(p.factor==1 && !p.expireCost,"adaptive retry bypassed a hard limit");
+        }
+    };
+    blocked(10.,21,0.,0.); // source already fills this display
+    blocked(30.,20,0.,0.); // no slot after the copy guard
+    blocked(30.,21,.05,0.);
+    blocked(30.,21,0.,.09);
+    for (int i=0;i<2;++i)
+        check(plan(30.,21,0.,0.).factor==1,"retry during rapid motion recovery");
+    for (int i=0;i<16;++i)
+        check(plan(30.,21,0.,0.).factor==1,"retry before 500 ms of eligible input");
+    const auto probe=plan(30.,21,0.,0.);
+    check(probe.factor==2 && probe.expireCost,"retry did not start at 2x");
+    // Ignore the old cost on the first measured frame after re-priming,
+    // including when the ceiling would normally allow more than 2x.
+    const auto fresh=cadence.next(6,100.,30.,0.,10.,10.,0.,0.,60);
+    check(fresh.factor==2 && !fresh.expireCost,"premature ramp after a retry");
+}
+
 void checkCadence() {
     lens::Cadence cadence;
     for (int n=1;n<=6;++n) {
@@ -274,10 +351,12 @@ void checkCadence() {
 }
 }
 int main() try {
+    checkFrameCosts();
     checkScale();
     checkCadence();
     checkLatencyBudget();
     checkNativeCadence();
+    checkNativeRetryLimits();
     std::cout << "Live performance policies OK\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

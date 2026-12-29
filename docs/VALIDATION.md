@@ -2,6 +2,58 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="correctifs-f55fa91"></a>
+## Régressions de la génération NVIDIA · 29 décembre 2026
+
+**Résultat local sur `dev/native-dlssg`.** Les neuf défauts et le cas de configuration de la [revue contradictoire](reviews/f55fa91/README.md) sont couverts par des tests de régression. L’archive décrit le comportement avant correction. Utiliser les tests actuels ci-dessous sur cette révision. Windows 11 x64, MSVC 19.44, RTX 4090, pilote 621.01. CTest Release a réussi **24/24** avec DLSS-G, Optical Flow, ReShade et Vulkan, dont 11 tests GPU. Une compilation distincte sans ces options a réussi **22/22**, dont 10 tests GPU.
+
+### Moteur Live et contrôles CPU
+
+| Revue | Épreuve rejouée | Résultat après correction |
+|---|---|---|
+| B1 | [Horloge simulée](../tests/native_output_tests.cpp), 610 entrées, première interpolation lente, sans réinitialisation | Sur les 600 dernières entrées, 575 groupes à 2× après un pic de 12 ms avec budget de 20 ms, 589 après un pic de 48 ms en automatique, contre zéro avant dans les deux cas. Témoin sans pic à 600/600. En surcharge permanente, 5 et 8 essais au total. Les réelles continuent. |
+| B1 | [Moteur Live et NGX](../tests/native_worker_tests.cpp), plafond 2×, budget automatique, retard artificiel de 80 ms pendant la première copie interpolée | Sur les 40 entrées après les 10 premières, reprise à 29 intermédiaires, contre 0 avant et 40 dans le contrôle sans retard. Les [garde-fous](../tests/performance_tests.cpp) maintiennent 1× si la cadence, le mouvement ou le budget l’exigent. |
+| R2 | Même moteur, passage du budget automatique à 20 ms pendant le premier envoi intermédiaire, puis au moins 45 interrogations sans nouvelle capture | Série et parallèle donnent six envois pour cinq entrées, avec et sans modification. Dernier tampon égal à la cinquième réelle sans rafraîchissement ni sixième passe. |
+| R1 | Boucle figée en pause, changement du facteur, de l’adaptatif et de la génération découplée, puis retour au mode local | Trois itérations et neuf appels préservés. Un pas volontaire donne quatre itérations et douze appels. |
+| I1 | [Coûts injectés](../tests/performance_tests.cpp) à 60 i/s visées, 30 groupes par répartition | Les cinq répartitions de 18 ms, y compris 10 + 8, donnent 18 ms au panneau et au p95, avec échelle demandée de 87,5 %. Le test vérifie les interruptions, la fenêtre de 240 réelles et la file neuronale distincte. Sur les quatre essais R2, les temps GPU et les durées des images du statut correspondent aux échantillons terminés. |
+| R3 | Échecs injectés aux indices 1, 2 et 3 à 4×, refus ordinaire et succès, en série et parallèle | La sortie conserve chaque envoi accepté. Sur la 4090 avec SM86, l’exception injectée avant la troisième évaluation non initiale conserve deux intermédiaires, un seul relevé interrompu et aucune réelle fictive. Live reprend sans génération. |
+| B2 et B3 | [Échantillons et associations DXGI synthétiques](../tests/native_fg_metrics_tests.cpp) | Une seule différence pendant la calibration ne suffit plus. Sur 750 entrées après calibration, 37 variations au-dessus du p95 de repos échouent au test de mouvement et 38 passent. Les relevés du réamorçage complètent la paire précédente ou invalident une association incohérente. |
+| I2 et I3 | [Inventaires simulés et 32 cas d’INI](../tests/fg_config_tests.cpp), puis deux démarrages du test de textures sur la 4090 avec le même INI actif et `MaxGeneratedFrames=0` | Sans option Ada, NGX standard propose 2× et la mire est ordonnée 12/12. Avec l’option Ada, le moteur signale une configuration SM86 invalide. Les permutations 4090/5090 et la présence préalable du module ont été simulées. |
+
+Le [banc Live sans fenêtre](../tests/live_worker_fixture.hpp) remplace la capture par une mire à dates espacées de 33,33 ms pour les essais adaptatifs, le modèle DLSS-NR par une identité et DXGI par un récepteur mémoire. Les calculs D3D12 et DLSS-G sont réels. Les erreurs et retards ont été provoqués par les tests. Ils n’indiquent pas la fréquence de ces incidents sur un jeu.
+
+### A1 · HUD et ordre des intermédiaires sur RTX 4090
+
+Sur la [mire de 960 × 540](../tests/native_hud_tests.cpp), le rectangle de 480 × 135 reste fixe. Le motif est immobile, puis se déplace de +16 ou −12 pixels par entrée. Comparaison RVB de chaque intermédiaire hors amorçage à la réelle courante, en voie directe et sur file séparée.
+
+| Moteur | Intermédiaires protégées vérifiées | Pixels différents dans le masque |
+|---|---:|---:|
+| NGX standard 2× | 84 | 0 |
+| SM86 R3 2× | 84 | 0 |
+| SM86 R3 6× | 420 | 0 |
+
+Sans restauration après génération, les deux mouvements reproduisent les écarts de l’archive. Les [tests du compositeur](../tests/blend_tests.cpp) vérifient aussi l’extérieur des zones, les chevauchements, le coin d’un pixel et deux tailles impaires, avec zéro à quatre rectangles. La [mire de position](../tests/texture_fg_tests.cpp) donne 12/12 séries ordonnées à 2× en standard et à chaque facteur de 2× à 6× avec SM86.
+
+**Coût isolé.** Avec deux textures RGBA8 préallouées et le bandeau supérieur de 12 %, les horodatages GPU donnent une médiane et un p95 de 5,12 et 6,14 µs en 1080p, puis 8,19 et 11,26 µs en 4K. Sur chaque taille, la sonde alterne des listes vides et une copie avec transitions, avec 16 tours de chauffe puis 128 mesures par cas. La médiane et le p95 des listes vides valent zéro à la résolution de mesure. Ce contrôle exclut le modèle, la génération, le CPU et la présentation.
+
+**Limites.** Aucune nouvelle partie de THE FINALS. Les [agrégats historiques](reviews/f55fa91/evidence/archives.txt) des sauts et des déplacements franchissent les nouveaux seuils de mouvement et de distinction après calibration. Le tir avec coupure reste non concluant à 2× continu. Les observations DXGI omises lors de cette ancienne coupure ne peuvent pas être reconstituées. La lisibilité en jeu et la latence clavier-écran restent à mesurer.
+
+### Rejouer les sondes matérielles
+
+Après la [compilation avec tests](DLSS-G.md), utiliser une session PowerShell depuis la racine du dépôt. Les sondes sans fenêtre nécessitent le runtime NVIDIA déjà installé localement, sauf la mesure de copie seule.
+
+```powershell
+$root = $PWD.Path
+$plugins = Join-Path $root 'local/streamline-2.14.16/bin/x64'
+$bin = Join-Path $root 'build/FG-Tests/Release'
+& "$bin/native-worker-tests.exe" $root
+& "$bin/native-hud-tests.exe" $plugins
+& "$bin/native-hud-tests.exe" --copy-cost
+& "$bin/texture-fg-tests.exe" $plugins
+```
+
+Pour SM86, utiliser une copie de ces exécutables dans un dossier de test déjà équipé du kit R3. Pointer `$bin` sur ce dossier et définir `$env:DLSS5IT_SM86_ADA='1'` dans une session de test sur Ada. Rejouer les deux mires, puis `& "$bin/native-worker-tests.exe" $root --failures` avec un moteur proposant 4×. Les mesures de la machine restent dans `build/repair-f55/`.
+
 <a id="finals-x2"></a>
 ## THE FINALS · 2× fixe en 1080p interne
 

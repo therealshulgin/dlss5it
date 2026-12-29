@@ -6,9 +6,9 @@
 namespace lens {
 
 class SlotTimer {
-    using Clock=std::chrono::steady_clock;
     HANDLE timer=nullptr;
 public:
+    using Clock=std::chrono::steady_clock;
     SlotTimer()=default;
     SlotTimer(const SlotTimer&)=delete;
     ~SlotTimer() { if (timer) CloseHandle(timer); }

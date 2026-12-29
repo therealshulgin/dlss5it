@@ -27,16 +27,21 @@ Le [prototype NGX D3D12](docs/DLSS-G.md) utilise la sortie de Direct. Les ancien
 - [x] Suspendre l’interpolation adaptative sur les variations rapides. En 4K sur THE FINALS, 0 paire rapide interpolée sur 53, contre 44 sur 49 avant la protection. Vérifier la détection des textures à moyenne constante sur mire.
 - [x] [Passer sous 20 ms en médiane avec le 2× effectif](docs/VALIDATION.md#finals-x2). Sur THE FINALS, 1080p interne et sortie 4K 60 Hz, cinq sauts donnent 16,85 ms contre 37,33 ms avant optimisation. Les 898 intermédiaires sont acceptés par DXGI. Les relevés confirment 836 paires sur deux rafraîchissements consécutifs.
 
-### Suites de la [revue contradictoire de f55fa91](docs/reviews/f55fa91/README.md)
+### Correctifs de la [revue contradictoire de f55fa91](docs/reviews/f55fa91/README.md)
 
-- [ ] **B1 et R2** · Réessayer l’interpolation après un pic de coût si la cadence et le mouvement le permettent. Préserver la réelle en cours lors d’un changement de budget, même si la source cesse d’émettre. Tester en série et en parallèle.
-- [ ] **I1** · Réconcilier le travail GPU par capture entre l’échelle auto, le panneau, le badge, le p95 et les relevés. Vérifier la répartition sur deux files et les groupes interrompus.
-- [ ] **R1 et A1** · Préserver la progression de la boucle en pause quand les options NVIDIA changent. Restaurer les pixels protégés du HUD sur les intermédiaires et mesurer le surcoût.
-- [ ] **B2 et B3** · Valider séparément mouvement et différences de pixels après calibration. Conserver les observations DXGI au réamorçage sans compter une paire supplémentaire.
-- [ ] **I2 et I3** · Aligner le choix SM86 sur l’adaptateur de rendu et préciser la portée de son INI hors extension. Vérifier le moteur standard et le cas d’un module déjà chargé.
-- [ ] **R3** · Conserver les envois acceptés avant une exception et vérifier qu’ils sont comptés une seule fois lors du repli.
+[Tests de régression et mesures sur la RTX 4090](docs/VALIDATION.md#correctifs-f55fa91). Changements locaux sur `dev/native-dlssg`.
+
+- [x] **B1 et R2** · Réessayer l’interpolation après un pic de coût si la cadence et le mouvement le permettent. Préserver la réelle en cours lors d’un changement de budget, même si la source cesse d’émettre. Tester en série et en parallèle.
+- [x] **I1** · Réconcilier le travail GPU par capture entre l’échelle auto, le panneau, le badge, le p95 et les relevés. Vérifier la répartition sur deux files et les groupes interrompus.
+- [x] **R1 et A1** · Préserver la progression de la boucle en pause quand les options NVIDIA changent. Restaurer les pixels protégés du HUD sur les intermédiaires et mesurer le surcoût.
+- [x] **B2 et B3** · Valider séparément mouvement et différences de pixels après calibration. Conserver les observations DXGI au réamorçage sans compter une paire supplémentaire.
+- [x] **I2 et I3** · Aligner le choix SM86 sur l’adaptateur de rendu et préciser la portée de son INI hors extension. Vérifier le moteur standard et le cas d’un module déjà chargé.
+- [x] **R3** · Conserver les envois acceptés avant une exception et vérifier qu’ils sont comptés une seule fois lors du repli.
 
 ### Prochains essais du prototype
+
+- [ ] Reprendre les essais en jeu avec les nouveaux contrôles après calibration. Vérifier la lisibilité des éléments animés du HUD et la reprise de l’adaptatif après une surcharge. Comparer les temps GPU corrigés à la nouvelle référence.
+- [ ] Vérifier la sélection de l’adaptateur sur une machine physique avec deux GeForce de générations différentes.
 
 - [ ] Tenir le p95 sous 20 ms sur plusieurs scènes exigeantes à 2×, y compris au retour de `Present`. Reproduire les rotations rapides et les tirs qui déclenchent une coupure, conserver le réamorçage sur les vrais changements de scène. Tester une source lente sur un écran à haute fréquence.
 - [ ] Quantifier les déformations sur panoramiques continus, au changement de facteur et en 6× fixe. Comparer les contours et le HUD au jeu seul et au traitement sans génération dans la même session.
