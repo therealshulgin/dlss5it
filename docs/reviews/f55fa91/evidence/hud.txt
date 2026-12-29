@@ -1,0 +1,13 @@
+[NGX, RTX 4090]
+960x540 roi=480x135 threshold=8 max=2 community=0
+factor=2 step=0 real_bad_px=0 frames=12 changed_vs_current=12 different_from_both=0 foreign_px_total=0 foreign_px_max=0 patch_hud_bad_px=0 patch_outside_bad_px=0
+factor=2 step=16 real_bad_px=0 frames=12 changed_vs_current=12 different_from_both=12 foreign_px_total=14474 foreign_px_max=1336 patch_hud_bad_px=0 patch_outside_bad_px=0
+factor=2 step=-12 real_bad_px=0 frames=12 changed_vs_current=12 different_from_both=12 foreign_px_total=56789 foreign_px_max=4968 patch_hud_bad_px=0 patch_outside_bad_px=0
+[NGX, SM86 R3, RTX 4090]
+960x540 roi=480x135 threshold=8 max=6 community=1
+factor=2 step=0 real_bad_px=0 frames=12 changed_vs_current=12 different_from_both=0 foreign_px_total=0 foreign_px_max=0 patch_hud_bad_px=0 patch_outside_bad_px=0
+factor=2 step=16 real_bad_px=0 frames=12 changed_vs_current=12 different_from_both=12 foreign_px_total=14474 foreign_px_max=1336 patch_hud_bad_px=0 patch_outside_bad_px=0
+factor=2 step=-12 real_bad_px=0 frames=12 changed_vs_current=12 different_from_both=12 foreign_px_total=56789 foreign_px_max=4968 patch_hud_bad_px=0 patch_outside_bad_px=0
+factor=6 step=0 real_bad_px=0 frames=60 changed_vs_current=60 different_from_both=0 foreign_px_total=0 foreign_px_max=0 patch_hud_bad_px=0 patch_outside_bad_px=0
+factor=6 step=16 real_bad_px=0 frames=60 changed_vs_current=60 different_from_both=60 foreign_px_total=67539 foreign_px_max=1336 patch_hud_bad_px=0 patch_outside_bad_px=0
+factor=6 step=-12 real_bad_px=0 frames=60 changed_vs_current=60 different_from_both=60 foreign_px_total=222234 foreign_px_max=4968 patch_hud_bad_px=0 patch_outside_bad_px=0

@@ -1,0 +1,16 @@
+B1 auto=0 slow_call=0 reset11=0 real=610 calls_1_10=6 calls_11_610=600 interpolated_11_610=600
+B1 auto=0 slow_call=1 reset11=0 real=610 calls_1_10=1 calls_11_610=0 interpolated_11_610=0
+B1 auto=0 slow_call=1 reset11=1 real=610 calls_1_10=1 calls_11_610=597 interpolated_11_610=597
+B1 auto=0 slow_call=4 reset11=0 real=610 calls_1_10=5 calls_11_610=600 interpolated_11_610=600
+B1 auto=1 slow_call=0 reset11=0 real=610 calls_1_10=6 calls_11_610=600 interpolated_11_610=600
+B1 auto=1 slow_call=1 reset11=0 real=610 calls_1_10=1 calls_11_610=0 interpolated_11_610=0
+B1 auto=1 slow_call=1 reset11=1 real=610 calls_1_10=1 calls_11_610=597 interpolated_11_610=597
+B1 auto=1 slow_call=4 reset11=0 real=610 calls_1_10=5 calls_11_610=600 interpolated_11_610=600
+B2 groups=900 above_idle_25s=0 distinct_30s=0 distinct_25s=0 result=INCONCLUSIVE accepted=0
+B2 groups=900 above_idle_25s=0 distinct_30s=1 distinct_25s=0 result=GENERATED accepted=1
+B2 groups=900 above_idle_25s=750 distinct_30s=1 distinct_25s=0 result=GENERATED accepted=1
+B2 groups=900 above_idle_25s=750 distinct_30s=900 distinct_25s=750 result=GENERATED accepted=1
+B3 reset=0 conflict=0 x2_n=3 observed_ids=2 adjacent=1
+B3 reset=1 conflict=0 x2_n=2 observed_ids=0 adjacent=0
+B3 reset=0 conflict=1 x2_n=3 observed_ids=2 adjacent=0
+B3 reset=1 conflict=1 x2_n=2 observed_ids=2 adjacent=1

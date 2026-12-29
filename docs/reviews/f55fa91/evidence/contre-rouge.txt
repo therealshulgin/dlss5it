@@ -1,0 +1,34 @@
+f55fa91 | Windows x64 | MSVC | CPU | LENS_DLSSG=1
+rouge/replay.ps1 | exit 0 | matches evidence/rouge.txt
+R1 same paused=1 steps=3->3 calls=9->9 restarts=0
+R1 local paused=1 steps=3->3 calls=9->9 restarts=0
+R1 native paused=1 steps=3->1 calls=9->12 restarts=1
+R1 parallel paused=1 steps=3->1 calls=9->12 restarts=1
+R1 adaptive paused=1 steps=3->1 calls=9->12 restarts=1
+R2 steady parallel=0 flips=IR counted=2 log=2 samples=1 idle_resume=0/100 retry=0 gain_resume=1
+R2 steady parallel=1 flips=IR counted=2 log=2 samples=1 idle_resume=0/100 retry=0 gain_resume=1
+R2 budget parallel=0 flips=I counted=1 log=1 samples=1 idle_resume=0/100 retry=0 gain_resume=1
+R2 budget parallel=1 flips=I counted=1 log=1 samples=1 idle_resume=0/100 retry=0 gain_resume=1
+R3 clean parallel=0 flips=IIR counted=3 log=3 samples=1
+R3 clean parallel=1 flips=IIR counted=3 log=3 samples=1
+R3 reject parallel=0 flips=I counted=1 log=1 samples=1
+R3 reject parallel=1 flips=I counted=1 log=1 samples=1
+R3 throw parallel=0 flips=I counted=0 log=0 samples=0
+R3 throw parallel=1 flips=I counted=0 log=0 samples=0
+
+contre-rouge/run.ps1 | exit 0
+R1 option=up native=3 local=1 steps=1 nr=12 paused=1
+R1 option=local native=1 local=4 steps=1 nr=12 paused=1
+R1 option=budget native=2 local=1 steps=3 nr=9 paused=1
+R2 budget=100->0 after_flip=1 idle_resume=0 parallel=0 flips=I counted=1 log=1 samples=1
+R2 budget=100->0 after_flip=2 idle_resume=0 parallel=0 flips=IR counted=2 log=2 samples=1
+R3 factor=4 fail_index=0 reject_third=0 parallel=0 flips=IIIR counted=4 log=4 samples=1
+R3 factor=4 fail_index=1 reject_third=0 parallel=0 flips=none counted=0 log=0 samples=0
+R3 factor=4 fail_index=3 reject_third=0 parallel=0 flips=II counted=0 log=0 samples=0
+R3 factor=4 fail_index=0 reject_third=1 parallel=0 flips=II counted=2 log=2 samples=1
+R2 budget=100->0 after_flip=1 idle_resume=0 parallel=1 flips=I counted=1 log=1 samples=1
+R2 budget=100->0 after_flip=2 idle_resume=0 parallel=1 flips=IR counted=2 log=2 samples=1
+R3 factor=4 fail_index=0 reject_third=0 parallel=1 flips=IIIR counted=4 log=4 samples=1
+R3 factor=4 fail_index=1 reject_third=0 parallel=1 flips=none counted=0 log=0 samples=0
+R3 factor=4 fail_index=3 reject_third=0 parallel=1 flips=II counted=0 log=0 samples=0
+R3 factor=4 fail_index=0 reject_third=1 parallel=1 flips=II counted=2 log=2 samples=1

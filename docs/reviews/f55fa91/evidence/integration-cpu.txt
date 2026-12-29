@@ -1,0 +1,22 @@
+f55fa91 | Windows x64 | MSVC 19.44.35229.0 | SDK 10.0.26100.0 | Release
+python docs/reviews/f55fa91/probes/integration/run.py
+CPU fixtures only. Injected GPU durations in ms, simulated present results, synthetic inventories.
+Output after both builds (exit 0)
+
+off.txt localMFG=4 budget=20
+on.txt localMFG=4 budget=20
+Native settings reset on decode
+producer=18 output=0 accepted=30 frameSample=18 status=18 p95=18 scale=0.875
+producer=10 output=8 accepted=30 frameSample=18 status=10 p95=10 scale=1
+producer=10 output=2 accepted=30 frameSample=12 status=10 p95=10 scale=1
+producer=15 output=3 accepted=30 frameSample=18 status=15 p95=15 scale=0.875
+optIn=1 firstPnP=4090 selectedDXGI=4090 requestSM86=1
+optIn=1 firstPnP=5090 selectedDXGI=4090 requestSM86=0
+optIn=1 firstPnP=5090 selectedDXGI=5090 requestSM86=0
+optIn=1 firstPnP=4090 selectedDXGI=5090 requestSM86=1
+optIn=0 firstPnP=4090 selectedDXGI=4090 requestSM86=0
+PnP=5090 SM86=inactive extraReported=3 ini=absent maxFactor=4
+PnP=5090 SM86=inactive extraReported=3 ini=disabled maxFactor=4
+PnP=5090 SM86=inactive extraReported=3 ini=cap1 maxFactor=2
+PnP=5090 SM86=inactive extraReported=3 ini=invalid error=Invalid SM86 configuration
+Identical version 8 preference payloads with and without LENS_DLSSG

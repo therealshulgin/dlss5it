@@ -1,0 +1,16 @@
+f55fa91 | LENS_DLSSG=1 | MSVC x64 | CPU | 5/5
+R1 same paused=1 steps=3->3 calls=9->9 restarts=0
+R1 local paused=1 steps=3->3 calls=9->9 restarts=0
+R1 native paused=1 steps=3->1 calls=9->12 restarts=1
+R1 parallel paused=1 steps=3->1 calls=9->12 restarts=1
+R1 adaptive paused=1 steps=3->1 calls=9->12 restarts=1
+R2 steady parallel=0 flips=IR counted=2 log=2 samples=1 idle_resume=0/100 retry=0 gain_resume=1
+R2 steady parallel=1 flips=IR counted=2 log=2 samples=1 idle_resume=0/100 retry=0 gain_resume=1
+R2 budget parallel=0 flips=I counted=1 log=1 samples=1 idle_resume=0/100 retry=0 gain_resume=1
+R2 budget parallel=1 flips=I counted=1 log=1 samples=1 idle_resume=0/100 retry=0 gain_resume=1
+R3 clean parallel=0 flips=IIR counted=3 log=3 samples=1
+R3 clean parallel=1 flips=IIR counted=3 log=3 samples=1
+R3 reject parallel=0 flips=I counted=1 log=1 samples=1
+R3 reject parallel=1 flips=I counted=1 log=1 samples=1
+R3 throw parallel=0 flips=I counted=0 log=0 samples=0
+R3 throw parallel=1 flips=I counted=0 log=0 samples=0

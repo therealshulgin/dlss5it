@@ -1,0 +1,12 @@
+final-jumps result=GENERATED global=898/898 adjacent_global=836
+slices=2-6 exact=748 distinct_sets=748 min_diff_ge_1=140 above_idle_p95=159 fast_n=32 cuts=0
+above_idle_p95_by_slice=32,30,32,63,2
+min_diff_ge_1_by_slice=28,27,27,54,4
+final-move result=GENERATED global=900/900 adjacent_global=899
+slices=2-6 exact=750 distinct_sets=750 min_diff_ge_1=114 above_idle_p95=166 fast_n=33 cuts=0
+above_idle_p95_by_slice=34,21,46,65,0
+min_diff_ge_1_by_slice=21,15,31,47,0
+final-recoil result=INCONCLUSIVE global=897/898 adjacent_global=885
+slices=2-6 exact=747 distinct_sets=747 min_diff_ge_1=119 above_idle_p95=174 fast_n=38 cuts=1
+above_idle_p95_by_slice=39,37,32,61,5
+min_diff_ge_1_by_slice=18,23,26,52,0
