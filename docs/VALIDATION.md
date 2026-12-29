@@ -2,8 +2,35 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="finals-ngx"></a>
+## THE FINALS · DLSS-G avec le clavier et la souris dans le jeu
+
+**29 décembre 2026, branche locale.** Le [chemin NGX sur textures](DLSS-G.md) conserve la génération lorsque THE FINALS a le focus. Le [témoin Streamline](#finals-sm86) donnait 900 présentations pour 900 entrées dans cette situation. La fenêtre de sortie reste au-dessus du jeu et laisse passer les clics. DLSS5IT ne relaie aucune commande au jeu.
+
+**Conditions.** RTX 4090, pilote 621.01, SM86 R3, moteur DLSS-G 310.9.16.0 fourni par l’extension. Plein écran sans bordure à 3 840 × 2 160 et 60 Hz. Capture Windows de la fenêtre du jeu, une passe neuronale à 1 920 × 1 080, sortie en 4K. Interpolation locale, Optical Flow matériel, stabilisation et comparaison désactivés. Le banc utilise le même moteur de rendu Live que le panneau. Le journal de chaque processus indique le moteur embarqué, SM 89, route SM86, zéro échec de création et une fermeture propre.
+
+**Mouvement sur le terrain d’entraînement.** Après chauffe, cinq secondes immobile face à la cour puis 25 secondes avec des actions ponctuelles. Sauts au clavier, tirs à la souris avec recul et rechargement selon les séries. Pas de partie publique, de course continue ni de test de visée prolongée. Le banc vérifie l’identité de la fenêtre, le focus clavier, la couverture plein écran et la cible du clic au centre. Les deux valeurs de délai mesurent l’intervalle entre l’acquisition de la texture et le début du `Present` de l’image réelle, en incluant les intermédiaires précédents. Elles excluent le délai du jeu, l’attente avant l’acquisition et l’affichage physique.
+
+| Série de 30 s | Entrées réelles | Intermédiaires | Envois DXGI/s | Inférences/s | Médiane / p95 (ms) | Coupures |
+|---|---:|---:|---:|---:|---:|---:|
+| 2×, sauts et tir | 641 | 641 | 42,73 | 21,37 | 44,74 / 55,94 | 0 |
+| 6×, sauts et tir | 265 | 1 325 | 53,00 | 8,83 | 110,00 / 125,11 | 0 |
+| 2×, contrôle des pixels, tir et rechargement | 627 | 623 | 41,60 | 20,90 | 45,49 / 59,11 | 2 |
+| 2×, contrôle des pixels, sauts seuls | 633 | 633 | 42,20 | 21,10 | 45,03 / 58,02 | 0 |
+| 6×, contrôle des pixels, sauts et tir | 266 | 1 330 | 53,20 | 8,87 | 110,40 / 124,45 | 0 |
+
+**Interprétation.** Toutes les entrées DLSS-G ont été soumises avec le focus dans le jeu. Aucun rejet DXGI. Le troisième passage reste non concluant selon le critère strict de continuité. Deux coupures de scène réinitialisent l’historique, avec deux images de réamorçage. La génération reprend ensuite. Les 1 248 envois comptés dans les groupes DLSS-G excluent les deux images de coupure, présentées seules. Les autres passages atteignent le facteur demandé sur chaque paire mesurée. Les envois réussis ne permettent pas de compter les rafraîchissements effectivement visibles.
+
+**Contrôle des intermédiaires.** Le [banc](../tests/fg_pixels.hpp) compare, avant présentation, une ligne centrale de 512 pixels RVB dans les deux images réelles et tous les intermédiaires. Les 266 groupes du dernier passage à 6× ont sept lignes différentes, les 633 groupes à 2× en ont trois. De faibles variations peuvent provenir du bruit. À 6×, la différence moyenne absolue entre les deux lignes les plus proches atteint au moins un niveau par composante dans 27 groupes, tous après la phase immobile. À 2× sur les sauts, ce seuil est atteint 78 fois. Les pixels restent en mémoire uniquement. Le contrôle distinct sur mire 960 × 540 vérifie la position d’un objet avançant de 24 pixels entre deux images. Les positions intermédiaires sont dans l’ordre et à moins de trois pixels de la trajectoire théorique sur 12 paires sur 12 par facteur, de 2× à 6× avec SM86 et à 2× sur le moteur standard.
+
+**Changement de facteur et de focus.** Sur THE FINALS avec le jeu actif, 45 entrées par palier donnent respectivement 90, 135, 180, 225 et 270 envois de 2× à 6×. Sur Gate Run D3D12, en capture de fenêtre comme en capture de moniteur, les trois phases sortie → jeu → sortie donnent chacune 270 envois pour 45 entrées à 6×, sans redémarrage en cours de phase. Un essai pendant le lancement de Steam a perdu la couverture de la fenêtre et a été écarté puis rejoué seul.
+
+**Limites observées.** À 6×, les bords du décor et de l’arme se déforment pendant les sauts. La cadence des images réelles est trop faible pour privilégier ce réglage sur l’écran 60 Hz. Pour la réactivité, commencer par [une passe à 50 % sans génération](LATENCE.md#finals-live-4090). Les résultats de la RTX 3080 Laptop concernent encore Streamline.
+
+**Contrôles annexes.** Les 21 tests CTest passent, dont 11 tests GPU. La compilation sans DLSS-G et le contrôle de l’interface avec sélection NVIDIA puis retour au mode local passent également. La copie de production lancée avec `DLSS5IT_SM86_ADA=1` indique `dlssg.path=ngx-textures max=6` et `dlssg.sm86_backend=1` avant fermeture.
+
 <a id="finals-sm86"></a>
-## THE FINALS · Génération NVIDIA et focus sur RTX 4090
+## THE FINALS · Témoin Streamline et focus sur RTX 4090
 
 **29 décembre 2026.** Sur le terrain d’entraînement, le MFG de DLSS5IT fonctionne aux cinq facteurs avec le focus clavier sur sa sortie. Quand le jeu reçoit le clavier, les 900 entrées soumises donnent 900 présentations au total. Le mod ne maintient donc pas la génération dans cette configuration de jeu.
 

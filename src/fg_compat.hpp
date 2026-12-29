@@ -56,8 +56,8 @@ inline const char* explanation(Issue issue,bool english) {
                                         : "Vérifier les fichiers Streamline dans le dossier local.";
     case Issue::configuration: return english ? "SM86 needs Engine=DLSS and MaxGeneratedFrames from 1 to 5."
                                               : "SM86 demande Engine=DLSS et MaxGeneratedFrames entre 1 et 5.";
-    case Issue::other: return english ? "Streamline could not start frame generation."
-                                      : "Streamline n’a pas pu démarrer la génération.";
+    case Issue::other: return english ? "NVIDIA frame generation could not start."
+                                      : "La génération NVIDIA n’a pas pu démarrer.";
     default: return "";
     }
 }

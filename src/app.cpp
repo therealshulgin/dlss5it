@@ -1233,8 +1233,8 @@ struct Panel {
                                 state.neuralFps,state.presentedFps,state.generated,state.dropped);
 #ifdef LENS_DLSSG
             if (nvidia && ui::IsItemHovered())
-                ui::SetTooltip(tr("Sent counts application submissions. NVIDIA reports %llu presentations for %llu inputs.",
-                                  "Envoi compte les soumissions de l’application. NVIDIA indique %llu présentations pour %llu entrées."),
+                ui::SetTooltip(tr("DXGI accepted %llu submissions for %llu DLSS-G inputs. Your display may show fewer.",
+                                  "DXGI a accepté %llu envois pour %llu entrées DLSS-G. L’écran peut en afficher moins."),
                                state.nativePresented,state.nativeFrames);
             else
 #endif
@@ -1647,8 +1647,8 @@ struct Panel {
                 if (factor==2) nativePoint=itemCenter();
 #endif
                 if (ui::IsItemHovered())
-                    ui::SetTooltip("%s",tr("Experimental. Only while the output has focus. Session only.",
-                                           "Expérimental. La sortie doit avoir le focus. Pour cette session."));
+                    ui::SetTooltip("%s",tr("Experimental. Keep playing with the game in focus. Session only.",
+                                           "Expérimental. Le jeu garde le clavier et la souris. Pour cette session."));
                 if (settings.nativeMultiplier==factor) ui::SetItemDefaultFocus();
             }
 #endif
@@ -1661,14 +1661,11 @@ struct Panel {
         if (settings.nativeMultiplier>1) {
             if (ui::IsItemHovered())
                 ui::SetTooltip("%s",tr("NVIDIA DLSS-G uses estimated depth and motion. HUD artifacts are possible.\n"
-                                       "The totals count presentations reported by NVIDIA and frames sent to DLSS-G.",
+                                       "Higher factors delay the latest real frame. Choose 2× for lower latency.",
                                        "DLSS-G utilise une profondeur et un mouvement estimés. Le HUD peut se déformer.\n"
-                                       "Totaux des présentations signalées par NVIDIA et des images envoyées à DLSS-G."));
+                                       "Un facteur élevé retarde la dernière image réelle. Préférer 2× pour réduire la latence."));
             const bool tooSmall=std::min(state.width,state.height)<state.nativeMinSize;
-            const auto hwnd=lens.handle();
-            const bool available=running && !compare && !tooSmall && IsWindowVisible(hwnd) &&
-                                 settings.nativeMultiplier<=state.nativeMax && !state.paused;
-            const bool focused=available && GetForegroundWindow()==hwnd;
+            const bool paused=state.paused || state.frozen || !IsWindowVisible(lens.handle());
             ui::PushFont(captionFont);
             if (state.nativeMax<settings.nativeMultiplier)
                 caption(tr("DLSS-G unavailable","DLSS-G indisponible"));
@@ -1676,22 +1673,15 @@ struct Panel {
                 caption(tr("DLSS-G needs live motion","DLSS-G attend le flux en direct"));
             else if (tooSmall)
                 ui::TextColored(warn,tr("Min. processing size %u × %u","Calcul minimal %u × %u"),state.nativeMinSize,state.nativeMinSize);
-            else if (!focused)
-                ui::TextColored(warn,"%s",tr("Paused · Output needs focus","En pause · Activer la sortie"));
+            else if (paused)
+                caption(tr("DLSS-G paused","DLSS-G en pause"));
             else if (state.nativeLast>1)
-                ui::TextColored(cyan,tr("DLSS-G reports %u×","DLSS-G indique %u×"),state.nativeLast);
+                ui::TextColored(cyan,tr("DLSS-G · %u× sent","DLSS-G · %u× envoyé"),state.nativeLast);
             else caption(tr("Waiting for generated frames","En attente d’images générées"));
             if (state.nativeFrames)
-                ui::TextColored(muted,tr("%llu presented / %llu inputs","%llu présentations / %llu entrées"),
+                ui::TextColored(muted,tr("%llu sent / %llu inputs","%llu envois / %llu entrées"),
                                 state.nativePresented,state.nativeFrames);
             ui::PopFont();
-            ui::BeginDisabled(!available || focused);
-            if (button(tr("Focus output","Activer la sortie"),-1,2,28))
-                SetForegroundWindow(hwnd);
-            ui::EndDisabled();
-            if (ui::IsItemHovered())
-                ui::SetTooltip("%s",tr("The game loses keyboard focus and may pause. Click the game to restore control.",
-                                       "Le jeu perd le clavier et peut se mettre en pause. Cliquer sur le jeu pour reprendre."));
         } else
 #endif
             localGenerationControls(running,hold,compare);

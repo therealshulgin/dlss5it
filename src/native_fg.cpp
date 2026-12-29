@@ -25,10 +25,14 @@ bool needsCommunityExtension() {
         ~Displays() { if (devices!=INVALID_HANDLE_VALUE) SetupDiDestroyDeviceInfoList(devices); }
     } displays;
     if (displays.devices==INVALID_HANDLE_VALUE) throw NativeFg::Error("Cannot enumerate display devices");
+    // Explicit, per-launch opt-in on Ada. A stock install has no loader.
+    auto optedIn=[](const wchar_t* name) {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(name,value,2)==1 && value[0]==L'1';
+    };
+    bool allowAda=optedIn(L"DLSS5IT_SM86_ADA");
 #ifdef LENS_FG_PROBES
-    // Opt in for isolated tests only. Leave normal startup on the stock path.
-    wchar_t value[2]{};
-    const bool testAda=GetEnvironmentVariableW(L"DLSS5IT_TEST_SM86_ADA",value,2)==1 && value[0]==L'1';
+    allowAda |= optedIn(L"DLSS5IT_TEST_SM86_ADA");
 #endif
     bool found=false;
     SP_DEVINFO_DATA info{};
@@ -44,10 +48,7 @@ bool needsCommunityExtension() {
             !read(SPDRP_DEVICEDESC,name)) continue;
         const auto rank=adapterPreference(0x10de,false,name);
         if (rank==AdapterPreference::preferred) {
-#ifdef LENS_FG_PROBES
-            if (testAda && std::wstring_view(name).find(L"GeForce RTX 40")!=std::wstring_view::npos) return true;
-#endif
-            return false;
+            return allowAda && std::wstring_view(name).find(L"GeForce RTX 40")!=std::wstring_view::npos;
         }
         if (rank==AdapterPreference::fallback) found=true;
     }
@@ -151,15 +152,7 @@ bool NativeFg::communityLoaded() {
     return GetModuleHandleW(L"sm86_backend.dll")!=nullptr;
 }
 
-NativeFg::NativeFg(const std::filesystem::path& plugins) : p_(std::make_unique<Impl>()) {
-    auto& p=*p_;
-    const auto path=std::filesystem::absolute(plugins);
-    // The secondary Streamline signature is specific to sl.* modules.
-    for (auto file:{L"sl.interposer.dll",L"sl.common.dll",L"sl.reflex.dll",L"sl.pcl.dll",L"sl.dlss_g.dll"}) {
-        const auto dll=path/file;
-        if (!std::filesystem::is_regular_file(dll) || !sl::security::verifyEmbeddedSignature(dll.c_str()))
-            throw Error("Missing or unsigned NVIDIA Streamline component: "+dll.filename().string(),fg::Issue::runtime);
-    }
+fg::Community NativeFg::prepareRuntime(const std::filesystem::path& path) {
     const auto model=path/L"nvngx_dlssg.dll";
     WINTRUST_FILE_INFO file{};
     file.cbStruct=sizeof(file);
@@ -177,9 +170,9 @@ NativeFg::NativeFg(const std::filesystem::path& plugins) : p_(std::make_unique<I
     // Optional community integrations are installed by the owner in a separate
     // app folder. Never search a game, the working directory or the system PATH.
     const auto here=directory();
-    p.community=fg::settings(here);
-    if (!p.community.valid) throw Error("Invalid SM86 configuration",fg::Issue::configuration);
-    if (p.community.configured && !communityLoaded()) {
+    const auto community=fg::settings(here);
+    if (!community.valid) throw Error("Invalid SM86 configuration",fg::Issue::configuration);
+    if (community.configured && !communityLoaded()) {
         if (needsCommunityExtension()) {
             for (const auto* required : {L"version.dll",L"dlssg_sm86/backend/sm86_backend.dll",
                                          L"dlssg_sm86/kernels/fg_kernels.dll",L"dlssg_sm86/runtime/nvngx_dlssg.dll"}) {
@@ -196,6 +189,19 @@ NativeFg::NativeFg(const std::filesystem::path& plugins) : p_(std::make_unique<I
                 throw Error("SM86 loader does not match the application folder");
         }
     }
+    return community;
+}
+
+NativeFg::NativeFg(const std::filesystem::path& plugins) : p_(std::make_unique<Impl>()) {
+    auto& p=*p_;
+    const auto path=std::filesystem::absolute(plugins);
+    // The secondary Streamline signature is specific to sl.* modules.
+    for (auto file:{L"sl.interposer.dll",L"sl.common.dll",L"sl.reflex.dll",L"sl.pcl.dll",L"sl.dlss_g.dll"}) {
+        const auto dll=path/file;
+        if (!std::filesystem::is_regular_file(dll) || !sl::security::verifyEmbeddedSignature(dll.c_str()))
+            throw Error("Missing or unsigned NVIDIA Streamline component: "+dll.filename().string(),fg::Issue::runtime);
+    }
+    p.community=prepareRuntime(path);
     p.folder=path.wstring();
     p.pluginPath=p.folder.c_str();
     p.mod=LoadLibraryExW((path/L"sl.interposer.dll").c_str(),nullptr,

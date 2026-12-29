@@ -4,10 +4,10 @@
 
 ## En local · Génération NVIDIA
 
-Le [prototype Streamline](docs/DLSS-G.md) utilise la sortie de Direct. Le téléchargement de la 1.4.1 reste inchangé.
+Le [prototype NGX D3D12](docs/DLSS-G.md) utilise la sortie de Direct. Les anciens essais Streamline servent de témoin. Le téléchargement de la 1.4.1 reste inchangé.
 
 - [x] Vérifier DLSS-G, Reflex et PCL sur le GPU de rendu. Afficher les facteurs fixes annoncés par le pilote, jusqu’à 6×. Sur la 4090 sans mod, seul le **2×** est disponible.
-- [x] Séparer l’interpolation locale du traitement NVIDIA. Compter les présentations du runtime après chaque image évaluée. Proposer le focus de la sortie par une action manuelle.
+- [x] Séparer l’interpolation locale du traitement NVIDIA. Relever les compteurs du runtime dans le banc Streamline.
 - [x] Mesurer Orbit en capture Windows et en partage GPU avec le modèle réel. Tester le démarrage sans génération, la désactivation, la fermeture active, la réouverture et la perte du focus.
 - [x] Préparer un [kit autonome pour RTX 30](docs/DLSS-G.md) avec diagnostic sur mire, contrôle du moteur demandé et repli en l’absence de DLSS-G. Tester le kit sur la 4090.
 - [x] Comparer les premiers rapports sur la RTX 3080 Laptop. Le SDK seul et la copie configurée pour SM86 renvoient tous deux `eErrorNoSupportedAdapterFound (6)` avant la mire.
@@ -17,12 +17,15 @@ Le [prototype Streamline](docs/DLSS-G.md) utilise la sortie de Direct. Le télé
 - [x] [Mesurer la mire R3 sur la 3080 Laptop avec SM86](docs/VALIDATION.md#r3-3080). Tous les facteurs fixes de 2× à 6× atteignent 90 mesures exactes sur 90. Les deux derniers paliers donnent environ 121 présentations/s.
 - [x] [Valider Live sur la 3080 Laptop avec une passe DLSS5](docs/VALIDATION.md#r3-3080). Les cinq facteurs fixes atteignent 600 mesures exactes sur 600 au total en partage GPU et capture Windows. Le journal confirme le moteur DLSS-G fourni avec SM86.
 - [x] [Tester SM86 sur la 4090 de 2× à 6×](docs/VALIDATION.md#sm86-4090-focus). En plein écran sans bordure, la génération fonctionne avec le focus sur la sortie et revient à 1× dès que Gate Run reçoit le clavier. Résultat identique sur les deux captures Windows, y compris en maintenant les appels à Streamline.
-- [x] [Reproduire le test de focus sur THE FINALS](docs/VALIDATION.md#finals-sm86). En capture de fenêtre 4K sans bordure, les cinq facteurs sont confirmés uniquement avec la sortie active. Les 900 entrées soumises avec le focus dans le jeu donnent zéro présentation supplémentaire.
+- [x] [Reproduire le test de focus sur THE FINALS](docs/VALIDATION.md#finals-sm86). Avec Streamline en capture de fenêtre 4K sans bordure, les cinq facteurs sont confirmés uniquement avec la sortie active. Les 900 entrées soumises avec le focus dans le jeu donnent zéro présentation supplémentaire.
+- [x] Générer les intermédiaires dans des textures NGX, les envoyer avec DXGI et retirer le bouton de transfert du focus. Vérifier les positions sur mire de 2× à 6× et la reprise sur Gate Run.
+- [x] [Mesurer THE FINALS en mouvement](docs/VALIDATION.md#finals-ngx). Sur la 4090 avec SM86, les sauts et tirs conservent le focus dans le jeu. Vérifier les pixels des intermédiaires à 2× et 6× et distinguer les coupures de scène.
+- [ ] Réduire les déformations sur les sauts et le retard de l’image réelle à 6×. Étudier une cadence adaptative selon la charge et la fréquence de l’écran.
 - [ ] Sur le portable, relever la fréquence de l’écran, varier la cadence d’entrée et passer à 1080p. Comparer la latence et le débit à 4×, 5× et 6×. Vérifier la perte et la reprise du focus et mesurer le coût du premier démarrage.
 - [ ] Tester séparément le MFG dynamique annoncé par le runtime R3 et comparer son comportement au 4× fixe lorsque la cadence source fluctue.
 - [ ] Évaluer les artefacts rapides, les transparences et le HUD sur une source qui continue en arrière-plan. Mesurer les images effectivement visibles et la latence avec et sans génération.
-- [ ] Vérifier séparément la fenêtre flottante, le suivi et le plein écran en diffusion. Pour les jeux qui exigent le clavier, conserver l’interpolateur local tant que la sortie externe doit avoir le focus.
-- [ ] Mesurer le coût du proxy désactivé et décider de la distribution des dépendances avant toute release.
+- [ ] Vérifier séparément la fenêtre flottante, le suivi et le plein écran en diffusion avec NGX, notamment sur RTX 30.
+- [ ] Mesurer le coût au repos de NGX et décider de la distribution des dépendances avant toute release.
 
 <a id="version-1-4-1"></a>
 

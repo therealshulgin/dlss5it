@@ -19,6 +19,7 @@ public:
     };
     static std::filesystem::path directory();
     static bool communityLoaded();
+    static fg::Community prepareRuntime(const std::filesystem::path& path);
     explicit NativeFg(const std::filesystem::path& plugins);
     ~NativeFg();
     ID3D12Device* attach(ID3D12Device* device);

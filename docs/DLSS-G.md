@@ -2,7 +2,9 @@
 
 **Prototype local sur Windows 11 x64.** La [version publique 1.4.1](../README.md) conserve son interpolateur D3D12. La branche `dev/native-dlssg` ajoute un moteur NVIDIA facultatif sur la sortie de DLSS5IT. Aucun composant n’est installé dans le jeu.
 
-**[RTX 4090 avec SM86 en plein écran](VALIDATION.md#sm86-4090-focus).** Sur le banc expérimental, les facteurs fixes 2× à 6× fonctionnent quand la sortie reçoit le clavier. Quand le jeu reprend le focus, Streamline revient à 1× même avec une sortie toujours au-dessus et les appels de génération maintenus. Pour jouer au clavier avec interpolation, choisir **GPU local** dans Direct.
+**[Jeu au premier plan sur RTX 4090](VALIDATION.md#finals-ngx).** Live confie les images intermédiaires à [NGX D3D12](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_helpers_dlssg_d3d.h) et les présente dans sa propre fenêtre. THE FINALS a conservé le clavier et la souris de 2× à 6× avec SM86. Sur cet écran 60 Hz, le 6× atteint 53 envois/s, dont seulement 9 images réelles/s. Pour minimiser le retard, commencer sans génération, puis essayer 2×.
+
+Les diagnostics des kits R2 et R3 ci-dessous utilisent encore Streamline. Leurs compteurs et leur contrainte de focus concernent ce chemin historique. Le nouveau chemin sur textures reste à vérifier sur la RTX 3080 Laptop.
 
 ## Kit R3 · Essai combiné de 2× à 6×
 
@@ -64,12 +66,19 @@ Pour reprendre un essai du premier kit, remplacer uniquement `native-fg-tests.ex
 
 1. Lancer `build/FG-Local/Release/DLSS5IT.exe` depuis la copie de travail. Utiliser une animation qui continue en arrière-plan. Pour une première vérification, lancer `DLSS5IT-Source.exe` du même dossier et appuyer sur **R** dans sa fenêtre.
 2. Sélectionner la fenêtre source dans **Direct**, activer l’effet et ouvrir la sortie. Garder une passe et désactiver la comparaison, le gel et la boucle.
-3. Dans **Direct → Rendu → Génération d’images**, choisir **NVIDIA DLSS-G 2×** et cliquer sur **Activer la sortie**. En anglais, utiliser **Live → Rendering → Frame generation → NVIDIA DLSS-G 2× → Focus output**.
-4. Regarder les totaux de présentations et d’entrées sous le sélecteur. L’indication de facteur apparaît quand NVIDIA signale des présentations supplémentaires. Une source immobile ne suffit pas. La sélection native vaut pour la session en cours.
+3. Dans **Direct → Rendu → Génération d’images** ou **Live → Rendering → Frame generation**, choisir **NVIDIA DLSS-G 2×**. Revenir au jeu et garder le clavier dans sa fenêtre.
+4. Vérifier les envois DXGI et les entrées sous le sélecteur. Une source animée et deux images exploitables sont nécessaires. La sélection native vaut pour la session en cours.
 
-**Le focus est déterminant.** Sur la configuration testée, donner le clavier à la sortie permet au moteur NVIDIA d’interpoler. Le jeu peut se mettre en pause ou ignorer ses commandes. Cliquer sur le jeu ou y revenir avec Alt + Tab suspend la génération native. Le traitement neuronal continue tant que le jeu fournit des images. Pour jouer au clavier, sélectionner **GPU local** dans la liste puis **Auto** ou un facteur de **2× à 6×**. Les deux moteurs sont exclusifs. Le budget MFG concerne le moteur local.
+**Essai facultatif sur RTX 40 avec SM86.** Utiliser une copie séparée avec l’extension de confiance et le modèle privé, selon la disposition du kit R3. Le lancer depuis ce dossier dans une nouvelle session PowerShell. Le processus enfant hérite de l’option. Fermer cette session après l’essai. Le chemin standard reste disponible depuis le dossier sans extension.
 
-## Matériel et mesures sans mod
+```powershell
+$env:DLSS5IT_SM86_ADA = '1'
+.\DLSS5IT.exe
+```
+
+Le sélecteur affiche **SM86 DLSS-G** quand le module est chargé. Les facteurs possibles sont bornés par NGX, la configuration du mod et le maximum 6× de l’interface. Le budget de délai et le mode Auto concernent uniquement l’interpolateur GPU local. Les deux moteurs sont exclusifs.
+
+## Témoin Streamline · matériel et mesures sans mod
 
 Windows 11 x64, GeForce RTX 4090, pilote 621.01, écran 60 Hz. Le runtime [NVIDIA Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) signale une image intermédiaire au maximum, le MFG dynamique indisponible et un minimum de 100 pixels par axe. Le sélecteur affiche les facteurs fixes de 2× à `min(6, 1 + numFramesToGenerateMax)`. Seul **2×** a été validé. La version signée de `nvngx_dlssg.dll` fournie localement, 310.9.16.0, est identique à celle du SDK.
 
@@ -93,6 +102,7 @@ Les interruptions de plus de 100 ms lors de certains changements de mode ont pro
 Partir du [projet configuré](../README.md) avec MSVC 2022, NGX, Dear ImGui et le modèle privé `local/model/nvngx_dlssnr.dll`. Le script [get-streamline.ps1](../tools/get-streamline.ps1) vérifie le SHA-256 de l’archive NVIDIA, puis chaque fichier extrait. Ajouter `-Offline` si l’archive est déjà dans `local/streamline-2.14.16`. La compilation et le démarrage ne font aucun téléchargement de SDK. Les bibliothèques restent hors Git.
 
 ```powershell
+.\tools\get-ngx.ps1
 .\tools\get-streamline.ps1
 $flags = @('-G','Visual Studio 17 2022','-A','x64','-DLENS_NGX=ON','-DLENS_STUDIO=ON','-DLENS_DLSSG=ON')
 cmake -S . -B build/FG-Local @flags -DBUILD_TESTING=OFF
@@ -108,6 +118,7 @@ La machine de développement inclut aussi `-DLENS_OPTICAL=ON -DLENS_RESHADE=ON -
 $bin = "$PWD/build/FG-Tests/Release"
 $sl = "$PWD/local/streamline-2.14.16/bin/x64"
 & "$bin/native-fg-tests.exe" $sl
+& "$bin/texture-fg-tests.exe" $sl
 & "$bin/native-fg-tests.exe" $sl --foreground
 & "$bin/native-fg-tests.exe" $sl --background
 & "$bin/native-fg-live.exe" "$PWD" "$bin/DLSS5IT-Source.exe" --1080p
@@ -122,7 +133,7 @@ Le [banc de focus](../tests/native_fg_focus.cpp) demande un bureau disponible. I
 
 1. Extraire une copie privée du kit R3 dans `runs/focus/SM86` avec le moteur embarqué et `MaxGeneratedFrames=5`. Ajouter le modèle privé dans `runs/focus/SM86/local/model/nvngx_dlssnr.dll`.
 2. Depuis la racine du dépôt, après la compilation **FG-Tests**, copier les binaires de test ci-dessous. Le dossier `Game` doit être neuf et ne contenir que Gate Run. La version d’origine du kit ne contient pas ce banc.
-3. Exécuter les essais un à un dans une nouvelle session PowerShell. Le chargement sur RTX 40 via `DLSS5IT_TEST_SM86_ADA` existe uniquement dans la compilation de test. L’option `--control` conserve le chargement SM86 mais rétablit la règle de pause habituelle de Live.
+3. Exécuter les essais un à un dans une nouvelle session PowerShell. Avec `--textures`, le banc utilise le même chemin que le panneau Live. Sans cette option, il mesure le témoin Streamline. Le commutateur `--control` reproduit la suspension sur perte de focus de cette ancienne version.
 
 ```powershell
 $bin = "$PWD/build/FG-Tests/Release"
@@ -130,11 +141,13 @@ $trial = "$PWD/runs/focus/SM86"
 $game = "$PWD/runs/focus/Game/GateRun12.exe"
 New-Item -ItemType Directory -Path "$PWD/runs/focus/Game" -ErrorAction Stop | Out-Null
 Copy-Item "$bin/GateRun12.exe" $game
-Copy-Item "$bin/native-fg-focus.exe","$bin/native-fg-tests.exe","$bin/lens-nvngx.dll" $trial
+Copy-Item "$bin/texture-fg-tests.exe","$bin/native-fg-focus.exe","$bin/native-fg-tests.exe","$bin/lens-nvngx.dll" $trial
 Push-Location $trial
 try {
     $env:DLSS5IT_TEST_SM86_ADA = '1'
     $env:DLSS5IT_SL_LOG = '1'
+    .\texture-fg-tests.exe
+    .\native-fg-focus.exe $game --window --half-scale --textures --6x
     .\native-fg-tests.exe --report-only
     .\native-fg-tests.exe "$trial/local/streamline-2.14.16/bin/x64" --background *> ../pattern-background.log
     .\native-fg-focus.exe $game *> ../monitor-all.log
@@ -147,7 +160,7 @@ try {
 }
 ```
 
-Lire les lignes `factor=` et le journal SM86 du processus correspondant. Le banc exige que le jeu ait réellement le focus pendant la phase `game`. Il maintient les soumissions uniquement pour ce jeu et cette sortie plein écran. `ONE_TO_ONE` indique une présentation par soumission, `GENERATED` confirme le facteur et `APP_PAUSED` indique que Live a interrompu les soumissions. Un test terminé avec succès peut donc constater une absence de génération en jeu. `--window` choisit la capture de fenêtre utilisée en diffusion, sans lancer de client distant.
+Pour le témoin Streamline, lire les lignes `factor=` et le journal SM86 du processus correspondant. Le banc exige que le jeu ait réellement le focus pendant la phase `game`. Il maintient les soumissions uniquement pour ce jeu et cette sortie plein écran. `ONE_TO_ONE` indique une présentation par soumission, `GENERATED` confirme le facteur et `APP_PAUSED` indique que le témoin a interrompu les soumissions. Un test terminé avec succès peut donc constater une absence de génération en jeu. `--window` choisit la capture de fenêtre utilisée en diffusion, sans lancer de client distant.
 
 ### Mesurer un jeu déjà ouvert
 
@@ -159,17 +172,19 @@ $gameWindow = $gameProcess.MainWindowHandle.ToInt64()
 $probe = "$trial/native-fg-focus.exe"
 & $probe --external $gameProcess.Id $gameWindow game
 & $probe --external $gameProcess.Id $gameWindow output
+& $probe --external $gameProcess.Id $gameWindow game --textures --half-scale
+& $probe --external $gameProcess.Id $gameWindow game --textures --half-scale --6x --moving
 ```
 
-Effectuer les commandes séparément. Pour `game`, revenir au jeu et garder son focus. Pour `output`, activer la fenêtre de test. Si le banc propose **Ctrl + Maj + F8**, ce raccourci active sa sortie depuis le jeu pendant l’attente uniquement. Ajouter `--half-scale` pour diviser par deux chaque axe du calcul neuronal en gardant la sortie à la taille initiale. Sur un écran 4K, cela correspond à 1 920 × 1 080 internes. L’option `--control` conserve la pause habituelle de Live.
+Effectuer les commandes séparément. Pour `game`, revenir au jeu et garder son focus. Pour `output`, activer la fenêtre de test. Si le banc propose **Ctrl + Maj + F8**, ce raccourci active sa sortie depuis le jeu pendant l’attente uniquement. Ajouter `--half-scale` pour diviser par deux chaque axe du calcul neuronal en gardant la sortie à la taille initiale. Sur un écran 4K, cela correspond à 1 920 × 1 080 internes. Pour `--moving`, choisir `--6x` ou `--2x`. Rester immobile les cinq premières secondes puis bouger à l’indication `motion=START`. Le banc observe les 25 secondes suivantes. Il vérifie la fenêtre au premier plan et le passage des clics. Il compare en mémoire 512 pixels au centre de chaque sortie. Une coupure ou une reprise rend le contrôle strict non concluant. Les séries chiffrées sont décrites dans le [rapport](VALIDATION.md#finals-ngx).
 
 Les champs `after_p50` et `after_p95` mesurent en millisecondes la durée entre l’acquisition de la texture et le début de la présentation. Le compteur `timed` porte sur les entrées fraîches évaluées et présentées, à raison d’une observation par entrée. Un changement de focus, un gel ou une interruption de la mesure invalide l’essai. Lire séparément les journaux du moteur et les compteurs par palier.
 
 ## Fonctionnement et limites
 
-- [NativeFg](../src/native_fg.cpp) vérifie les composants Streamline et la signature Authenticode de `nvngx_dlssg.dll`. Les DLL `sl.interposer`, `sl.common`, `sl.reflex`, `sl.pcl`, `sl.dlss_g` et le moteur FG viennent du même dossier `bin/x64`. Le chargement des variantes communautaires de `nvngx_dlssnr.dll` conserve sa politique indépendante.
-- La [file graphique](../src/gpu.cpp) et la [chaîne de présentation](../src/presenter.hpp) utilisent les interfaces Streamline correspondantes. Le panneau D3D11 reste indépendant. Si l’initialisation échoue, Live conserve son chemin ordinaire. Le motif figure dans `local/cache/studio-*.log`. La compilation expérimentale garde le proxy de présentation même lorsque le facteur est désactivé, ce qui peut ajouter un coût.
-- Le [moteur Live](../src/studio.cpp) fournit des vecteurs de déplacement estimés entre captures consécutives, une profondeur estimée, une caméra virtuelle fixe et l’image finale SDR. Il signale les changements d’historique, active Reflex, balise le travail et lit les compteurs après présentation. Les redimensionnements et les coupures suspendent la génération. La copie asynchrone de fin de trame est suspendue pendant le traitement natif.
+- [NativeFg](../src/native_fg.cpp) vérifie la signature Authenticode de `nvngx_dlssg.dll` et prépare l’extension facultative avant la création du GPU. Le témoin Streamline vérifie également les modules `sl.*`. Le modèle privé `nvngx_dlssnr.dll` conserve sa politique indépendante.
+- [TextureFg](../src/texture_fg.cpp) interroge NGX, puis évalue les indices de 1 à N − 1. La [sortie DXGI](../src/presenter.hpp) reçoit chaque texture interpolée avant l’image réelle. Le premier groupe initialise l’historique. Chaque envoi réussi exige un retour `S_OK`. Le panneau ne demande jamais le focus pour cette génération. Le journal de démarrage indique `dlssg.path=ngx-textures` ou le motif du refus.
+- Le [moteur Live](../src/studio.cpp) fournit des vecteurs de déplacement et une profondeur estimés, une caméra virtuelle fixe et l’image finale SDR. Il réinitialise l’historique lors des changements de taille, des coupures de scène et des bascules de correction en mode découplé. Les attentes sont interruptibles. Le chemin NGX n’utilise ni proxy Streamline ni marqueurs Reflex. La copie asynchrone de fin de trame reste suspendue pendant le traitement natif.
 - Les données du moteur du jeu et les calques du HUD sont absents de la capture. L’interface est déjà mélangée à l’image couleur. Les silhouettes, les textes et les déplacements rapides demandent une évaluation visuelle. Ces mesures sur mire ne valident ni la jouabilité d’un titre commercial, ni la qualité des images générées.
 
 Références NVIDIA — [Intégration DLSS-G](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md) et [interfaces D3D12 manuelles](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideManualHooking.md).

@@ -87,6 +87,7 @@ struct Viewport {
 #if defined(LENS_STUDIO_PROBES) && defined(LENS_DLSSG)
     // The full-screen probe verifies the identity of this specific game window.
     HWND testFocusPeer = nullptr;
+    bool testFgPixels=false;
 #endif
 };
 struct FrameSample {
@@ -118,6 +119,10 @@ struct FrameSample {
     int cancelledGenerated=0;
     // Work on an interrupted pair, without a final Present or a new frame.
     bool interrupted=false;
+#ifdef LENS_STUDIO_PROBES
+    float sourceChange=-1;
+    double fgMinDifference=-1;
+#endif
 };
 #ifdef LENS_STUDIO_PROBES
 struct TestProbe {
@@ -154,7 +159,7 @@ struct Status {
     fg::Issue nativeIssue = fg::Issue::none;
     unsigned nativeMax = 1, nativeLast = 0, nativeMinSize = 0;
     unsigned nativeActive = 1, nativeReportedExtraLimit = 0;
-    bool nativeDynamic = false;
+    bool nativeDynamic = false, nativeTextures = false;
     uint64_t nativeFrames = 0, nativePresented = 0, nativeExact = 0, nativeInvalid = 0;
 #ifdef LENS_STUDIO_PROBES
     uint64_t nativePeerFrames = 0, nativeStarts = 0;
@@ -181,7 +186,8 @@ struct Status {
 
 class Studio {
 public:
-    Studio(fs::path root, fs::path model);
+    enum class FgPath { textures, streamline };
+    Studio(fs::path root, fs::path model, FgPath path=FgPath::textures);
     ~Studio();
     void shutdown();
     bool done() const { return done_.load(); }
@@ -206,6 +212,7 @@ private:
     struct Worker;
     void execute();
     fs::path root_, model_;
+    const FgPath fgPath_=FgPath::textures;
     std::mutex mutex_;
     std::condition_variable changed_;
     Settings settings_;

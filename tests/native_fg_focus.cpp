@@ -1,14 +1,15 @@
 // Manual two-process experiment. No libraries are installed in the game.
-// Only this test build may continue offering frames while the game owns input.
+// The Streamline control and the NGX texture path have separate counters.
 #include "studio.hpp"
 #include "native_fg.hpp"
 #include <algorithm>
 #include <chrono>
-#include <format>
 #include <iostream>
+#include <vector>
 
 namespace {
 using namespace lens;
+using Clock=std::chrono::steady_clock;
 
 void require(bool ok,const char* why) {
     if (!ok) throw std::runtime_error(why);
@@ -112,8 +113,44 @@ struct External {
     }
 };
 
+double percentile(const std::vector<double>& sorted,size_t p) {
+    return sorted.empty() ? -1. : sorted[(sorted.size()*p-1)/100];
+}
+
+// Only completed real frames belong in the latency distribution. For texture
+// generation, afterAcquireMs includes the earlier intermediate presentations.
+struct Metrics {
+    std::vector<double> timings,scene;
+    uint64_t extras=0,exact=0,pixelChecks=0,different=0,substantial=0;
+    Metrics(const std::vector<FrameSample>& samples,uint64_t from,uint64_t to,unsigned factor) {
+        for (const auto& f:samples) {
+            if (f.frame<=from || f.frame>to || !f.fresh || !f.presented ||
+                f.evaluations!=1 || f.interrupted || f.reused || f.loop || f.decoupled) continue;
+            require(f.generated>=0 && unsigned(f.generated)<factor,"Invalid intermediate frame count");
+            timings.push_back(f.afterAcquireMs);
+            extras+=f.generated;
+            exact+=(unsigned(f.generated)==factor-1);
+            if (f.sourceChange>=0 && !f.cut) scene.push_back(f.sourceChange);
+            if (f.fgMinDifference>=0) {
+                ++pixelChecks;
+                different+=f.fgMinDifference>0;
+                substantial+=f.fgMinDifference>=1.;
+            }
+        }
+        std::sort(timings.begin(),timings.end());
+        std::sort(scene.begin(),scene.end());
+    }
+    void print() const {
+        std::cout<<" timed="<<timings.size()<<" after_p50="<<percentile(timings,50)
+                 <<" after_p95="<<percentile(timings,95)<<" generated="<<extras
+                 <<" sampled_linesets="<<pixelChecks<<" distinct_sets="<<different<<" min_diff_ge_1="<<substantial
+                 <<" change_n="<<scene.size()<<" change_p50="<<percentile(scene,50)
+                 <<" change_p95="<<percentile(scene,95)<<" change_max="<<percentile(scene,100);
+    }
+};
+
 void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned last,
-         External external,bool halfScale) {
+         External external,bool halfScale,bool textures,bool moving) {
     const auto root=NativeFg::directory();
     const auto model=root/L"local/model/nvngx_dlssnr.dll";
     require(fs::is_regular_file(model),"Missing private model");
@@ -133,7 +170,8 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
     std::cout<<"pid="<<GetCurrentProcessId()<<" game="<<(attached?"external":"GateRun12.exe")
              <<" fullscreen="<<width<<'x'<<height
              <<" hz="<<mode.dmDisplayFrequency<<" capture="<<(stream?"window":"monitor")
-             <<" keep_submitting="<<!control<<'\n';
+             <<" keep_submitting="<<!control<<" path="<<(textures?"ngx_textures":"streamline")
+             <<" counts="<<(textures?"accepted_dxgi":"runtime_reported")<<'\n';
     Game child;
     if (!attached) child.open(exe,r);
     const auto source=attached?external.win:child.win;
@@ -204,18 +242,19 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
     port.preferDirect=false;
     port.generation=1;
     port.testFocusPeer=control?nullptr:source;
+    port.testFgPixels=moving;
     Settings config{};
     config.effect=true;
     config.scale=halfScale?.5f:1.f;
     config.livePasses=1;
     config.mfg=1;
     config.nativeMultiplier=first;
-    Session session{Studio(root,model)};
+    Session session{Studio(root,model,textures?Studio::FgPath::textures:Studio::FgPath::streamline)};
     auto& studio=session.studio;
     studio.update(config,port);
     studio.send(Task::Live);
 
-    auto wait=[&](HWND foreground,uint64_t count) {
+    auto wait=[&](HWND foreground,uint64_t count,Clock::time_point end={}) {
         const auto until=GetTickCount64()+35000;
         for (;;) {
             deadline(until,"Live stopped advancing");
@@ -224,8 +263,13 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
             auto s=studio.state();
             if (!s.error.empty()) throw std::runtime_error(s.error);
             if (!s.nativeError.empty()) throw std::runtime_error(s.nativeError);
+            if (end!=Clock::time_point{}) {
+                if (Clock::now()<end) continue;
+                require(s.distinct>=count,"No fresh frames in motion interval");
+            }
             if (!s.firstFrame || s.distinct<count) continue;
-            require(s.live && s.livePasses==1 && !s.generated && !s.directGpu &&
+            require(s.live && s.livePasses==1 && s.nativeTextures==textures &&
+                    (textures || !s.generated) && !s.directGpu &&
                     s.presentedWidth==width && s.presentedHeight==height,"Unexpected Live pipeline");
             require(covers(source,r) && covers(out.win,r) &&
                     (GetWindowLongPtrW(out.win,GWL_EXSTYLE)&WS_EX_TOPMOST) &&
@@ -237,7 +281,7 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
     std::cout<<Gpu::adapterInfo()<<'\n'<<"sm86_backend="<<ready.nativeCommunity
              <<" max="<<ready.nativeMax<<" runtime_extra_max="<<ready.nativeReportedExtraLimit
              <<" dynamic="<<ready.nativeDynamic<<" size="<<ready.width<<'x'<<ready.height<<'\n';
-    require(ready.nativeCommunity && ready.nativeMax>=last,"SM86 or requested factors unavailable");
+    require((textures || ready.nativeCommunity) && ready.nativeMax>=last,"Requested backend or factors unavailable");
     bool valid=true;
     for (unsigned factor=first;factor<=last;++factor) {
         config.nativeMultiplier=factor;
@@ -248,9 +292,46 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
             require(validSource() && (inputOwner(source)||inputOwner(out.win)),"Focus left the trial");
             if (!attached) focus(owner);
             const auto before=wait(owner,studio.state().distinct+12);
-            const auto t=std::chrono::steady_clock::now();
-            const auto after=wait(owner,before.distinct+45);
-            const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count();
+            const auto t=Clock::now();
+            std::vector<FrameSample> samples;
+            auto drain=[&] {
+                // A new sample can arrive between state() and takeMeasurements().
+                // Keep it for the next slice, filtering by frame number below.
+                const auto queue=studio.takeMeasurements();
+                samples.insert(samples.end(),queue.begin(),queue.end());
+            };
+            auto after=before;
+            double seconds=0;
+            if (moving) {
+                std::cout<<"motion=BASELINE seconds=5 keep_camera_still=1\n";
+                double idle95=-1;
+                for (int slice=1;slice<=6;++slice) {
+                    const auto previous=after;
+                    const auto start=seconds;
+                    after=wait(owner,previous.distinct+1,t+std::chrono::seconds(slice*5));
+                    seconds=std::chrono::duration<double>(Clock::now()-t).count();
+                    drain();
+                    const Metrics m(samples,previous.frames,after.frames,factor);
+                    if (slice==1) idle95=percentile(m.scene,95);
+                    const auto above=m.scene.end()-std::upper_bound(m.scene.begin(),m.scene.end(),idle95);
+                    std::cout<<"motion_slice="<<slice<<" elapsed_s="<<seconds
+                             <<" distinct="<<after.distinct-previous.distinct
+                             <<" sent_game="<<after.nativePeerFrames-previous.nativePeerFrames
+                             <<" exact="<<after.nativeExact-previous.nativeExact
+                             <<" accepted_dxgi="<<after.nativePresented-previous.nativePresented
+                             <<" dxgi_per_second="<<(after.nativePresented-previous.nativePresented)/(seconds-start)
+                             <<" nr_fps="<<(after.inferences-previous.inferences)/(seconds-start)
+                             <<" cuts="<<after.cuts-previous.cuts;
+                    m.print();
+                    std::cout<<" above_idle_p95="<<(idle95<0?-1:above)<<'\n';
+                    if (slice==1) std::cout<<"motion=START seconds=25 move_camera_and_player=1\n";
+                }
+                std::cout<<"motion=END\n";
+            } else {
+                after=wait(owner,before.distinct+45);
+                seconds=std::chrono::duration<double>(Clock::now()-t).count();
+                drain();
+            }
             const auto submitted=after.nativeFrames-before.nativeFrames;
             const auto reported=after.nativePresented-before.nativePresented;
             const auto exact=after.nativeExact-before.nativeExact;
@@ -259,21 +340,19 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
             const auto frames=after.distinct-before.distinct;
             const auto nr=after.inferences-before.inferences;
             const auto changes=after.nativeStarts-before.nativeStarts;
-            std::vector<double> timings;
-            for (const auto& f:studio.takeMeasurements()) {
-                if (f.frame<=before.frames || f.frame>after.frames || !f.fresh || !f.presented ||
-                    f.evaluations!=1 || f.interrupted || f.reused || f.loop || f.decoupled || f.generated) continue;
-                timings.push_back(f.afterAcquireMs);
-            }
-            std::sort(timings.begin(),timings.end());
-            auto percentile=[&](size_t p) {
-                return timings.empty() ? -1. : timings[(timings.size()*p-1)/100];
-            };
+            const Metrics m(samples,before.frames,after.frames,factor);
             const bool steady=nr>=frames && !after.presentRejected && !invalid && !changes &&
                               after.cuts==before.cuts;
             const bool sampling=steady && gameFrames==(peer?submitted:0) && submitted>=frames-frames/10 &&
                                 submitted<=frames && after.nativeActive==factor;
-            const bool generated=sampling && fg::confirmed(submitted,reported,exact,invalid,factor);
+            // Cross-check per-frame work against accepted DXGI submissions.
+            // Never count a silent fallback or a repeated source as native MFG.
+            const bool matched=submitted==frames && exact==frames && reported==frames*factor &&
+                               m.timings.size()==frames && m.exact==frames &&
+                               m.extras==after.generated-before.generated && m.extras==reported-submitted &&
+                               (!moving || (m.scene.size()==frames && m.pixelChecks==frames && m.substantial>0));
+            const bool generated=sampling && fg::confirmed(submitted,reported,exact,invalid,factor) &&
+                                 (!textures || matched);
             const bool one=sampling && reported==submitted && exact==0;
             const bool paused=steady && peer && control && !submitted && !reported && after.nativeActive==1;
             const char* result=generated?"GENERATED":one?"ONE_TO_ONE":paused?"APP_PAUSED":"INCONCLUSIVE";
@@ -282,10 +361,10 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
                      <<" reported="<<reported<<" exact="<<exact<<" invalid="<<invalid
                      <<" starts="<<after.nativeStarts<<" restarts="<<changes<<" seconds="<<seconds
                      <<" nr_fps="<<nr/seconds<<" reported_per_second="<<reported/seconds
-                     <<" dropped="<<after.dropped-before.dropped<<" cuts="<<after.cuts-before.cuts
-                     <<" timed="<<timings.size()<<" after_p50="<<percentile(50)<<" after_p95="<<percentile(95)
-                     <<" result="<<result<<'\n';
-            valid&=peer ? (control?paused:(one||generated)) : generated;
+                     <<" dropped="<<after.dropped-before.dropped<<" cuts="<<after.cuts-before.cuts;
+            m.print();
+            std::cout<<" result="<<result<<'\n';
+            valid&=peer && !textures ? (control?paused:(one||generated)) : generated;
         }
     }
     require(valid,"At least one phase was inconclusive");
@@ -293,19 +372,18 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
 }
 
 int wmain(int argc,wchar_t** argv) try {
-    if (argc<2) {
-        std::cerr<<"native-fg-focus <absolute-GateRun12.exe> [--window] [--control] [--6x]\n"
-                 <<"native-fg-focus --external <pid> <hwnd> game|output [--control] [--6x] [--half-scale]\n";
+    auto usage=[] {
+        std::cerr<<"native-fg-focus <absolute-GateRun12.exe> [--window] [--control|--textures] [--2x|--6x]\n"
+                 <<"native-fg-focus --external <pid> <hwnd> game|output [--control|--textures] [--2x|--6x] [--half-scale]\n"
+                 <<"native-fg-focus --external <pid> <hwnd> game --textures --2x|--6x --moving [--half-scale]\n";
         return 2;
-    }
-    bool stream=false,control=false,six=false,halfScale=false;
+    };
+    if (argc<2) return usage();
+    bool stream=false,control=false,two=false,six=false,halfScale=false,textures=false,moving=false;
     External external;
     int start=2;
     if (std::wstring_view(argv[1])==L"--external") {
-        if (argc<5) {
-            std::cerr<<"--external <pid> <hwnd> game|output [--control] [--6x] [--half-scale]\n";
-            return 2;
-        }
+        if (argc<5) return usage();
         auto number=[](std::wstring_view digits) {
             require(!digits.empty() && digits.find_first_not_of(L"0123456789")==digits.npos,
                     "Expected a decimal identifier");
@@ -323,11 +401,16 @@ int wmain(int argc,wchar_t** argv) try {
         if (arg==L"--window") stream=true;
         else if (arg==L"--half-scale") halfScale=true;
         else if (arg==L"--control") control=true;
+        else if (arg==L"--textures") textures=true;
+        else if (arg==L"--moving") moving=true;
+        else if (arg==L"--2x") two=true;
         else if (arg==L"--6x") six=true;
-        else return 2;
+        else return usage();
     }
+    if ((two && six) || (control && textures) ||
+        (moving && (!external.gameFocus || !textures || !(two || six)))) return usage();
     std::cout<<std::unitbuf;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    run(argv[1],stream,control,six?6:2,6,external,halfScale);
+    run(argv[1],stream,control,six?6:2,two?2:6,external,halfScale,textures,moving);
     return 0;
 } catch (const std::exception& e) {std::cerr<<"FAILED: "<<e.what()<<'\n';return 1;}

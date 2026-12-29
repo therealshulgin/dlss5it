@@ -197,7 +197,7 @@ void runLive(const fs::path& root,const fs::path& producer,bool windows,bool res
     port.window=output.win;
     ShowWindow(output.win,SW_SHOWNOACTIVATE);
     focus(output.win);
-    Live live{Studio(root,root/"local/model/nvngx_dlssnr.dll")};
+    Live live{Studio(root,root/"local/model/nvngx_dlssnr.dll",Studio::FgPath::streamline)};
     auto& studio=live.worker;
     Settings config{};
     config.effect=true;

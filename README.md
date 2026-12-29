@@ -82,7 +82,7 @@ These measurements exclude physical display latency. Game performance varies wit
 | **Half Rate** | Runs the model on alternating captures and carries the previous correction onto new pixels using motion. Scene cuts force a fresh evaluation. |
 | **Frame generation** | Select **Auto** to follow display refresh or **2×–6×** for up to five intermediate frames per pair. Local D3D12 interpolation uses the [MFG-Unlocker](third_party/MFG-Unlocker) count controller. The 1.4.1 release uses this local path. |
 
-**Experimental NVIDIA DLSS-G** is available in [opt-in source builds](docs/DLSS-G.md). In Live, select **NVIDIA DLSS-G 2×** and click **Focus output**. The RTX 4090 tested here reported a maximum of 2×. Giving the game keyboard focus pauses native generation. For games that need keyboard focus, use local interpolation. The release ZIP is unchanged.
+**Experimental NVIDIA DLSS-G** is available in [opt-in source builds](docs/DLSS-G.md). In Live, choose **NVIDIA DLSS-G 2×** and keep the game in focus. DLSS5IT presents the generated frames through its own window. The stock RTX 4090 supported 2×. A separate [local SM86 experiment](docs/VALIDATION.md#finals-ngx) reached 6× in THE FINALS, with higher latency and visible distortion during jumps. The release ZIP is unchanged.
 
 **RTX 30 testing** is experimental. [NVIDIA’s hardware table](https://www.nvidia.com/en-us/geforce/technologies/dlss/) lists Frame Generation for RTX 40 and 50. The [portable test kit](tools/package-fg-test.ps1) can compare stock Streamline and a separately installed community SM86 extension without a game or neural rendering model. Validation on an RTX 3080 Laptop GPU is pending.
 
