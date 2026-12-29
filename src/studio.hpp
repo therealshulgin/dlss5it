@@ -1,5 +1,8 @@
 #pragma once
 #include "nr.hpp"
+#ifdef LENS_DLSSG
+#include "fg_compat.hpp"
+#endif
 #include "blend.hpp"
 #include <array>
 #include <algorithm>
@@ -27,6 +30,11 @@ struct Settings {
     bool asyncGpu = false, estimatedDepth = false;
     int targetFps = 60;
     int mfg = 1; // 0 follows monitor refresh, 1 bypasses, 2..6 fixed.
+#ifdef LENS_DLSSG
+    // Experimental, session-only. Never encoded as local interpolation in profiles.
+    unsigned nativeMultiplier = 1;
+    bool nativeAdaptive = false, nativeParallel = false;
+#endif
     int count = 10;
     int livePasses = 1;
     int hz = 5;
@@ -77,6 +85,11 @@ struct Viewport {
     bool full = false;
     bool streaming = false;
     bool preferDirect = true;
+#if defined(LENS_STUDIO_PROBES) && defined(LENS_DLSSG)
+    // The full-screen probe verifies the identity of this specific game window.
+    HWND testFocusPeer = nullptr;
+    bool testFgPixels=false;
+#endif
 };
 struct FrameSample {
     uint64_t frame, dropped, tick;
@@ -107,6 +120,16 @@ struct FrameSample {
     int cancelledGenerated=0;
     // Work on an interrupted pair, without a final Present or a new frame.
     bool interrupted=false;
+#ifdef LENS_STUDIO_PROBES
+    float sourceChange=-1, sourceActivity=-1;
+    bool batchedMotion=false;
+    double fgMinDifference=-1, nativeOverlapMs=0;
+    double nativeFirstMs=-1, nativeGapMs=-1;
+    bool nativeLateCapture=false, nativeOnWorker=false;
+    uint32_t nativeMidId=0,nativeRealId=0,nativeObservedStart=0,nativeObservedBeforeMid=0,nativeObservedBeforeReal=0;
+    uint32_t nativeRefreshStart=0,nativeRefreshBeforeMid=0,nativeRefreshBeforeReal=0;
+    unsigned nativeFactor=0;
+#endif
 };
 #ifdef LENS_STUDIO_PROBES
 struct TestProbe {
@@ -138,6 +161,19 @@ struct Status {
     int activeMultiplier = 1;
     double presentedFps = 0, neuralFps = 0;
     uint64_t generated = 0, inferences = 0;
+#ifdef LENS_DLSSG
+    bool nativeReady = false, nativeCommunity = false;
+    fg::Issue nativeIssue = fg::Issue::none;
+    unsigned nativeMax = 1, nativeLast = 0, nativeMinSize = 0;
+    unsigned nativeActive = 1, nativeReportedExtraLimit = 0;
+    bool nativeDynamic = false, nativeTextures = false;
+    bool nativeAdaptive = false, nativeParallel = false;
+    uint64_t nativeFrames = 0, nativePresented = 0, nativeExact = 0, nativeInvalid = 0;
+#ifdef LENS_STUDIO_PROBES
+    uint64_t nativePeerFrames = 0, nativeStarts = 0, nativeCompletedFrame = 0;
+#endif
+    std::string nativeError;
+#endif
     unsigned vram = 0;
     uint64_t frames = 0;
     uint64_t dropped = 0, distinct = 0, iterations = 0, cuts = 0;
@@ -158,7 +194,8 @@ struct Status {
 
 class Studio {
 public:
-    Studio(fs::path root, fs::path model);
+    enum class FgPath { textures, streamline };
+    Studio(fs::path root, fs::path model, FgPath path=FgPath::textures);
     ~Studio();
     void shutdown();
     bool done() const { return done_.load(); }
@@ -183,6 +220,7 @@ private:
     struct Worker;
     void execute();
     fs::path root_, model_;
+    const FgPath fgPath_=FgPath::textures;
     std::mutex mutex_;
     std::condition_variable changed_;
     Settings settings_;

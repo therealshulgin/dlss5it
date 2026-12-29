@@ -1,10 +1,12 @@
 #include "gpu.hpp"
 #include "adapter_selection.hpp"
+#include "fg_compat.hpp"
 #include "image.hpp"
 #include "model_file.hpp"
 
 #include <filesystem>
 #include <fstream>
+#include <format>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -31,6 +33,9 @@ void testAdapterSelection() {
     if (adapterPreference(nvidia, false, rtx4090) != preferred ||
         adapterPreference(nvidia, false, L"NVIDIA GeForce RTX 4070 Ti SUPER") != preferred ||
         adapterPreference(nvidia, false, L"NVIDIA GeForce RTX 5070 Laptop GPU") != preferred ||
+        adapterPreference(0x8086, false, L"Intel(R) Iris(R) Xe Graphics") != excluded ||
+        adapterPreference(nvidia, false, L"NVIDIA GeForce RTX 3080 Laptop GPU") != fallback ||
+        adapterPreference(nvidia, false, L"NVIDIA GeForce RTX 3080 Ti Laptop GPU") != fallback ||
         adapterPreference(nvidia, false, L"GeForce RTX 3060 Ti") != fallback ||
         adapterPreference(nvidia, false, L"NVIDIA GeForce RTX 3090") != fallback ||
         adapterPreference(nvidia, true, rtx4090) != excluded ||
@@ -42,6 +47,50 @@ void testAdapterSelection() {
             throw std::runtime_error("Unsupported adapter accepted");
     }
     std::cout << "GeForce RTX adapter selection passed\n";
+}
+
+void testFgPolicy() {
+    using namespace lens::fg;
+    static_assert(maximum(0,{})==1 && maximum(1,{})==2 && maximum(99,{})==6);
+    static_assert(maximum(0,{true,5})==1 && maximum(1,{true,5})==2);
+    static_assert(maximum(5,{true,1})==2 && maximum(5,{true,3})==4);
+    static_assert(maximum(5,{true,5,false})==1);
+    static_assert(confirmed(90,180,90,0,2) && !confirmed(90,90,0,0,2));
+    static_assert(!confirmed(90,91,1,0,2) && !confirmed(90,180,90,1,2));
+    static_assert(!confirmed(0,0,0,0,2) && !confirmed(90,181,90,0,2));
+    static_assert(confirmed(90,171,81,0,2) && !confirmed(90,170,80,0,2));
+    static_assert(!confirmed(90,180,90,0,6) && !confirmed(90,180,0,0,6));
+    static_assert(!confirmed(90,540,81,0,6) && !confirmed(90,540,91,0,6));
+    static_assert(!confirmed(90,540,90,1,6) && !confirmed(29,174,29,0,6));
+    static_assert(!confirmed(90,90,90,0,1) && !confirmed(90,630,90,0,7));
+    static_assert(!confirmed(UINT64_MAX,UINT64_MAX,UINT64_MAX,0,6));
+    for (unsigned factor=3;factor<=6;++factor) {
+        const auto low=81*factor+9,high=81*factor+9*(factor-1);
+        if (maximum(factor-1,{true,5})!=factor || maximum(5,{true,factor-1})!=factor ||
+            !confirmed(90,90*factor,90,0,factor) ||
+            !confirmed(90,low,81,0,factor) || !confirmed(90,high,81,0,factor) ||
+            confirmed(90,low-1,81,0,factor) || confirmed(90,high+1,81,0,factor) ||
+            confirmed(90,80*factor+10,80,0,factor))
+            throw std::runtime_error("Invalid fixed DLSS-G factor or confirmation threshold");
+    }
+    const auto folder=fs::temp_directory_path()/std::format("dlss5it-config-{}-{}",GetCurrentProcessId(),GetTickCount64());
+    if (!fs::create_directory(folder)) throw std::runtime_error("Cannot create isolated test");
+    const auto ini=folder/"dlssg_sm86.ini";
+    const auto stock=settings(folder);
+    auto read=[&](const char* text) {
+        std::ofstream(ini)<<text;
+        return settings(folder);
+    };
+    const auto disabled=read("[General]\nEnabled=0\n");
+    const auto compatible=read("[General]\nEnabled=1\n[FrameGeneration]\nEngine=DLSS\nMaxGeneratedFrames=3\n");
+    const auto six=read("[FrameGeneration]\nEngine=DLSS\nMaxGeneratedFrames=5\n");
+    const auto wrongEngine=read("[FrameGeneration]\nEngine=XeSS\n");
+    const auto tooHigh=read("[FrameGeneration]\nEngine=DLSS\nMaxGeneratedFrames=6\n");
+    fs::remove(ini);
+    fs::remove(folder);
+    if (stock.configured || disabled.configured || !compatible.configured || maximum(5,compatible)!=4 ||
+        !six.configured || maximum(5,six)!=6 || maximum(1,six)!=2 ||
+        wrongEngine.valid || tooHigh.valid) throw std::runtime_error("Invalid community FG policy");
 }
 
 void testModelGuard() {
@@ -129,6 +178,7 @@ int main(int argc, char** argv) {
     try {
         if (argc == 1) {
             testAdapterSelection();
+            testFgPolicy();
             testModelGuard();
         }
         else if (argc == 2 && std::string_view(argv[1]) == "--gpu") testGpuCopy();

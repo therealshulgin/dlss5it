@@ -14,8 +14,8 @@
 #include <array>
 #include <chrono>
 #include <string_view>
-#ifdef LENS_SOURCE_TEST
 #include <thread>
+#ifdef LENS_SOURCE_TEST
 #include <vector>
 #endif
 
@@ -82,10 +82,10 @@ struct Source {
     UINT width = 0, height = 0;
     float photoWidth = 0, photoHeight = 0;
     bool sharing = true, paused = false, redraw = true, reset = false;
+    UINT fpsCap=0;
 #ifdef LENS_SOURCE_TEST
     UINT sampleEvery=1, phase=0;
     UINT syncInterval=1;
-    UINT fpsCap=0;
     std::vector<LONGLONG> markers;
     UINT code=0;
     UINT timeouts=0;
@@ -343,16 +343,15 @@ int run(HINSTANCE instance) {
     source.start(window);
     int count=0;
     if (auto* args=CommandLineToArgvW(GetCommandLineW(),&count)) {
-        if (count==2) wcscpy_s(source.path.data(),source.path.size(),args[1]);
+        if (count==2 && std::wstring_view(args[1])==L"--orbit-30") source.fpsCap=30;
+        else if (count==2) wcscpy_s(source.path.data(),source.path.size(),args[1]);
         LocalFree(args);
     }
     ShowWindow(window,SW_SHOWNORMAL);
     ShowWindow(window,SW_SHOW);
     using Clock = std::chrono::steady_clock;
     auto previous = Clock::now();
-#ifdef LENS_SOURCE_TEST
     Clock::time_point deadline{};
-#endif
     double seconds = 0;
     for (;;) {
         MSG msg{};
@@ -369,7 +368,6 @@ int run(HINSTANCE instance) {
             continue;
         }
         if (source.redraw) source.update(window);
-#ifdef LENS_SOURCE_TEST
         // A composed swap chain can keep the same cadence at sync 1 and 2.
         // Control drawing independently of the compositor in this experiment.
         if (source.fpsCap) {
@@ -379,7 +377,6 @@ int run(HINSTANCE instance) {
             std::this_thread::sleep_until(deadline);
             deadline+=period;
         }
-#endif
         if (source.canDraw) {
             // Keep dispatching resize/close requests when the window is
             // occluded. A bounded fallback gives Present a chance to resume.

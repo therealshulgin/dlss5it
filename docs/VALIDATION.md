@@ -2,6 +2,297 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="version-1-6"></a>
+## Version 1.6 pour Windows x64 · 29 décembre 2026
+
+**Distribution.** La [version 1.6](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) inclut les supports NGX, DLSS-G, Optical Flow, ReShade et Vulkan. Compilation Release sans sondes de test. L’application, la source de démonstration, l’adaptateur et l’extension ReShade affichent la version 1.6. Contrôle après extraction des 17 fichiers par nom et SHA-256. Seule DLL du ZIP, `lens-nvngx.dll` accompagne l’exécutable. Le modèle, la DLL de génération et SM86 restent hors distribution.
+
+**Démarrage.** [Sept scénarios](../tests/startup_dlls.ps1) réussis avec les binaires extraits, sans DLL de génération. Les cas couvrent l’absence du modèle, de l’adaptateur ou des deux, la nouvelle tentative, un adaptateur invalide, un adaptateur de la 1.3 et l’ouverture du panneau avec les fichiers présents. Le test vérifie les dialogues et l’ouverture du panneau sans évaluer le modèle neuronal.
+
+**Génération sur RTX 4090.** La compilation de test correspondante a réussi 24/24 tests CTest dont 11 sur GPU. Dans un dossier isolé, seule la DLL de génération signée `nvngx_dlssg.dll` du SDK Streamline 2.14.16 a été fournie aux bancs. Le [test sur textures](../tests/texture_fg_tests.cpp) relève 2× au maximum et 12/12 séquences ordonnées. Le [test du moteur](../tests/native_worker_tests.cpp) vérifie la dernière réelle et les régions du HUD dans quatre configurations, en série et en parallèle, avec et sans changement de budget. Après un blocage injecté de 80 ms, le moteur produit 29 intermédiaires sur les 40 entrées suivant les dix premières. La pause et le pas à pas passent aussi.
+
+Les [mesures dans THE FINALS](#finals-x2) ont été effectuées avant les [derniers correctifs](#correctifs-f55fa91) avec l’extension SM86 installée séparément. La validation de cette archive n’inclut pas de nouvelle session en jeu.
+
+<a id="correctifs-f55fa91"></a>
+## Régressions de la génération NVIDIA · 29 décembre 2026
+
+**Résultat local sur `dev/native-dlssg`.** Les neuf défauts et le cas de configuration de la [revue contradictoire](reviews/f55fa91/README.md) sont couverts par des tests de régression. L’archive décrit le comportement avant correction. Utiliser les tests actuels ci-dessous sur cette révision. Windows 11 x64, MSVC 19.44, RTX 4090, pilote 621.01. CTest Release a réussi **24/24** avec DLSS-G, Optical Flow, ReShade et Vulkan, dont 11 tests GPU. Une compilation distincte sans ces options a réussi **22/22**, dont 10 tests GPU.
+
+### Moteur Live et contrôles CPU
+
+| Revue | Épreuve rejouée | Résultat après correction |
+|---|---|---|
+| B1 | [Horloge simulée](../tests/native_output_tests.cpp), 610 entrées, première interpolation lente, sans réinitialisation | Sur les 600 dernières entrées, 575 groupes à 2× après un pic de 12 ms avec budget de 20 ms, 589 après un pic de 48 ms en automatique, contre zéro avant dans les deux cas. Témoin sans pic à 600/600. En surcharge permanente, 5 et 8 essais au total. Les réelles continuent. |
+| B1 | [Moteur Live et NGX](../tests/native_worker_tests.cpp), plafond 2×, budget automatique, retard artificiel de 80 ms pendant la première copie interpolée | Sur les 40 entrées après les 10 premières, reprise à 29 intermédiaires, contre 0 avant et 40 dans le contrôle sans retard. Les [garde-fous](../tests/performance_tests.cpp) maintiennent 1× si la cadence, le mouvement ou le budget l’exigent. |
+| R2 | Même moteur, passage du budget automatique à 20 ms pendant le premier envoi intermédiaire, puis au moins 45 interrogations sans nouvelle capture | Série et parallèle donnent six envois pour cinq entrées, avec et sans modification. Dernier tampon égal à la cinquième réelle sans rafraîchissement ni sixième passe. |
+| R1 | Boucle figée en pause, changement du facteur, de l’adaptatif et de la génération découplée, puis retour au mode local | Trois itérations et neuf appels préservés. Un pas volontaire donne quatre itérations et douze appels. |
+| I1 | [Coûts injectés](../tests/performance_tests.cpp) à 60 i/s visées, 30 groupes par répartition | Les cinq répartitions de 18 ms, y compris 10 + 8, donnent 18 ms au panneau et au p95, avec échelle demandée de 87,5 %. Le test vérifie les interruptions, la fenêtre de 240 réelles et la file neuronale distincte. Sur les quatre essais R2, les temps GPU et les durées des images du statut correspondent aux échantillons terminés. |
+| R3 | Échecs injectés aux indices 1, 2 et 3 à 4×, refus ordinaire et succès, en série et parallèle | La sortie conserve chaque envoi accepté. Sur la 4090 avec SM86, l’exception injectée avant la troisième évaluation non initiale conserve deux intermédiaires, un seul relevé interrompu et aucune réelle fictive. Live reprend sans génération. |
+| B2 et B3 | [Échantillons et associations DXGI synthétiques](../tests/native_fg_metrics_tests.cpp) | Une seule différence pendant la calibration ne suffit plus. Sur 750 entrées après calibration, 37 variations au-dessus du p95 de repos échouent au test de mouvement et 38 passent. Les relevés du réamorçage complètent la paire précédente ou invalident une association incohérente. |
+| I2 et I3 | [Inventaires simulés et 32 cas d’INI](../tests/fg_config_tests.cpp), puis deux démarrages du test de textures sur la 4090 avec le même INI actif et `MaxGeneratedFrames=0` | Sans option Ada, NGX standard propose 2× et la mire est ordonnée 12/12. Avec l’option Ada, le moteur signale une configuration SM86 invalide. Les permutations 4090/5090 et la présence préalable du module ont été simulées. |
+
+Le [banc Live sans fenêtre](../tests/live_worker_fixture.hpp) remplace la capture par une mire à dates espacées de 33,33 ms pour les essais adaptatifs, le modèle DLSS-NR par une identité et DXGI par un récepteur mémoire. Les calculs D3D12 et DLSS-G sont réels. Les erreurs et retards ont été provoqués par les tests. Ils n’indiquent pas la fréquence de ces incidents sur un jeu.
+
+### A1 · HUD et ordre des intermédiaires sur RTX 4090
+
+Sur la [mire de 960 × 540](../tests/native_hud_tests.cpp), le rectangle de 480 × 135 reste fixe. Le motif est immobile, puis se déplace de +16 ou −12 pixels par entrée. Comparaison RVB de chaque intermédiaire hors amorçage à la réelle courante, en voie directe et sur file séparée.
+
+| Moteur | Intermédiaires protégées vérifiées | Pixels différents dans le masque |
+|---|---:|---:|
+| NGX standard 2× | 84 | 0 |
+| SM86 R3 2× | 84 | 0 |
+| SM86 R3 6× | 420 | 0 |
+
+Sans restauration après génération, les deux mouvements reproduisent les écarts de l’archive. Les [tests du compositeur](../tests/blend_tests.cpp) vérifient aussi l’extérieur des zones, les chevauchements, le coin d’un pixel et deux tailles impaires, avec zéro à quatre rectangles. La [mire de position](../tests/texture_fg_tests.cpp) donne 12/12 séries ordonnées à 2× en standard et à chaque facteur de 2× à 6× avec SM86.
+
+**Coût isolé.** Avec deux textures RGBA8 préallouées et le bandeau supérieur de 12 %, les horodatages GPU donnent une médiane et un p95 de 5,12 et 6,14 µs en 1080p, puis 8,19 et 11,26 µs en 4K. Sur chaque taille, la sonde alterne des listes vides et une copie avec transitions, avec 16 tours de chauffe puis 128 mesures par cas. La médiane et le p95 des listes vides valent zéro à la résolution de mesure. Ce contrôle exclut le modèle, la génération, le CPU et la présentation.
+
+**Limites.** Aucune nouvelle partie de THE FINALS. Les [agrégats historiques](reviews/f55fa91/evidence/archives.txt) des sauts et des déplacements franchissent les nouveaux seuils de mouvement et de distinction après calibration. Le tir avec coupure reste non concluant à 2× continu. Les observations DXGI omises lors de cette ancienne coupure ne peuvent pas être reconstituées. La lisibilité en jeu et la latence clavier-écran restent à mesurer.
+
+### Rejouer les sondes matérielles
+
+Après la [compilation avec tests](DLSS-G.md), utiliser une session PowerShell depuis la racine du dépôt. Les sondes sans fenêtre nécessitent le runtime NVIDIA déjà installé localement, sauf la mesure de copie seule.
+
+```powershell
+$root = $PWD.Path
+$plugins = Join-Path $root 'local/streamline-2.14.16/bin/x64'
+$bin = Join-Path $root 'build/FG-Tests/Release'
+& "$bin/native-worker-tests.exe" $root
+& "$bin/native-hud-tests.exe" $plugins
+& "$bin/native-hud-tests.exe" --copy-cost
+& "$bin/texture-fg-tests.exe" $plugins
+```
+
+Pour SM86, utiliser une copie de ces exécutables dans un dossier de test déjà équipé du kit R3. Pointer `$bin` sur ce dossier et définir `$env:DLSS5IT_SM86_ADA='1'` dans une session de test sur Ada. Rejouer les deux mires, puis `& "$bin/native-worker-tests.exe" $root --failures` avec un moteur proposant 4×. Les mesures de la machine restent dans `build/repair-f55/`.
+
+<a id="finals-x2"></a>
+## THE FINALS · 2× fixe en 1080p interne
+
+**29 décembre 2026 · RTX 4090, pilote 621.01.** Face à la cour du terrain d’entraînement, le délai médian entre l’acquisition et le début du `Present` réel passe de **37,33 à 16,85 ms**. Le p95 atteint **24,62 ms**. La sortie conserve environ 30 images réelles et 30 intermédiaires par seconde. La cible de 20 ms reste à tenir sur les ralentissements.
+
+**Protocole.** [2× fixe sur textures, génération découplée](DLSS-G.md), adaptatif désactivé. Capture Windows de la fenêtre sans bordure en 3 840 × 2 160 et sortie 4K à 60 Hz. Une passe neuronale spatiale à 50 % en 1 920 × 1 080, estimation du mouvement par blocs, interpolation sur la couleur 4K. SM86 actif sur Ada, moteur embarqué 310.9.16.0 confirmé par le journal du banc. Le jeu garde le clavier et la souris. Chaque série comprend 5 s immobile et 25 s avec des actions ponctuelles, après chauffe. Le témoin utilise la révision `2cedbb7` avec les chronomètres ajoutés. Les deux séries face à la cour reproduisent cinq sauts depuis le départ dans deux sessions d’entraînement. Les autres vues sont plus légères. Aucun réglage du jeu n’a changé.
+
+| Scène | Paires 2× / entrées | Envois DXGI/s | Médiane / p95 en ms | Paires < 20 ms | Médiane / p95 au retour en ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cour, témoin | 897 / 897 | 59,80 | 37,33 / 40,40 | 0 | non relevé |
+| Cour, nouvelle version | 898 / 898 | 59,86 | 16,85 / 24,62 | 768 | 17,39 / 25,12 |
+| Visée basse, sauts et tir avec recul | 897 / 898 | 59,83 | 15,91 / 17,84 | 871 | 16,44 / 18,64 |
+| Visée basse, cinq déplacements brefs avec saut | 900 / 900 | 60,00 | 15,41 / 16,16 | 900 | 16,02 / 16,97 |
+
+Toutes les latences du tableau portent uniquement sur les paires interpolées. Le premier délai inclut la génération et l’envoi de l’intermédiaire, le second inclut aussi le blocage de l’appel réel. Les deux excluent l’attente avant acquisition, le rendu du jeu et le balayage physique. Dans la cour, la médiane de l’horodatage WGC au début de l’appel réel passe de 43,93 à 22,33 ms. L’écart d’horloge à l’acquisition est signé et peut être négatif. Ces mesures ne déterminent pas le délai clavier-écran.
+
+**Preuve du 2×.** Pour chaque paire mesurée, le banc relève une inférence achevée, un intermédiaire accepté, un réel accepté et trois lignes centrales distinctes entre les deux réels et l’intermédiaire. Les relevés ponctuels de `GetFrameStatistics` permettent de retrouver les deux identifiants de présentation sur deux rafraîchissements consécutifs pour 836 paires dans la cour, 885 avec le tir et 899 lors des déplacements. Parmi elles, respectivement 732, 863 et 899 sont sous 20 ms au début de l’appel réel. Les paires non retrouvées restent indéterminées. Les statistiques Windows ne permettent pas de vérifier la qualité des interpolations ou la lumière émise par l’écran.
+
+**Mouvements.** Dans la cour, 18 des 32 paires classées rapides passent sous 20 ms, médiane 19,76 ms et p95 26,71 ms. Avec le tir, une coupure détectée entre 10 et 15 s force un réamorçage à 1×. Les trois tranches suivantes reviennent entièrement à 2×. Le contrôle strict signale cette série comme non concluante pour le 2× continu. Les deux autres séries de la nouvelle version satisfont le contrôle strict. Deux prises interrompues par un changement de focus et une prise interrompue par une assertion du banc sur le réamorçage sont exclues. Le banc reconnaît désormais cette entrée isolée comme réamorçage sans la compter parmi les paires. Les tests ne couvrent ni un match ni une rotation continue.
+
+**Choix de mise en œuvre.** Les envois synchronisés et le regroupement du mouvement avec le rendu ont d’abord donné 29,32 ms de médiane. Le calage sur les horodatages Windows et la prise en compte du dernier envoi signalé par DXGI réduisent ensuite les attentes. Une comparaison en priorité D3D12 haute, normale puis haute dans la cour donne 15,74, 18,03 et 18,11 ms de médiane. Le bénéfice de la priorité haute ne se reproduit pas. La version retenue conserve les files normales. Les essais suivants doivent inclure des rotations soutenues et une mesure indépendante de l’affichage.
+
+**Régressions.** Les 21 tests automatiques passent et les compilations Release avec et sans DLSS-G aboutissent. Avec Gate Run D3D12, les trois phases de 45 entrées chacune placent le focus sur la sortie, le jeu puis la sortie. À 50 %, chaque phase donne 90 envois en 2× fixe et 270 en 6× fixe, génération découplée active. Au milieu, le 2× donne 15,28 ms de médiane et 15,90 ms de p95. À pleine résolution et trois passes, le plafond adaptatif 6× avec budget de 20 ms produit le repli attendu à 1× sur les 135 entrées. Le lanceur privé de la build sans instrumentation détecte le moteur sur textures et le plafond 6× de SM86.
+
+<a id="finals-motion"></a>
+## THE FINALS · Délai en adaptatif et mouvements rapides
+
+**29 décembre 2026, essais locaux sur la RTX 4090.** Sur cinq sauts, une passe à 50 % donne **8,14 puis 9,90 ms** de délai médian, contre **17,51 ms** pour la révision `06a1d04` dans cette session. Ces séquences en 1080p interne sont restées à 1×. Les mesures sous charge confirment l’interpolation sur les mouvements plus lents. La médiane des groupes effectivement interpolés dépasse encore 20 ms.
+
+**Protocole.** THE FINALS, terrain d’entraînement individuel, clavier et souris dans le jeu. Pilote 621.01, SM86 dans le processus du banc, capture Windows de la fenêtre sans bordure en 4K, sortie 4K 60 Hz. [MFG adaptatif et génération découplée](DLSS-G.md) activés, plafond 6×, budget automatique sauf mention. Rendu spatial avec estimation par blocs. Le témoin utilise l’ancien moteur avec les mêmes chronomètres et le même seuil de mouvement rapide. Après chauffe, 5 s immobile puis 25 s avec cinq sauts ponctuels. Les mesures couvrent les 30 s. La charge varie entre essais. La [série précédente](#finals-adaptive) à 26,78 ms comprenait des intermédiaires et ne constitue pas un témoin à charge égale.
+
+| Calcul interne | Réelles + générées | Envois DXGI/s | Médiane / p95 (ms) | Part < 20 ms | Rapides interpolés / détectés |
+|---|---:|---:|---:|---:|---:|
+| 1080p · avant | 1 626 + 0 | 54,20 | 17,51 / 25,78 | 71,5 % | 0 / 35 |
+| 1080p · après | 1 766 + 0 | 58,86 | 8,14 / 21,22 | 92,6 % | 0 / 26 |
+| 1080p · répétition | 1 719 + 0 | 57,30 | 9,90 / 23,68 | 86,1 % | 0 / 29 |
+| 1440p · après | 1 210 + 24 | 41,13 | 25,07 / 32,11 | 13,1 % | 0 / 52 |
+| 4K · avant | 580 + 521 | 36,70 | 70,71 / 77,00 | 0 % | 44 / 49 |
+| 4K · après | 595 + 474 | 35,63 | 68,20 / 75,77 | 0 % | 0 / 53 |
+| 1080p · après, deux passes | 877 + 76 | 31,77 | 33,21 / 47,45 | 0,1 % | 0 / 60 |
+
+**Lecture des mesures.** Le délai part de l’acquisition de la texture et se termine au début de l’appel DXGI `Present` de l’image réelle. Il inclut l’attente des intermédiaires. Le banc compte les présentations acceptées. Ni le balayage, ni le temps de rendu du jeu, ni la latence clavier-écran ne sont mesurés. Les horodatages Windows devancent parfois l’acquisition d’environ 8 ms. Le banc conserve leur décalage signé séparément. Avec une sortie en cours à la limite du chronométrage, le nombre de présentations réelles peut différer d’une unité du nombre d’inférences achevées pendant l’intervalle.
+
+**Groupes interpolés.** Médianes de 41,71 ms en 1440p, 70,04 ms en 4K et 47,20 ms en 1080p à deux passes. Les lignes de pixels échantillonnées sont distinctes dans les 574 groupes interpolés de ces trois séries. Aucune interpolation sur les 165 paires rapides correspondantes, définies par le même seuil de changement de 0,040 avant et après. Le second critère d’activité a été vérifié sur une mire de bandes inversées donnant un changement nul et une activité de 0,5. Il n’a pas identifié de paire rapide supplémentaire sur ces trois séries. Cette protection écarte des synthèses risquées. Elle ne quantifie pas le nombre de défauts perceptibles. Le recul de l’arme déforme également le décor dans un essai du jeu seul, sans DLSS5IT.
+
+**Sauts et tir à la souris.** Avec le budget explicite de 20 ms à 50 %, 1 735 images réelles, aucun intermédiaire, 8,02 ms de médiane et 23,21 ms au p95. 1 547 images sur 1 735 sous 20 ms. Le budget ne borne pas la durée de l’inférence. Le témoin en budget automatique avec sauts et tir donne 16,93 ms et 1 672 images réelles. Deux passages automatiques de la nouvelle version avec tir ont chacun détecté une coupure et restent hors comparatif. Un avis sur le bureau avait aussi interrompu une tentative avant mesure. Le passage de diagnostic avec contrôle latéral a été écarté. Les séries du tableau vérifient le clic au centre et le focus dans le jeu.
+
+**Contrôles.** Le banc signale `ONE_TO_ONE` sur les séries 1080p à une passe. Sans `--expect-1x`, son code de retour est non nul car aucune interpolation ne peut être confirmée. Les séries 1440p, 4K et deux passes du tableau donnent `GENERATED`. Les traces locales restent dans `runs/ngx-motion-1229/`. Sur Gate Run, avec le jeu actif, trois passes 4K en adaptatif donnent 90 envois pour 45 entrées. Le 6× fixe découplé à 50 % donne 270 envois pour 45 entrées dans chacune des trois phases de focus. Les 21 tests de régression passent, dont 11 sur GPU.
+
+<a id="finals-adaptive"></a>
+## THE FINALS · MFG adaptatif et génération découplée
+
+**29 décembre 2026, essais locaux.** Avec les [deux réglages NVIDIA](DLSS-G.md), la priorité donnée aux images réelles tient le délai médian à **26,8 ms** en 1080p interne. Le meilleur débit mesuré à 2× fixe est de **52,1 envois/s**. Le 6× fixe reste coûteux en réactivité.
+
+**Protocole.** RTX 4090, pilote 621.01, Windows 11, SM86 R3, moteur DLSS-G 310.9.16.0 embarqué. Terrain d’entraînement individuel, plein écran sans bordure, capture Windows de la fenêtre du jeu et sortie en 3 840 × 2 160 à 60 Hz. Une passe DLSS5, échelle fixe, génération NGX sur textures. Le banc instrumenté de Live vérifie le focus et échantillonne les pixels. Chaque mesure inclut 5 s immobile puis 25 s avec des actions ponctuelles. Les séries fixes du tableau utilisent cinq sauts, les séries adaptatives des sauts et un tir à la souris avec recul. La scène évolue entre les essais. Aucun test en match ou en course continue.
+
+| Calcul interne et mode | Réelles + générées | Réelles/s | Envois DXGI/s | Médiane / p95 (ms) | Groupes avec chevauchement |
+|---|---:|---:|---:|---:|---:|
+| 1080p · 2× fixe, séquentiel | 638 + 638 | 21,27 | 42,53 | 44,44 / 57,46 | 0 / 638 |
+| 1080p · 2× fixe, découplé | 781 + 781 | 26,03 | 52,06 | 47,76 / 58,79 | 777 / 781 |
+| 1080p · 6× fixe, découplé | 288 + 1 440 | 9,60 | 57,60 | 111,61 / 124,01 | 288 / 288 |
+| 1080p · adaptatif, découplé, plafond 6× | 1 123 + 99 | 37,43 | 40,73 | 26,78 / 42,02 | 643 / 1 123 |
+| 4K · adaptatif, découplé, plafond 6× | 506 + 341 | 16,87 | 28,23 | 73,25 / 90,29 | 462 / 506 |
+
+**Définitions.** Chaque image réelle compte une capture distincte, une inférence terminée et un envoi accepté dans ces cinq séries. Le jeu avait le focus à chaque présentation réelle vérifiée. Le délai va de l’acquisition de la texture au début du `Present` de l’image réelle, intermédiaires précédents inclus. Le temps d’attente avant acquisition, le rendu du jeu et le balayage physique sont exclus. Les envois correspondent aux appels DXGI acceptés. Le nombre d’images visibles et la latence clavier-écran restent à mesurer.
+
+**Découplage.** À 2× fixe, +22,4 % d’envois et +3,3 ms de délai médian dans cette session. Le chevauchement mesure le temps commun à la préparation de la capture suivante et au traitement du groupe en sortie, attentes comprises. Sur les 777 groupes concernés, la médiane est de 8,98 ms. Cette mesure sur les threads ne démontre pas une exécution simultanée des noyaux GPU.
+
+**Décisions adaptatives.** Avec le budget automatique, le 1080p donne 1 024 groupes à 1× et 99 à 2×. Un seul intermédiaire dans les 5 s immobiles, puis 98 pendant les 25 s suivantes. En 4K, 204 groupes à 1×, 263 à 2× et 39 à 3×. Neuf intermédiaires prévus ont été écartés. Le pilote annonce `dynamic=0`. DLSS5IT choisit le facteur de chaque groupe.
+
+**Contrôle des images.** Pour chaque groupe interpolé, les échantillons de 512 pixels au centre des deux images réelles et de chaque intermédiaire diffèrent deux à deux. En adaptatif, même la paire la plus proche diffère d’au moins un niveau RVB moyen par composante dans 34 groupes sur 99 en 1080p et 99 sur 302 en 4K. Une différence peut aussi provenir du bruit. Ces chiffres ne mesurent ni la fidélité des contours ni la stabilité du HUD.
+
+**Deux séries écartées.** À 2× découplé avec tir, une coupure et une reprise sur 776 entrées. En adaptatif séquentiel, quatre coupures et trois reprises sur 1 343 entrées, avec un changement d’orientation de la caméra. Le banc les déclare `INCONCLUSIVE`. Les sept processus confirment SM 89, route SM86, zéro échec de création et une fermeture propre. Traces locales sous `runs/ngx-adaptive-1229/`.
+
+**Vérifications complémentaires sur Gate Run D3D12.** Sortie 4K 60 Hz, capture de fenêtre, trois phases de 45 entrées avec le focus successivement sur la sortie, le jeu et la sortie. À 6× fixe découplé et 50 %, l’acquisition tardive ramène le délai médian dans le jeu de 199 à 102 ms face au premier prototype parallèle, avec 270 envois. En 4K interne et trois passes, plafond 6×, le dernier contrôle donne dans le jeu 88 envois en adaptatif seul et 90 en ajoutant le découplage. À 20 ms de budget explicite, le moteur choisit 1× sur les 135 entrées des trois phases. Le délai médian de l’image réelle reste à 38,14 ms avec le focus dans le jeu. Le budget peut supprimer la génération sans accélérer le rendu déjà engagé.
+
+<a id="finals-ngx"></a>
+## THE FINALS · DLSS-G avec le clavier et la souris dans le jeu
+
+**29 décembre 2026, branche locale.** Le [chemin NGX sur textures](DLSS-G.md) conserve la génération lorsque THE FINALS a le focus. Le [témoin Streamline](#finals-sm86) donnait 900 présentations pour 900 entrées dans cette situation. La fenêtre de sortie reste au-dessus du jeu et laisse passer les clics. DLSS5IT ne relaie aucune commande au jeu.
+
+**Conditions.** RTX 4090, pilote 621.01, SM86 R3, moteur DLSS-G 310.9.16.0 fourni par l’extension. Plein écran sans bordure à 3 840 × 2 160 et 60 Hz. Capture Windows de la fenêtre du jeu, une passe neuronale à 1 920 × 1 080, sortie en 4K. Interpolation locale, Optical Flow matériel, stabilisation et comparaison désactivés. Le banc utilise le même moteur de rendu Live que le panneau. Le journal de chaque processus indique le moteur embarqué, SM 89, route SM86, zéro échec de création et une fermeture propre.
+
+**Mouvement sur le terrain d’entraînement.** Après chauffe, cinq secondes immobile face à la cour puis 25 secondes avec des actions ponctuelles. Sauts au clavier, tirs à la souris avec recul et rechargement selon les séries. Pas de partie publique, de course continue ni de test de visée prolongée. Le banc vérifie l’identité de la fenêtre, le focus clavier, la couverture plein écran et la cible du clic au centre. Les deux valeurs de délai mesurent l’intervalle entre l’acquisition de la texture et le début du `Present` de l’image réelle, en incluant les intermédiaires précédents. Elles excluent le délai du jeu, l’attente avant l’acquisition et l’affichage physique.
+
+| Série de 30 s | Entrées réelles | Intermédiaires | Envois DXGI/s | Inférences/s | Médiane / p95 (ms) | Coupures |
+|---|---:|---:|---:|---:|---:|---:|
+| 2×, sauts et tir | 641 | 641 | 42,73 | 21,37 | 44,74 / 55,94 | 0 |
+| 6×, sauts et tir | 265 | 1 325 | 53,00 | 8,83 | 110,00 / 125,11 | 0 |
+| 2×, contrôle des pixels, tir et rechargement | 627 | 623 | 41,60 | 20,90 | 45,49 / 59,11 | 2 |
+| 2×, contrôle des pixels, sauts seuls | 633 | 633 | 42,20 | 21,10 | 45,03 / 58,02 | 0 |
+| 6×, contrôle des pixels, sauts et tir | 266 | 1 330 | 53,20 | 8,87 | 110,40 / 124,45 | 0 |
+
+**Interprétation.** Toutes les entrées DLSS-G ont été soumises avec le focus dans le jeu. Aucun rejet DXGI. Le troisième passage reste non concluant selon le critère strict de continuité. Deux coupures de scène réinitialisent l’historique, avec deux images de réamorçage. La génération reprend ensuite. Les 1 248 envois comptés dans les groupes DLSS-G excluent les deux images de coupure, présentées seules. Les autres passages atteignent le facteur demandé sur chaque paire mesurée. Les envois réussis ne permettent pas de compter les rafraîchissements effectivement visibles.
+
+**Contrôle des intermédiaires.** Le [banc](../tests/fg_pixels.hpp) compare, avant présentation, une ligne centrale de 512 pixels RVB dans les deux images réelles et tous les intermédiaires. Les 266 groupes du dernier passage à 6× ont sept lignes différentes, les 633 groupes à 2× en ont trois. De faibles variations peuvent provenir du bruit. À 6×, la différence moyenne absolue entre les deux lignes les plus proches atteint au moins un niveau par composante dans 27 groupes, tous après la phase immobile. À 2× sur les sauts, ce seuil est atteint 78 fois. Les pixels restent en mémoire uniquement. Le contrôle distinct sur mire 960 × 540 vérifie la position d’un objet avançant de 24 pixels entre deux images. Les positions intermédiaires sont dans l’ordre et à moins de trois pixels de la trajectoire théorique sur 12 paires sur 12 par facteur, de 2× à 6× avec SM86 et à 2× sur le moteur standard.
+
+**Changement de facteur et de focus.** Sur THE FINALS avec le jeu actif, 45 entrées par palier donnent respectivement 90, 135, 180, 225 et 270 envois de 2× à 6×. Sur Gate Run D3D12, en capture de fenêtre comme en capture de moniteur, les trois phases sortie → jeu → sortie donnent chacune 270 envois pour 45 entrées à 6×, sans redémarrage en cours de phase. Un essai pendant le lancement de Steam a perdu la couverture de la fenêtre et a été écarté puis rejoué seul.
+
+**Limites observées.** À 6×, les bords du décor et de l’arme se déforment pendant les sauts. La cadence des images réelles est trop faible pour privilégier ce réglage sur l’écran 60 Hz. Pour la réactivité, commencer par [une passe à 50 % sans génération](LATENCE.md#finals-live-4090). Les résultats de la RTX 3080 Laptop concernent encore Streamline.
+
+**Contrôles annexes.** Les 21 tests CTest passent, dont 11 tests GPU. La compilation sans DLSS-G et le contrôle de l’interface avec sélection NVIDIA puis retour au mode local passent également. La copie de production lancée avec `DLSS5IT_SM86_ADA=1` indique `dlssg.path=ngx-textures max=6` et `dlssg.sm86_backend=1` avant fermeture.
+
+<a id="finals-sm86"></a>
+## THE FINALS · Témoin Streamline et focus sur RTX 4090
+
+**29 décembre 2026.** Sur le terrain d’entraînement, le MFG de DLSS5IT fonctionne aux cinq facteurs avec le focus clavier sur sa sortie. Quand le jeu reçoit le clavier, les 900 entrées soumises donnent 900 présentations au total. Le mod ne maintient donc pas la génération dans cette configuration de jeu.
+
+Le [banc externe](DLSS-G.md#mesurer-un-jeu-déjà-ouvert) capture la fenêtre de THE FINALS via Windows Graphics Capture. Le jeu reste en plein écran sans bordure à 3 840 × 2 160, DLAA Transformer, sans génération interne ni VSync, limite de fréquence à zéro dans la configuration. Même 4090, écran 60 Hz, pilote 621.01, Streamline 2.14.16, modèle 310.8.0.0 et SM86 R3 que pour [Gate Run](#sm86-4090-focus). Une seule passe DLSS5, interpolation locale coupée. Le moteur SM86 et les DLL de DLSS5IT restent hors du jeu. La caméra reste au point de départ du terrain face à la cour. Deux sessions distinctes ont servi aux essais.
+
+Après au moins 12 images de chauffe, chaque palier compte **45 entrées**. Les totaux de présentation par palier sont identiques en 4K et en 1080p internes. Le débit et le délai des deux dernières colonnes concernent uniquement les passages avec le focus sur la sortie, avec la 4K en premier. Le délai médian part de la texture acquise et s’arrête juste avant la présentation, préparation DLSS-G et attente Reflex comprises.
+
+| Facteur | Présentations, jeu actif | Présentations, sortie active | Inférences/s, 4K · 1080p | Délai médian, 4K · 1080p (ms) |
+|---|---:|---:|---:|---:|
+| 2× | 45 | 90 | 24,98 · 28,98 | 39,44 · 32,96 |
+| 3× | 45 | 135 | 19,98 · 19,97 | 49,97 · 49,74 |
+| 4× | 45 | 180 | 14,97 · 14,99 | 66,27 · 66,24 |
+| 5× | 45 | 225 | 12,01 · 12,01 | 82,37 · 80,86 |
+| 6× | 45 | 270 | 10,00 · 10,00 | 99,31 · 99,62 |
+
+- **Jeu actif.** Deux passages par définition, avec les soumissions maintenues dans le banc malgré la perte du focus de la sortie. Les débits obtenus sur les cinq paliers sont de 24,23 et 24,03 inférences/s en 4K, 59,43 et 59,65 en 1080p. Chacun des quatre journaux Streamline indique `DLSS-G disabled: window not focused`. Le compteur d’évaluations du moteur SM86 reste à zéro.
+- **Sortie active.** Un passage par définition. Sur 450 soumissions, les 450 retours indiquent exactement le facteur demandé, pour 1 800 présentations signalées. Le journal SM86 compte 843 évaluations par passage, chauffe comprise. Les essais préliminaires qui ont expiré avant acquisition du focus sont exclus. Le raccourci de démarrage du banc a permis d’activer la sortie dans la seconde session.
+- **Témoin avec la pause habituelle de Live.** À 6× et 1080p internes, avec le jeu actif, 45 entrées donnent 45 inférences et zéro soumission au générateur. La sortie ordinaire continue de fonctionner.
+- **Vérifications.** Les sept processus mesurés confirment SM86 sur l’architecture 89, le moteur embarqué, 71 noyaux reconnus et un arrêt propre. Aucun redémarrage, aucune coupure ni mesure de présentation invalide pendant les 31 phases retenues.
+
+À 6× avec la sortie active, le débit signalé atteint environ 60 présentations/s à partir de 10 inférences/s. Les compteurs ne prouvent ni le nombre d’images distinctes sur la dalle ni le délai souris-écran. La [comparaison Live sans SM86](LATENCE.md#finals-live-4090) mesure séparément les réglages utilisables en gardant le jeu actif. Les parties publiques, les mouvements rapides, la manette et la diffusion distante restent hors du périmètre.
+
+<a id="sm86-4090-focus"></a>
+## RTX 4090 · SM86 et focus du jeu en plein écran
+
+**28 décembre 2026.** Sur cette machine, la génération NVIDIA de 2× à 6× fonctionne quand la sortie reçoit le clavier. Quand le jeu reprend le focus, Streamline revient à une présentation par entrée, même si la sortie reste au-dessus du jeu et continue de soumettre les images. Les cinq facteurs reviennent au niveau demandé dès que la sortie récupère le focus.
+
+**Configuration.** Windows 11, RTX 4090, pilote 621.01, HAGS actif, écran 3 840 × 2 160 à 60 Hz. Streamline 2.14.16 et SM86 0.4.3-bugfix2 du kit R3, moteur DLSS fourni avec le mod, qualité, preset A, cinq images supplémentaires autorisées. Le journal de chaque essai Live confirme `actual_sm=89`, `router=sm86`, `image=ptx_sm86`, 71 noyaux reconnus et le moteur embarqué 310.9.16.0. Aucun échec de création et arrêt propre. Le SDK annonce `dynamic=1`. Les essais portent sur les facteurs fixes. Le [témoin sans SM86](DLSS-G.md#matériel-et-mesures-sans-mod) plafonne à 2×.
+
+**[Banc plein écran](../tests/native_fg_focus.cpp).** Gate Run D3D12 tourne en pilotage automatique dans son propre processus, en plein écran sans bordure. Live traite le flux en 4K avec une passe du modèle DLSS5 310.8.0.0 et sans interpolation locale. Deux séries indépendantes utilisent Windows Graphics Capture. La première capture le moniteur en excluant la sortie. La seconde capture directement la fenêtre du jeu en laissant la sortie visible à la diffusion. Le banc vérifie la fenêtre de premier plan, la fenêtre active et le focus clavier de Windows. Il vérifie aussi la couverture de l’écran, le statut toujours au-dessus de la sortie et le passage du clic au centre par `WindowFromPoint`.
+
+Chaque cellule compte les présentations signalées par `slDLSSGGetState` pour **45 entrées distinctes** après au moins 12 images de chauffe. Les deux captures donnent les mêmes totaux, indiqués ici **pour chaque capture**.
+
+| Facteur demandé | Focus sur DLSS5IT | Focus sur Gate Run | Retour à DLSS5IT |
+|---|---:|---:|---:|
+| 2× | 90 | 45 | 90 |
+| 3× | 135 | 45 | 135 |
+| 4× | 180 | 45 | 180 |
+| 5× | 225 | 45 | 225 |
+| 6× | 270 | 45 | 270 |
+
+- **Soumissions maintenues.** Sur les dix phases avec le jeu actif, 450 calculs neuronaux, 450 soumissions à DLSS-G et 450 présentations signalées. Aucune présentation supplémentaire. Le journal de Streamline indique `dlfgPresent.cpp:2549[shouldInterpolate] DLSS-G disabled: window not focused` aux cinq paliers de chaque série. Aucune mesure invalide.
+- **Transitions.** Aucun redémarrage pendant les 30 fenêtres de mesure. Le générateur a été réactivé une fois entre deux fenêtres de mesure à 6× sur le moniteur. Une répétition à 6× sans réactivation sur tout le cycle confirme 270 → 45 → 270. L’essai préliminaire où Windows a refusé la restitution du focus a été exclu. Gate Run autorise désormais son lanceur de test à reprendre le focus à la fin de la phase de jeu.
+- **Témoin avec la logique habituelle de Live.** À 6× sur le moniteur, 270 présentations signalées avant et après le passage au jeu. Pendant le jeu, Live suspend les soumissions à DLSS-G mais réalise bien 45 inférences sur 45 entrées. Le compteur DLSS-G reste alors à zéro et ne mesure pas la sortie ordinaire.
+- **Mire D3D12 indépendante en 960 × 540.** Après 20 images de chauffe, 90 entrées par facteur donnent respectivement 180, 270, 360, 450 et 540 présentations avec le focus, contre 90 à chaque palier sans focus. Aucune erreur. Le journal SM86 compte 1 648 évaluations avec le focus et aucune sans focus, chauffe comprise.
+
+À 6× avec le focus sur la sortie, les 45 entrées prennent environ 4,50 s, soit 10 inférences/s et 60 présentations signalées/s. Avec le focus sur le jeu, les mêmes 45 entrées prennent environ 0,76 s. Le multiplicateur ne mesure ni les images distinctes vues sur la dalle ni la latence des commandes. Ces essais couvrent un jeu de test sans bordure et le chemin de capture utilisé pour la diffusion. Le plein écran exclusif, les jeux commerciaux et une session réelle de diffusion restent à vérifier.
+
+<a id="r3-3080"></a>
+## RTX 3080 Laptop · R3 avec DLSS5 et SM86 en Live
+
+**Résultat du second passage.** Sur Orbit en 960 × 540, le [banc Live](../tests/native_fg_live.cpp) confirme les cinq facteurs fixes de 2× à 6× en partage GPU et en capture Windows. La source vise 30 images/s. Le traitement effectue une passe DLSS5 par entrée. L’interpolation locale reste à zéro. Chaque ligne représente 60 entrées par chemin après la chauffe.
+
+| Facteur | Partage GPU, inférences/s | Partage GPU, présentations/s | Capture Windows, inférences/s | Capture Windows, présentations/s | Présentations par chemin |
+|---|---:|---:|---:|---:|---:|
+| 2× | 29,93 | 59,85 | 29,97 | 59,95 | 120 |
+| 3× | 30,01 | 90,02 | 29,94 | 89,82 | 180 |
+| 4× | 30,01 | 120,04 | 30,07 | 120,30 | 240 |
+| 5× | 23,99 | 119,94 | 23,98 | 119,91 | 300 |
+| 6× | 20,00 | 120,00 | 19,97 | 119,80 | 360 |
+
+Les dix mesures cumulent 600 inférences et 2 400 présentations signalées par Streamline. Chacune des 600 entrées a atteint son facteur exact, sans erreur de présentation comptabilisée. Les témoins sans génération, exclus du cumul, ont traité 30 images chacun à 29,93 et 30,13 inférences/s. La mire isolée du même passage a aussi confirmé les cinq facteurs sur 90 entrées chacun.
+
+**Moteur identifié.** La dernière session de `native-fg-live.exe` dans le journal SM86 0.4.3-bugfix2 correspond aux deux séries du rapport. Les événements `runtime_redirect` et `install` confirment l’emploi du moteur DLSS-G fourni avec SM86, profil 310.9.16.0, sur la RTX 3080 Laptop. Le journal indique le préréglage A, le niveau `exact` et 71 noyaux correspondants sur 71. Les dix créations ont réussi et `fg_gate_exit` indique une fermeture propre. La première création prend 5,08 s selon `create_span_ms`, puis les neuf suivantes environ 64 à 181 ms. Ces durées de démarrage et de changement de mode sont distinctes de la latence par image.
+
+**Réglage conseillé pour cette scène.** À 4×, les deux captures traitent environ 30 images source/s pour 120 présentations/s. À 5× et 6×, la cadence d’entrée baisse à 24 puis 20 images/s sans hausse du débit de présentation. Le test ne mesure ni les images effectivement visibles ni la latence. Pour isoler la cause du plateau, relever la fréquence de l’écran et les délais de présentation, puis varier la cadence d’Orbit et la résolution. Le MFG dynamique est annoncé disponible et reste à tester.
+
+### Premier passage sur mire seule
+
+Le rapport combiné contient la même mesure que `diagnostic-mire-6x.txt`. Il s’agit d’un seul passage sur la mire D3D12 de 960 × 540. Le pilote 621.24 et la planification matérielle active sont identiques à R2. Le chargeur, le module SM86 et le plugin DLSS-G ont été détectés. Avec `extra_limit=5`, Streamline annonce cinq images supplémentaires et `dynamic=1`. Le [banc](../tests/native_fg_tests.cpp) demande uniquement des facteurs fixes.
+
+Après 20 images de chauffe par palier, les 90 entrées de chaque série ont toutes atteint le facteur demandé, sans erreur signalée. Les deux débits correspondent aux compteurs divisés par la durée de la même série.
+
+| Facteur fixe | Durée (s) | Entrées/s | Présentations signalées | Présentations/s |
+|---|---:|---:|---:|---:|
+| 2× | 3,09385 | 29,09 | 180 | 58,18 |
+| 3× | 3,09209 | 29,11 | 270 | 87,32 |
+| 4× | 3,08693 | 29,16 | 360 | 116,62 |
+| 5× | 3,71499 | 24,23 | 450 | 121,13 |
+| 6× | 4,45696 | 20,19 | 540 | 121,16 |
+
+Le passage de 5× à 6× n’ajoute que 0,03 présentation/s. À 4×, la mire conserve près de 30 entrées/s et atteint déjà 116,62 présentations/s. À 6×, la cadence d’entrée baisse de 30,7 % par rapport à 4×. La boucle vise 30 entrées/s et inclut l’attente de cadence. Ces mesures n’identifient pas la cause du plateau et ne mesurent ni la latence ni le balayage de l’écran.
+
+Lors de ce premier passage, le rapport indiquait `SKIPPED reason=missing_model` avant les deux captures. L’essai complet ci-dessus a ensuite validé Live avec le modèle présent.
+
+## Kit R3 · Contrôle de la mise à jour sur RTX 4090
+
+Le [banc combiné](DLSS-G.md) a été exécuté après extraction de la mise à jour dans une copie isolée du kit témoin sans extension SM86. La configuration autorisait cinq images supplémentaires. Le SDK en annonçait une seule. Le rapport a marqué les paliers de 3× à 6× `SKIPPED reason=runtime_limit` dans les trois séries. La boîte finale est restée ouverte jusqu’à sa fermeture.
+
+| Série à 2×, 960 × 540 | Entrées DLSS-G | Inférences DLSS5 | Présentations signalées | Mesures exactes | Erreurs |
+|---|---:|---:|---:|---:|---:|
+| Mire seule | 90 | 0 | 180 | 90 | 0 |
+| Orbit avec partage GPU | 60 | 60 | 120 | 60 | 0 |
+| Orbit avec capture Windows | 60 | 60 | 120 | 60 | 0 |
+
+Les deux témoins Live sans génération ont traité 30 images chacun. Aucune interpolation locale n’est intervenue. Sans modèle privé, la mire a confirmé 2× et Live a indiqué `missing_model` avec un bilan incomplet. Les 21 tests CTest passent, dont la protection contre un ancien rapport 6× et les [contrôles de compteurs](../tests/bench_tests.cpp) simulant des facteurs 2× à 6×.
+
+<a id="rtx-3080-laptop"></a>
+## RTX 3080 Laptop · Comparaison des rapports R2
+
+Les deux rapports fournis par le testeur identifient la même RTX 3080 Laptop de 8 Go, Windows 10.0.26300, le pilote 621.24 et la planification GPU accélérée active. Le [diagnostic autonome](DLSS-G.md) utilise Streamline 2.14.16 et une mire D3D12 de 960 × 540 au premier plan. Les 20 premières images de chauffe sont exclues.
+
+| Configuration | Chargeur SM86 | Module SM86 | Plugin Streamline DLSS-G | Résultat |
+|---|---|---|---|---|
+| Témoin sans extension | Absent | Absent | Absent au relevé | `UNAVAILABLE` avant la mire, erreur 6 |
+| SM86, une image supplémentaire demandée | Présent | Présent | Présent | `EXTRA_PRESENTS`, 180 présentations pour 90 entrées |
+
+Les 90 entrées mesurées ont chacune donné deux présentations selon Streamline, sans erreur. La durée de 3,09465 s correspond à 29,08 entrées/s et 58,16 présentations signalées/s. La mire vise 30 entrées/s. Cette mesure ne détermine ni le débit maximal ni la latence ni le nombre d’images visibles sur la dalle.
+
+Le rapport SM86 de R2 indique `extra_limit=1`, `max=2` et `dynamic=0`. La limite configurée entre dans le [calcul du maximum](../src/fg_compat.hpp). Le [passage R3](#r3-3080) a ensuite testé les facteurs fixes jusqu’à 6×.
+
+## Kit portable RTX 30 · Contrôle sur RTX 4090
+
+Le [kit de diagnostic](DLSS-G.md) décompressé dans un dossier isolé a identifié la RTX 4090 et son pilote puis signalé 180 présentations pour 90 entrées, sans erreur, sans jeu et sans modèle privé. Trois essais négatifs ont donné `UNAVAILABLE` tout en conservant l’identité du GPU dans le rapport. Les essais couvraient le SDK absent, la sélection de XeSS et une limite de six intermédiaires au lieu du maximum de cinq. Le contrôle 1080p avec Orbit et le modèle réel sur la 4090 reste à 120 présentations pour 60 entrées.
+
+Les [tests de sélection](../tests/bench_tests.cpp) couvrent les noms 3080 et 3080 Ti Laptop, le rejet de l’iGPU Intel, les multiplicateurs et les faux positifs de présentation. Le contrôle sur la 4090 utilise le kit témoin sans mod.
+
+## Prototype local NVIDIA DLSS-G
+
+[Commandes et mesures](DLSS-G.md) sur RTX 4090, Windows 11 et pilote 621.01. Le [test isolé](../tests/native_fg_tests.cpp) compare la sortie au premier plan et en arrière-plan. Le [test Live](../tests/native_fg_live.cpp) utilise Orbit à 30 i/s et le modèle réel. La capture Windows et le partage GPU donnent chacun 120 présentations signalées pour 60 images traitées en 960 × 540 puis 1 920 × 1 080. Le test vérifie la continuité des calculs neuronaux après la perte du focus. La mesure ne suit pas le balayage de la dalle.
+
+Le contrôle `--design-test` sélectionne successivement le 6× local, le 2× NVIDIA et de nouveau le 6× local sur le panneau compact. Les deux configurations de compilation, avec et sans `LENS_DLSSG`, passent les 20 tests CTest dont 11 sur GPU. Les essais de présentation avec focus restent séparés de CTest.
+
 <a id="version-1-4-1"></a>
 
 ## 1.4.1 · Chargement des modèles communautaires

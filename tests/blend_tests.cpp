@@ -324,6 +324,23 @@ void protectHud(Gpu& gpu, Blend& blend) {
             blend.show(raw.Get(),result.Get(),dst.Get(),gain,split,badge);
             require(gpu.read(dst.Get())==baseline,"HUD persisted after disabling protection");
         }
+        // Compare the post-NGX region copy to the exact shader mask, including
+        // overlap, a one-pixel corner, odd resized surfaces and no protection.
+        auto real=gpu.make(w,h,rgba);
+        gpu.upload(real.Get(),original);
+        auto generated=gpu.make(w,h,rgba,true);
+        const std::array masks{regions[0],regions[1],regions[2],HudRegion{.9999f,0,1,.0001f}};
+        blend.show(raw.Get(),result.Get(),dst.Get(),1.f,0.f);
+        const auto unprotected=gpu.read(dst.Get());
+        for (size_t n=0;n<=maxHudRegions;n++) {
+            const std::span<const HudRegion> active(masks.data(),n);
+            blend.show(raw.Get(),result.Get(),dst.Get(),1.f,0.f,0,active);
+            gpu.upload(generated.Get(),unprotected);
+            Blend::restoreHud(gpu.begin(),real.Get(),generated.Get(),active);
+            gpu.finish();
+            require(gpu.read(generated.Get())==gpu.read(dst.Get()),"Generated HUD differs from real mask");
+            require(gpu.read(real.Get())==original,"HUD copy mutated the real image");
+        }
         const auto show = [&](std::span<const HudRegion> r) {
             blend.show(raw.Get(),result.Get(),dst.Get(),1.f,0.f,0,r);
         };

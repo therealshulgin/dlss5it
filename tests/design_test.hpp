@@ -78,11 +78,24 @@ struct DesignTest {
             move(controls[offset/4]);
             io.AddMouseButtonEvent(0,offset%4==1);
         }
+#ifdef LENS_DLSSG
+        else if (frame>=146 && frame<186) {
+            const ImVec2 controls[]{p.mfgPoint,p.nativePoint,p.nativeParallelPoint,p.nativeAdaptivePoint,
+                                    p.budgetPoint,p.nativeParallelPoint,p.budgetPoint,p.nativeAdaptivePoint,
+                                    p.mfgPoint,p.sixPoint};
+            const auto offset=frame-146;
+            move(controls[offset/4]);
+            io.AddMouseButtonEvent(0,offset%4==1);
+        }
+#endif
         else move({1,1});
     }
     void check(Panel& p) {
         const auto& s=p.settings;
         if (frame==4 && p.state.busy) return;
+#ifdef LENS_DLSSG
+        if (frame==4 && !p.state.nativeReady && p.state.error.empty()) return;
+#endif
         if (frame==4 || frame==23) {
             p.renderer.screenshot(p.root/"local"/std::format("{}-{}.png",
                 frame==4 ? "rendu" : "hud",GetCurrentProcessId()));
@@ -148,6 +161,10 @@ struct DesignTest {
             p.settings.autoScale=p.settings.halfRate=true;
             p.settings.targetFps=120;
             p.settings.mfg=6;
+#ifdef LENS_DLSSG
+            p.settings.nativeMultiplier=2;
+            p.settings.nativeAdaptive=p.settings.nativeParallel=true;
+#endif
             p.settings.decoupled=true;
             p.settings.generationBudgetMs=8;
             p.hudIndex=1;
@@ -163,6 +180,9 @@ struct DesignTest {
             expected.mode=ViewMode::Track;
             expected.manual=p.lens.manualRect();
             if (saved.encode()!=expected.encode() || p.prefs.english || !p.modelPage || p.streaming ||
+#ifdef LENS_DLSSG
+                s.nativeMultiplier!=1 || s.nativeAdaptive || s.nativeParallel ||
+#endif
                 p.extreme || p.editHud || p.hudIndex || !s.effect || s.livePasses!=1 || !p.showStats ||
                 s.compareLive || s.referencePass || s.comparison!=Comparison{} ||
                 s.autoScale || s.halfRate || s.targetFps!=60 || s.mfg!=1 || s.decoupled || s.generationBudgetMs)
@@ -268,6 +288,44 @@ struct DesignTest {
             p.state.live=p.state.frozen=false;
             if (!p.decoupling()) throw std::runtime_error("Decoupling selection lost on resume");
             log<<"Compact decoupled rendering, Half Rate suspension, MFG budget on/off and sync fallback OK\n";
+#ifdef LENS_DLSSG
+            if (p.state.nativeMax>=2) {
+                ++frame;
+                return;
+            }
+        }
+        if (frame==153) {
+            if (s.nativeMultiplier!=2 || s.mfg!=6 || s.nativeAdaptive || s.nativeParallel)
+                throw std::runtime_error("NVIDIA 2x unavailable or local setting lost");
+            p.renderer.screenshot(p.root/"local"/std::format("dlssg-fr-{}.png",GetCurrentProcessId()));
+        }
+        if (frame==157 && (!s.nativeParallel || s.nativeAdaptive || !s.decoupled))
+            throw std::runtime_error("Independent NVIDIA generation switch failed");
+        if (frame==165) {
+            if (!s.nativeParallel || !s.nativeAdaptive || s.nativeMultiplier!=2 || s.generationBudgetMs!=20)
+                throw std::runtime_error("Adaptive NVIDIA budget unavailable");
+            p.renderer.screenshot(p.root/"local"/std::format("adaptive-fr-{}.png",GetCurrentProcessId()));
+            // Only write to this test's private preferences path.
+            p.persistence=true;
+            p.savePreferences(true);
+            p.persistence=false;
+            const auto& profile=p.prefs.profiles[p.prefs.slot].settings;
+            if (profile.nativeMultiplier!=1 || profile.nativeAdaptive || profile.nativeParallel ||
+                profile.mfg!=6 || profile.generationBudgetMs!=20)
+                throw std::runtime_error("Profile leaked NVIDIA session options or lost the MFG budget");
+        }
+        if (frame==169 && (s.nativeParallel || !s.nativeAdaptive || !s.decoupled))
+            throw std::runtime_error("Decoupled generation changed rendering or adaptive generation");
+        if (frame==177 && (s.nativeAdaptive || s.nativeParallel || s.generationBudgetMs || s.nativeMultiplier!=2))
+            throw std::runtime_error("Fixed NVIDIA generation not restored");
+        if (frame==185) {
+            if (s.nativeMultiplier!=1 || s.mfg!=6)
+                throw std::runtime_error("Switching back to local 6x failed");
+            log<<"NVIDIA 2x and local 6x selected independently\n";
+            log<<"Adaptive MFG, decoupled generation, budget and profile isolation OK\n";
+        }
+        if (frame==143 || frame==185) {
+#endif
             log<<"PASS\n";
             p.close=true;
         }

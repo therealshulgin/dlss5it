@@ -1,0 +1,21 @@
+f55fa91 | Windows x64 | MSVC | CPU
+probes/bleue/run.ps1 exit=0 | 16 observations conformes à bleue.txt
+probes/integration/run.py exit=0 | 2 builds, 4 budgets, 5 inventaires, 4 INI, préférences identiques
+probes/contre-bleu/run.ps1 exit=0
+
+B1 delay=11 nextBudget=20 slow_call=1 reset11=0 real=610 calls_1_10=6 calls_11_610=600 interpolated_11_610=600
+B1 delay=12 nextBudget=20 slow_call=1 reset11=0 real=610 calls_1_10=1 calls_11_610=0 interpolated_11_610=0
+B1 delay=12 nextBudget=21 slow_call=1 reset11=0 real=610 calls_1_10=1 calls_11_610=599 interpolated_11_610=599
+B2 index=150 diff=0.75 above_idle_25s=750 distinct_30s=1 distinct_25s=0 result=INCONCLUSIVE accepted=0
+B2 index=150 diff=1 above_idle_25s=750 distinct_30s=1 distinct_25s=0 result=GENERATED accepted=1
+B2 index=151 diff=1 above_idle_25s=750 distinct_30s=1 distinct_25s=1 result=GENERATED accepted=1
+B2 index=151 diff=1 above_idle_25s=0 distinct_30s=1 distinct_25s=1 result=GENERATED accepted=1
+B3 one_observation_repeated real=1 mid=0 adjacent=0
+producer=14 output=4 accepted=30 frameSample=18 status=14 p95=14 scale=1
+producer=14.25 output=3.75 accepted=30 frameSample=18 status=14.25 p95=14.25 scale=0.875
+optIn=0 firstPnP=5090 selectedDXGI=4090 requestSM86=0
+optIn=0 firstPnP=4090 selectedDXGI=5090 requestSM86=0
+PnP=4090 optIn=0 SM86=inactive extraReported=3 ini=disabled maxFactor=4
+PnP=4090 optIn=0 SM86=inactive extraReported=3 ini=cap2 maxFactor=3
+PnP=4090 optIn=0 SM86=inactive extraReported=3 ini=cap5 maxFactor=4
+PnP=4090 optIn=0 SM86=inactive extraReported=3 ini=invalid error=Invalid SM86 configuration

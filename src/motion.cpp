@@ -25,24 +25,30 @@ SamplerState linearClamp : register(s0);
 
 // A single group compares 256 patches of the raw images, with 4x4 taps per
 // patch. Average before taking the absolute value to tolerate local motion.
-groupshared float change[256];
+groupshared float2 change[256];
 [numthreads(16, 16, 1)]
 void detect(uint3 id : SV_GroupThreadID, uint index : SV_GroupIndex) {
     float3 delta = 0;
+    float activity = 0;
     [unroll] for (int j = 0; j < 4; ++j) {
         [unroll] for (int i = 0; i < 4; ++i) {
             float2 uv = (id.xy * 4 + float2(i, j) + 0.5) / 64;
-            delta += current.SampleLevel(linearClamp, uv, 0).rgb -
-                      previous.SampleLevel(linearClamp, uv, 0).rgb;
+            float3 d = current.SampleLevel(linearClamp, uv, 0).rgb -
+                       previous.SampleLevel(linearClamp, uv, 0).rgb;
+            delta += d;
+            activity += max(max(abs(d.r), abs(d.g)), abs(d.b));
         }
     }
     delta = abs(delta);
-    change[index] = max(max(delta.r, delta.g), delta.b) / 16;
+    change[index] = float2(max(max(delta.r, delta.g), delta.b), activity) / 16;
     [unroll] for (uint stride = 128; stride; stride /= 2) {
         GroupMemoryBarrierWithGroupSync();
         if (index < stride) change[index] += change[index + stride];
     }
-    if (index == 0) score[0] = change[0] / 256;
+    if (index == 0) {
+        score[0] = change[0].x / 256;
+        score[1] = saturate(change[0].y / 256);
+    }
 }
 
 // All candidates read the same cache, independent of the capture resolution.
@@ -129,14 +135,15 @@ void validate(ID3D12Resource* raw, unsigned width, unsigned height) {
         throw std::invalid_argument("Motion requires single-sample SDR RGBA8 or BGRA8");
 }
 
-// One scalar crosses to the CPU before choosing the DLSSNR.Reset flag.
-Texture scalar(ID3D12Device* device, bool cpu) {
+// Read the cut score and activity together on the existing fence.
+using Scores = float[2];
+Texture scoreBuffer(ID3D12Device* device, bool cpu) {
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = cpu ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_DEFAULT;
     heap.CreationNodeMask = heap.VisibleNodeMask = 1;
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = sizeof(float);
+    desc.Width = sizeof(Scores);
     desc.Height = desc.SampleDesc.Count = 1;
     desc.DepthOrArraySize = desc.MipLevels = 1;
     desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
@@ -156,9 +163,10 @@ struct Motion::Impl {
     ComPtr<ID3D12PipelineState> detect, match;
     Texture previous, vectors, score, readback;
     unsigned width = 0, height = 0;
+    uint64_t pendingScore=0;
 
     Impl(Gpu& g, bool pair) : gpu(g), paired(pair),
-        score(scalar(g.device(), false)), readback(scalar(g.device(), true)) {
+        score(scoreBuffer(g.device(), false)), readback(scoreBuffer(g.device(), true)) {
         auto* device = gpu.device();
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -205,7 +213,8 @@ struct Motion::Impl {
     }
 
     MotionResult analyze(ID3D12Resource* raw, unsigned w, unsigned h, bool reset, bool estimate,
-                         ID3D12Resource* anchor = nullptr) {
+                         ID3D12Resource* anchor = nullptr,ID3D12GraphicsCommandList* batch = nullptr) {
+        pendingScore=0;
         const auto d = raw->GetDesc();
         if (!anchor && (!previous || previous->GetDesc().Width != d.Width || previous->GetDesc().Height != d.Height ||
             previous->GetDesc().Format != d.Format)) {
@@ -232,7 +241,7 @@ struct Motion::Impl {
         view.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
         device->CreateUnorderedAccessView(vectors.Get(), nullptr, &view, slot);
 
-        auto* cmd = gpu.begin();
+        auto* cmd = batch ? batch : gpu.begin();
         if (!reset) {
             ID3D12DescriptorHeap* heaps[] = {slots.Get()};
             cmd->SetDescriptorHeaps(1, heaps);
@@ -251,7 +260,7 @@ struct Motion::Impl {
                 transition(cmd, vectors.Get(), write, idle);
             }
             transition(cmd, score.Get(), write, from);
-            cmd->CopyBufferRegion(readback.Get(), 0, score.Get(), 0, sizeof(float));
+            cmd->CopyBufferRegion(readback.Get(), 0, score.Get(), 0, sizeof(Scores));
             transition(cmd, score.Get(), from, idle);
         }
         if (anchor) {
@@ -264,17 +273,28 @@ struct Motion::Impl {
             transition(cmd, previous.Get(), to, idle);
             transition(cmd, raw, from, idle);
         }
-        MotionResult result;
-        result.ms = gpu.finish();
-        if (!reset) {
-            const D3D12_RANGE readRange{0, sizeof(float)}, noWrites{};
-            void* ptr = nullptr;
-            check(readback->Map(0, &readRange, &ptr), "read score");
-            std::memcpy(&result.score, ptr, sizeof(float));
-            readback->Unmap(0, &noWrites);
-            result.cut = result.score >= cutThreshold;
-            if (estimate && !result.cut) result.vectors = vectors.Get();
+        if (batch) {
+            pendingScore=gpu.submissions()+1;
+            return {vectors.Get()};
         }
+        const double elapsed=gpu.finish();
+        auto result=reset ? MotionResult{} : resolve(estimate);
+        result.ms=elapsed;
+        return result;
+    }
+
+    MotionResult resolve(bool estimate) const {
+        MotionResult result;
+        const D3D12_RANGE readRange{0, sizeof(Scores)}, noWrites{};
+        void* ptr = nullptr;
+        check(readback->Map(0, &readRange, &ptr), "read score");
+        Scores values;
+        std::memcpy(values, ptr, sizeof(values));
+        readback->Unmap(0, &noWrites);
+        result.score = values[0];
+        result.activity = values[1];
+        result.cut = result.score >= cutThreshold;
+        if (estimate && !result.cut) result.vectors = vectors.Get();
         return result;
     }
 };
@@ -297,8 +317,29 @@ MotionResult Motion::analyzePair(ID3D12Resource* anchor, ID3D12Resource* raw, un
     return impl_->analyze(raw,width,height,false,true,anchor);
 }
 
+bool Motion::canAppend(ID3D12Resource* raw,unsigned w,unsigned h) const {
+    if (!raw || !impl_ || impl_->paired || !impl_->previous || !impl_->vectors ||
+        w!=impl_->width || h!=impl_->height) return false;
+    const auto d=raw->GetDesc(),old=impl_->previous->GetDesc();
+    return d.Width==old.Width && d.Height==old.Height && d.Format==old.Format;
+}
+
+ID3D12Resource* Motion::append(ID3D12GraphicsCommandList* batch,ID3D12Resource* raw) {
+    if (!batch || !impl_ || !canAppend(raw,impl_->width,impl_->height))
+        throw std::logic_error("Motion history must be seeded before batching");
+    return impl_->analyze(raw,impl_->width,impl_->height,false,true,nullptr,batch).vectors;
+}
+
+MotionResult Motion::resolve() {
+    if (!impl_ || !impl_->pendingScore || gpu_.submissions()!=impl_->pendingScore || !gpu_.retired())
+        throw std::logic_error("Expected a completed motion batch");
+    impl_->pendingScore=0;
+    return impl_->resolve(true);
+}
+
 void Motion::clear() {
     if (impl_) {
+        impl_->pendingScore=0;
         impl_->previous.Reset();
         impl_->vectors.Reset();
     }

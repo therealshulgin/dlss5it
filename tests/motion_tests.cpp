@@ -103,7 +103,8 @@ void anchorTests(Gpu& gpu, const Image& base, bool optical, bool quality) {
     motion.clear();
     match(0,0,1);
     const auto still=motion.analyze(anchor.Get(),anchor.Get(),base.width,base.height,optical,quality);
-    require(still.vectors && !still.cut && still.score==0,"Invalid aliasing of identical endpoints");
+    require(still.vectors && !still.cut && still.score==0 && still.activity==0,
+            "Invalid aliasing of identical endpoints");
     const auto resized=gpu.make(base.width-1,base.height,bgra);
     const auto before=gpu.submissions();
     for (auto* bad : {resized.Get(),static_cast<ID3D12Resource*>(nullptr)}) {
@@ -115,6 +116,61 @@ void anchorTests(Gpu& gpu, const Image& base, bool optical, bool quality) {
     require(gpu.submissions()==before,"Invalid endpoints submitted work");
     require(gpu.read(anchor.Get())==original,"Anchor capture was overwritten");
     std::cout << std::format("Anchor motion, cut, resize and reset OK (optical={}, quality={})\n",optical,quality);
+}
+
+void activityTests(Gpu& gpu) {
+    // At 512 x 384 each tap is centered inside an 8-pixel stripe. A shift
+    // swaps red and black on half the image. Every 4x4 patch still averages
+    // to the same color. The absolute per-tap activity must remain 0.5.
+    constexpr unsigned w=512,h=384;
+    Image base{w,h,std::vector<uint8_t>(4*w*h,0)};
+    for (unsigned y=0;y<h/2;++y)
+        for (unsigned x=0;x<w;++x) base.rgba[4*(y*w+x)]=(x/8)%2 ? 255 : 0;
+    auto raw=gpu.make(w,h,bgra);
+    auto verify=[&](auto& analyzer,unsigned submissions) {
+        upload(gpu,raw,base);
+        const auto first=analyzer.analyze(raw.Get(),w,h,true,true);
+        require(first.activity==0 && !first.cut,"Activity leaked across reset");
+        upload(gpu,raw,shifted(base,8,0));
+        const auto before=gpu.submissions();
+        const auto moved=analyzer.analyze(raw.Get(),w,h,false,true);
+        require(gpu.submissions()-before==submissions,"Activity added GPU work submissions");
+        require(!moved.cut && moved.vectors && moved.score<1e-5f,"Stripe swap mistaken for cut");
+        require(std::abs(moved.activity-.5f)<1e-5f,"Missing or incorrectly normalized activity");
+        const auto same=analyzer.analyze(raw.Get(),w,h,false,true);
+        require(same.activity==0 && !same.cut,"Activity retained on a still frame");
+    };
+    Motion blocks(gpu);
+    verify(blocks,1);
+    require(blocks.canAppend(raw.Get(),w,h) && !blocks.canAppend(raw.Get(),w/2,h/2),
+            "Motion batching history mismatch");
+    auto append=[&] {
+        const auto count=gpu.submissions();
+        auto* list=gpu.begin();
+        auto* field=blocks.append(list,raw.Get());
+        bool guarded=false;
+        try { (void)blocks.resolve(); } catch (const std::logic_error&) { guarded=true; }
+        require(guarded && field && count==gpu.submissions(),"Motion completed before the owning fence");
+        gpu.finish();
+        const auto result=blocks.resolve();
+        try { (void)blocks.resolve(); } catch (const std::logic_error&) { return result; }
+        throw std::logic_error("Batched motion returned a stale score twice");
+    };
+    upload(gpu,raw,base);
+    const auto batched=append();
+    require(batched.vectors && !batched.cut && batched.score<1e-5f && std::abs(batched.activity-.5f)<1e-5f,
+            "Batched motion readback mismatch");
+    upload(gpu,raw,{w,h,std::vector<uint8_t>(4*w*h,255)});
+    const auto cut=append();
+    require(!cut.vectors && cut.cut && cut.score>.5f,"Batched motion missed cut");
+    const auto still=append();
+    require(still.vectors && !still.cut && still.activity==0,"Batched motion retained pre-cut history");
+    blocks.clear();
+    require(!blocks.canAppend(raw.Get(),w,h),"Motion batching retained previous frame after clear");
+#ifdef LENS_OPTICAL
+    OpticalFlow optical(gpu);
+    verify(optical,2);
+#endif
 }
 
 void vectorTests(Gpu& gpu, Motion& motion) {
@@ -161,13 +217,14 @@ void vectorTests(Gpu& gpu, Motion& motion) {
     // Cut detection is also needed by feedback with zero vectors.
     upload(gpu,raw,{w,h,std::vector<uint8_t>(4*w*h,255)});
     const auto cut = motion.analyze(raw.Get(),w/2,h/2,false,false);
-    require(cut.cut && !cut.vectors, "Bright cut missed");
+    require(cut.cut && !cut.vectors && cut.activity>=.16f && cut.activity<=1.f, "Bright cut missed");
     const auto still = motion.analyze(raw.Get(),w/2,h/2,false,false);
     require(!still.cut && !still.vectors && still.score==0, "Previous shot retained after cut");
     const auto resize = motion.analyze(raw.Get(),w,h,false,true);
     require(!resize.vectors, "Vectors retained after resize");
     motion.clear();
     require(!motion.analyze(raw.Get(),w,h,false,true).vectors,"History retained after clear");
+    activityTests(gpu);
     std::cout << "Cut, static frame, reset and resize OK\n";
 }
 

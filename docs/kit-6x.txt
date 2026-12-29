@@ -1,0 +1,66 @@
+DLSS5IT · R3 · Essai DLSS5 et génération d’images de 2× à 6×
+Windows x64 · Prototype local pour le portable RTX 3080
+
+Installation
+
+Fermez DLSS5IT et conservez le journal du dernier essai si nécessaire.
+
+• Mise à jour du kit SM86 existant
+  Décompressez l’archive de mise à jour dans le dossier SM86, au même
+  niveau que version.dll. Remplacez les sept fichiers. Si vous avez
+  personnalisé dlssg_sm86.ini, sauvegardez-le avant l’extraction.
+• Kit complet
+  Extrayez tout le ZIP dans un nouveau dossier accessible en écriture.
+  Ouvrez le dossier SM86. Il contient l’extension communautaire
+  dlssg_for_sm86 0.4.3-bugfix2, qui exécute du code tiers dans le processus.
+  Utilisez ce kit séparément du témoin et de vos jeux.
+
+Ajoutez votre propre modèle compatible à cet emplacement
+  SM86\local\model\nvngx_dlssnr.dll
+Créez les sous-dossiers si nécessaire. Le modèle privé est exclu des ZIP.
+Gardez le nom exact du fichier et laissez en place les autres DLL.
+
+Un seul lancement
+
+1. Double-cliquez sur native-fg-live.exe dans le dossier SM86.
+2. Laissez les fenêtres de test au premier plan jusqu’au résultat.
+   La mire se ferme puis Orbit s’ouvre automatiquement. Le démarrage
+   du modèle peut prendre quelques secondes. Ne lancez pas de jeu.
+3. Conservez diagnostic-6x.txt dans ce même dossier. Ce rapport contient
+   les trois séries. Joignez aussi dlssg_sm86\logs\dlssg_sm86.log s’il
+   existe pour vérifier le moteur utilisé. Sauvegardez-les avant un
+   nouvel essai. Les rapports R3 sont réécrits à chaque lancement.
+
+Résultats
+
+La mire seule teste le générateur sans modèle privé. Ensuite, Orbit vise
+30 images/s en 960 × 540. Le banc Live applique une passe DLSS5, d’abord
+en partage GPU puis en capture Windows. Chaque série commence avec le
+modèle seul puis parcourt les facteurs proposés par Streamline, de 2× à
+6×. L’interpolation locale de DLSS5IT reste désactivée.
+
+• runtime_extra_max indique le maximum d’images supplémentaires annoncé
+  par Streamline. Le fichier INI autorise cinq images supplémentaires.
+• CONFIRMED indique que le compteur a atteint le facteur demandé sur au
+  moins 90 % des entrées soumises, sans erreur de présentation relevée.
+• SKIPPED indique un palier indisponible ou un prérequis manquant.
+• INCONCLUSIVE signale une mesure insuffisante ou interrompue.
+• En fin de rapport, live_6x_both=1 confirme la mesure à 6× en Live
+  sur les deux chemins. Les compteurs ne mesurent ni la latence ni
+  les images effectivement visibles sur la dalle.
+
+Si le modèle manque, la mire reste utilisable. Ajoutez le modèle puis
+relancez native-fg-live.exe pour les deux séries Live.
+Pour ne lancer que la mire, utilisez native-fg-tests.exe.
+
+Essai manuel
+
+Ouvrez DLSS5IT.exe puis Direct → Rendu → Génération d’images.
+Sélectionnez SM86 DLSS-G 6× si le facteur est proposé. Ouvrez la sortie
+et cliquez sur Activer la sortie. Le jeu peut perdre le focus clavier.
+Pour rétablir le plafond de 2×, fermez les programmes du kit puis remettez
+MaxGeneratedFrames=1 sous [FrameGeneration] dans dlssg_sm86.ini.
+
+Extension et licences
+https://github.com/sdli1995/dlssg_for_sm86/releases/tag/0.4.3-bugfix2
+LICENSE-SM86.md et THIRD_PARTY_NOTICES.txt dans le kit complet.

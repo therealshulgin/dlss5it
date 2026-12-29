@@ -1,5 +1,6 @@
-#include "adaptive_scale.hpp"
+#include "frame_costs.hpp"
 #include "cadence.hpp"
+#include "native_cadence.hpp"
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -8,6 +9,53 @@
 namespace {
 void check(bool good,const char* why) {
     if (!good) throw std::runtime_error(why);
+}
+void checkFrameCosts() {
+    // At 60 fps the adaptation threshold is 14 ms. Splitting work across
+    // queues must not turn a costly group into an apparently cheap one.
+    for (double producer:{10.,14.,14.25,15.,18.}) {
+        lens::FrameCosts costs;
+        lens::AdaptiveScale scale;
+        scale.reset(1.f,60);
+        lens::Status status{};
+        for (int i=0;i<30;i++) {
+            lens::FrameSample f{};
+            f.presented=true;
+            f.frameMs=25;
+            f.gpuMs=producer;
+            costs.complete(status,scale,f,18.-producer,1000./30,i==0);
+            check(f.gpuMs==18 && status.gpuMs==18 && status.p95==18 && status.frameMs==25,
+                  "missing or duplicated output cost");
+        }
+        check(scale.scale()==.875f,"split GPU work did not lower scale");
+        lens::FrameSample bad{};
+        bad.gpuMs=101;
+        for (int i=0;i<30;i++) {
+            bad.interrupted=i%2==0;
+            bad.presented=bad.interrupted;
+            costs.complete(status,scale,bad,0,1000./30,false);
+        }
+        check(status.p95==18 && status.gpuMs==18 && scale.scale()==.875f,
+              "rejected or interrupted presentation counted");
+        for (int i=1;i<=270;i++) {
+            lens::FrameSample f{};
+            f.gpuMs=i;
+            f.presented=true;
+            costs.complete(status,scale,f,0,0,i==1);
+            if (i==1) check(status.p95==1,"old source in cost window");
+        }
+        check(status.p95==258 && scale.scale()==.875f,"rolling window or ineligible group");
+        scale.reset(1.f,60);
+        for (int i=0;i<30;i++) {
+            lens::FrameSample f{};
+            f.presented=true;
+            f.gpuMs=5;
+            f.neuralQueueMs=8;
+            costs.complete(status,scale,f,5,1000./30,i==0);
+        }
+        check(status.gpuMs==10 && status.p95==10 && scale.scale()==.875f,
+              "detached work should affect scale and retain a separate column");
+    }
 }
 void checkScale() {
     lens::AdaptiveScale a;
@@ -127,6 +175,118 @@ void checkLatencyBudget() {
         check(c.next(6,100.,50.,200.,0.,5.,invalid).frames==1 && c.period==0,"invalid latency cap");
     }
 }
+void checkNativeCadence() {
+    using lens::NativeCadence;
+    using lens::pairAdjustmentMs;
+    check(pairAdjustmentMs(16,32,8)==0 && pairAdjustmentMs(16,16,-8)==0,
+          "fixed pair stays centered with signed WGC stamps");
+    check(pairAdjustmentMs(16,16,1)==2 && pairAdjustmentMs(16,48,-1)==-2 &&
+          pairAdjustmentMs(16,32,7)==.5 && pairAdjustmentMs(16,32,-7)==-.5,
+          "fixed pair bounded phase correction");
+    for (double interval : {0.,10.,20.,40.,64.,std::numeric_limits<double>::quiet_NaN()})
+        check(pairAdjustmentMs(16,interval,4)==0,"ignore unrelated capture cadence");
+    check(pairAdjustmentMs(16,16,-35)==0 && pairAdjustmentMs(16,16,35)==0 &&
+          pairAdjustmentMs(16,16,std::numeric_limits<double>::infinity())==0 &&
+          pairAdjustmentMs(0,16,1)==0,"ignore invalid timing on fixed pairs");
+    // At 100 Hz each slot is 10 ms. Demand a stable producer before ramping up.
+    NativeCadence c;
+    auto plan=[&](double cost=2.,double change=0.,double age=0.,int budget=0,unsigned cap=6) {
+        return c.next(cap,100.,60.,0.,5.,age,cost,change,budget);
+    };
+    for (unsigned level=1;level<=6;++level) {
+        c={};
+        auto step=[&] { return c.next(6,100.,10.*level,0.,5.,5.,2.,0.,0).factor; };
+        check(step()==1 && step()==1 && step()==level,"native ramp or steady factor");
+        for (unsigned cap=6;cap>=2;--cap)
+            check(c.next(cap,100.,10.*level,0.,5.,5.,2.,0.,0).factor==std::min(level,cap),
+                  "native ceiling reduction delayed");
+    }
+
+    c={};
+    check(plan().factor==1 && plan().factor==1 && plan().factor==6,"native initial ramp");
+    check(plan(13.).factor==6 && plan().factor==6,"native isolated overload changed factor");
+    check(plan(13.).factor==6 && plan(13.).factor==5,"native persistent overload ignored");
+    check(plan().factor==5 && plan().factor==5 && plan().factor==6,"native premature recovery");
+    check(plan(2.,.024f).factor==6 && plan(2.,.025f).factor==2 && plan(2.,.039f).factor==2 &&
+          plan(2.,.04f).factor==1 && plan(2.,.11f).factor==1,"native rapid motion bypass");
+    check(plan().factor==1 && plan(2.,.035f).factor==1 && plan().factor==1 &&
+          plan().factor==1 && plan().factor==6,"native rapid motion recovery");
+    auto texture=[&](double activity){ return c.next(6,100.,60.,0.,5.,0.,2.,0.,0,activity); };
+    check(texture(.055f).factor==2 && texture(.085f).factor==1 && texture(.06).factor==1 &&
+          texture(0.).factor==1 && texture(0.).factor==1 && texture(.001).factor==6,
+          "native fine texture cancellation or recovery");
+    const auto automatic=plan();
+    check(automatic.allowanceMs>50. && automatic.allowanceMs<=95.,"native automatic budget");
+    check(plan(2.,0.,0.,2).allowanceMs==8. && plan(2.,0.,0.,250).allowanceMs==100.,
+          "native explicit budget range");
+    check(plan(2.,0.,4.,25).factor==3 && plan(2.,0.,5.,25).factor==2 &&
+          plan(2.,0.,25.,25).factor==1 && plan().factor==6,"native deadline reserved no copy time");
+    check(plan(40.,0.,5.,30).factor==1,"native generation cost exceeded deadline");
+
+    // Use one controller across display changes. Each switch must clear history.
+    for (auto [hz,expected] : {std::pair{20.,1u},{59.94,3u},{120.,6u},{60.,3u},{1000.,6u}}) {
+        auto step=[&] { return c.next(6,hz,50.,0.,5.,5.,2.,0.,0).factor; };
+        check(step()==1 && step()==1 && step()==expected,"native cadence retained a previous refresh");
+    }
+    // Six elapsed slots with five missing captures still describe a fast source.
+    c={};
+    for (int i=0;i<30;++i)
+        check(c.next(6,100.,60.,5.,5.,5.,2.,0.,0).factor==1,"native dropped captures fed back into demand");
+    for (int i=0;i<80;++i) c.next(6,100.,60.,5.,30.,30.,2.,0.,60);
+    check(c.next(6,100.,60.,5.,30.,30.,2.,0.,60).factor==3,"native producer cost ignored");
+    check(c.next(6,100.,60.,5.,30.,30.,2.,0.,0).factor==2,"native automatic budget ignored producer age");
+
+    // Bad observations must bypass and erase both the level and the pending ramp.
+    auto invalid=[&](NativeCadence::Plan bad) {
+        check(bad.factor==1 && bad.allowanceMs==0.,"native invalid sample accepted");
+        check(plan().factor==1 && plan().factor==1 && plan().factor==6,"native reset kept history");
+    };
+    for (unsigned cap : {0u,1u,7u}) invalid(plan(2.,0.,0.,0,cap));
+    invalid(plan(2.,0.,0.,-1));
+    for (double hz : {19.,1001.}) invalid(c.next(6,hz,60.,0.,5.,5.,2.,0.,0));
+    for (double dt : {0.,251.}) invalid(c.next(6,100.,dt,0.,5.,5.,2.,0.,0));
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity(),-1.}) {
+        invalid(c.next(6,bad,60.,0.,5.,5.,2.,0.,0));
+        invalid(c.next(6,100.,bad,0.,5.,5.,2.,0.,0));
+        invalid(c.next(6,100.,60.,bad,5.,5.,2.,0.,0));
+        invalid(c.next(6,100.,60.,0.,bad,5.,2.,0.,0));
+        invalid(plan(2.,0.,bad));
+        invalid(plan(bad));
+        invalid(plan(2.,bad));
+        invalid(texture(bad));
+    }
+}
+
+void checkNativeRetryLimits() {
+    // At 100 Hz with a 10 ms age a 21 ms budget leaves room for 2x.
+    // An expired 35 ms cost may not override any other limit.
+    lens::NativeCadence cadence;
+    auto plan=[&](double dt,int budget,double change,double activity) {
+        return cadence.next(6,100.,dt,0.,10.,10.,35.,change,budget,activity);
+    };
+    auto blocked=[&](double dt,int budget,double change,double activity) {
+        cadence={};
+        for (int i=0;i<600;++i) {
+            const auto p=plan(dt,budget,change,activity);
+            check(p.factor==1 && !p.expireCost,"adaptive retry bypassed a hard limit");
+        }
+    };
+    blocked(10.,21,0.,0.); // source already fills this display
+    blocked(30.,20,0.,0.); // no slot after the copy guard
+    blocked(30.,21,.05,0.);
+    blocked(30.,21,0.,.09);
+    for (int i=0;i<2;++i)
+        check(plan(30.,21,0.,0.).factor==1,"retry during rapid motion recovery");
+    for (int i=0;i<16;++i)
+        check(plan(30.,21,0.,0.).factor==1,"retry before 500 ms of eligible input");
+    const auto probe=plan(30.,21,0.,0.);
+    check(probe.factor==2 && probe.expireCost,"retry did not start at 2x");
+    // Ignore the old cost on the first measured frame after re-priming,
+    // including when the ceiling would normally allow more than 2x.
+    const auto fresh=cadence.next(6,100.,30.,0.,10.,10.,0.,0.,60);
+    check(fresh.factor==2 && !fresh.expireCost,"premature ramp after a retry");
+}
+
 void checkCadence() {
     lens::Cadence cadence;
     for (int n=1;n<=6;++n) {
@@ -191,9 +351,12 @@ void checkCadence() {
 }
 }
 int main() try {
+    checkFrameCosts();
     checkScale();
     checkCadence();
     checkLatencyBudget();
+    checkNativeCadence();
+    checkNativeRetryLimits();
     std::cout << "Live performance policies OK\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

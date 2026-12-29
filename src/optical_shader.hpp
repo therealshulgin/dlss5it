@@ -51,24 +51,29 @@ float3 sampleDifference(float2 uv) {
                 lerp(difference(uint2(lo.x, hi.y)), difference(hi), f.x), f.y);
 }
 
-// Same 16x16 patch statistic as Motion, computed on the two packed inputs
-// so cut detection needs no extra image allocation or submission.
-groupshared float change[256];
+// Same patch and per-tap statistics as Motion on the two packed inputs.
+groupshared float2 change[256];
 [numthreads(16,16,1)]
 void detect(uint3 id : SV_GroupThreadID, uint index : SV_GroupIndex) {
     float3 delta = 0;
+    float activity = 0;
     [loop] for (uint j = 0; j < 4; ++j) {
         [loop] for (uint i = 0; i < 4; ++i) {
-            delta += sampleDifference((id.xy * 4 + float2(i,j) + 0.5) / 64);
+            float3 d = sampleDifference((id.xy * 4 + float2(i,j) + 0.5) / 64);
+            delta += d;
+            activity += max(max(abs(d.r), abs(d.g)), abs(d.b));
         }
     }
     delta = abs(delta);
-    change[index] = max(max(delta.r, delta.g), delta.b) / 16;
+    change[index] = float2(max(max(delta.r, delta.g), delta.b), activity) / 16;
     [unroll] for (uint stride = 128; stride; stride /= 2) {
         GroupMemoryBarrierWithGroupSync();
         if (index < stride) change[index] += change[index + stride];
     }
-    if (!index) score.Store(0, asuint(change[0] / 256));
+    if (!index) {
+        score.Store(0, asuint(change[0].x / 256));
+        score.Store(4, asuint(saturate(change[0].y / 256)));
+    }
 }
 
 bool exactMatch(int2 p, int2 q) {

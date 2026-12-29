@@ -2,6 +2,8 @@
 
 [Guide de Direct](STUDIO.md) · [Roadmap](../ROADMAP.md) · [Mesures de latence](LATENCE.md)
 
+La 1.6 ajoute la [génération NVIDIA sur textures](DLSS-G.md). La génération découplée et le MFG adaptatif se règlent indépendamment pour la session en cours.
+
 La 1.4 ajoute le rendu découplé et un budget pour la génération d’images. Ces deux options sont désactivées par défaut. Les réglages de la 1.3 restent disponibles.
 
 <a id="rendu-decouple"></a>
@@ -35,7 +37,7 @@ Une copie de pixels reçoit un nouveau numéro de contenu, même à horodatage �
 
 Au-delà de 500 ms entre deux captures, le régulateur conserve les échantillons où le travail GPU occupe au moins 80 % de l’intervalle. Il plafonne alors la durée prise en compte à 500 ms. Cela distingue une longue chaîne de passes d’un écran au repos. Une [protection de taille](../src/nr_size.hpp) arrête la descente avant 64 × 64 si le plafond le permet. Sinon, Direct restitue la source.
 
-Le [contrôleur](../src/adaptive_scale.hpp) affecte 80 % de l’intervalle cible au travail D3D12 de DLSS5IT, soit 26,67, 13,33 ou 6,67 ms à 30, 60 ou 120 i/s. Il mesure les commandes GPU depuis l’acquisition, y compris les passes, la composition et l’interpolation. Le coût GPU externe à cette file, les attentes CPU, le jeu et la fréquence du moniteur peuvent empêcher d’atteindre la cible.
+Le [contrôleur](../src/adaptive_scale.hpp) affecte 80 % de l’intervalle cible au travail D3D12 de DLSS5IT, soit 26,67, 13,33 ou 6,67 ms à 30, 60 ou 120 i/s. Il mesure les commandes GPU depuis l’acquisition, y compris les passes, la composition et l’interpolation. La [comptabilisation](../src/frame_costs.hpp) attend le résultat de la présentation réelle et inclut le travail du générateur NGX sur sa file dédiée. Les groupes refusés ou interrompus restent hors du calcul. Quand le rendu neuronal est découplé, le contrôleur ajoute séparément le coût de la dernière mise à jour terminée sur les entrées admissibles. Les files peuvent travailler simultanément. Les attentes CPU, la charge du jeu et la fréquence du moniteur influencent aussi le débit obtenu.
 
 Une fenêtre de mesure dure au moins 750 ms et contient normalement au moins douze captures, en nombre pair pour équilibrer les deux phases de demi-cadence. Quand le GPU consomme au moins 500 ms par image en moyenne, une paire suffit pour réagir. Une photo immobile ne suffit pas à provoquer une baisse. Une surcharge supérieure à 5 % réduit l’échelle de 12,5 points. Le plancher est de 50 % ou la valeur manuelle si elle est plus basse. La remontée exige au moins 2,5 s et un coût prédit sous 85 % du budget au palier supérieur. Si une remontée échoue dans les douze secondes, le délai avant le prochain essai passe de 10 à 80 s par doublements.
 
@@ -51,15 +53,19 @@ Une coupe détectée, un changement de résolution ou de source, une reprise et 
 
 ## Génération d’images
 
+Cette section décrit le moteur local D3D12. Pour le budget du mode adaptatif NVIDIA et la cadence du 2× fixe, consulter le [guide DLSS-G](DLSS-G.md).
+
 **Budget MFG** réserve une durée maximale pour planifier les intermédiaires entre la fin de l’acquisition et l’envoi de l’image réelle. Le choix initial est de 20 ms, réglable de 8 à 100 ms. Le calcul déduit le travail déjà engagé et une marge de 0,5 ms. Si un créneau ne tient plus, le moteur l’abandonne. Avec budget ou découplage, il vérifie aussi la disponibilité d’une nouvelle capture Windows ou GPU pendant l’attente, par tranches de 2 ms au maximum. Le compteur d’annulations ne compte que les créneaux déjà planifiés. Les appels GPU et DXGI et le temps de composition de Windows peuvent encore dépasser la limite.
 
 Le [shader D3D12](../src/synthesis.hlsl) recherche les bords mobiles voisins sur les axes et partage une recherche de mouvement diagonal par tuile de 8 × 8 pixels. Un mobile peut traverser une zone dont le fond est identique sur les deux captures. Le shader vérifie le déplacement projeté et les couleurs, puis écarte les lectures dont l’empreinte touche le HUD protégé. Des mouvements concurrents dans une tuile, les transparences et les déplacements très rapides restent à évaluer en jeu.
 
 La compilation intègre le shader dans le binaire. Le [moteur](../src/studio.cpp) prépare les ressources D3D12 au premier besoin, avant l’acquisition, pour le rendu découplé, la demi-cadence ou la génération. Le premier créneau n’attend plus une compilation HLSL. Le pilote peut encore prendre du temps pour créer le pipeline à l’activation.
 
-La comparaison avec d’autres moteurs demeure ouverte. L’environnement local dispose des interfaces Optical Flow et CUDA. L’inspection des dépendances du projet et des emplacements de runtime accessibles n’a trouvé ni NvFRUC, ni modèle RIFE, ni TensorRT utilisable. Les composants DLSS-G du pilote ne démontrent aucune exécution sur la sortie externe. Aucun moteur supplémentaire n’est requis pour utiliser les deux nouvelles commandes.
+La comparaison avec d’autres moteurs demeure ouverte. L’environnement local dispose des interfaces Optical Flow et CUDA. L’inspection des dépendances du projet et des emplacements de runtime accessibles n’a trouvé ni NvFRUC, ni modèle RIFE, ni TensorRT utilisable. Le premier inventaire portait sur la 1.4. Aucun moteur supplémentaire n’est requis pour utiliser les deux nouvelles commandes.
 
-Le [contrôleur de nombre d’images](../third_party/MFG-Unlocker/xefg_dynamic_count.h) et les [statistiques de cadence](../third_party/MFG-Unlocker/cadence_stats.h) proviennent de [MFG-Unlocker v1.8.2](https://github.com/dashdogy/MFG-Unlocker/tree/v1.8.2/source/native/xess) sous [licence MIT](../third_party/MFG-Unlocker/LICENSE). Le choix de travailler sur des images sans profondeur s’appuie sur leur [mode 2D](https://github.com/dashdogy/MFG-Unlocker/blob/v1.8.2/docs/scene-feed.md). L’intégration au jeu décrite dans ce projet ne fournit pas d’API autonome acceptant deux textures de bureau. DLSS5IT emploie son propre interpolateur D3D12. Aucun générateur NVIDIA DLSS-G ou Intel XeFG n’est chargé.
+Le [contrôleur de nombre d’images](../third_party/MFG-Unlocker/xefg_dynamic_count.h) et les [statistiques de cadence](../third_party/MFG-Unlocker/cadence_stats.h) proviennent de [MFG-Unlocker v1.8.2](https://github.com/dashdogy/MFG-Unlocker/tree/v1.8.2/source/native/xess) sous [licence MIT](../third_party/MFG-Unlocker/LICENSE). Le choix de travailler sur des images sans profondeur s’appuie sur leur [mode 2D](https://github.com/dashdogy/MFG-Unlocker/blob/v1.8.2/docs/scene-feed.md). L’intégration au jeu décrite dans ce projet ne fournit pas d’API autonome acceptant deux textures de bureau. Les modes locaux de DLSS5IT utilisent son propre interpolateur D3D12 sans dépendre de DLSS-G ou de XeFG.
+
+En choisissant [NVIDIA DLSS-G](DLSS-G.md), DLSS5IT confie les intermédiaires à NGX sur ses propres textures D3D12. La [DLL de génération](../README.md#nvidia-frame-generation) est à installer séparément. Le mode **Auto**, les compteurs d’interpolation et les créneaux décrits ci-dessous concernent le moteur local.
 
 **Auto** ajuste le nombre d’intermédiaires de zéro à cinq selon la cadence estimée et la fréquence du moniteur. Les valeurs 2× à 6× fixent un maximum. Le [planificateur](../src/cadence.hpp) conserve les créneaux disponibles à l’écran et corrige son estimation des intervalles avec les captures perdues. Sur une sortie 60 Hz, une source à 60 i/s laisse normalement zéro créneau libre, une source à 30 i/s en laisse un et une source à 10 i/s en laisse cinq. Si Windows ne fournit pas la fréquence du moniteur, la valeur de repli est 60 Hz.
 

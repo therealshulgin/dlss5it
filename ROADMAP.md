@@ -1,6 +1,60 @@
-# DLSS5IT · De la 1.4.1 à la 2.0
+# DLSS5IT · De la 1.6 à la 2.0
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.4.1 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.4.1/DLSS5IT-1.4.1-windows-x64.zip) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.6 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.6/DLSS5IT-1.6-windows-x64.zip) · [Version 1.4.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+
+<a id="version-1-6"></a>
+
+## 1.6 · Génération NVIDIA
+
+La [version 1.6](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) propose la [génération sur textures NGX D3D12](docs/DLSS-G.md) en option expérimentale dans Direct. Le jeu garde le clavier et la souris. L’interpolation locale D3D12 fonctionne sans DLL de génération. Les essais Streamline décrivent le chemin historique.
+
+- [x] Distribuer le support NVIDIA avec l’application. L’utilisateur fournit son modèle et, pour DLSS-G, la [DLL de génération signée](docs/STUDIO.md#installer-dlss-g-en-option). Le ZIP exclut ces DLL et SM86.
+- [x] [Valider la 1.6](docs/VALIDATION.md#version-1-6) sur RTX 4090 avec une seule DLL de génération, puis contrôler le contenu du ZIP et le démarrage sans cette DLL.
+
+- [x] Vérifier DLSS-G, Reflex et PCL sur le GPU de rendu. Afficher les facteurs fixes annoncés par le pilote, jusqu’à 6×. Sur la 4090 sans mod, seul le **2×** est disponible.
+- [x] Séparer l’interpolation locale du traitement NVIDIA. Relever les compteurs du runtime dans le banc Streamline.
+- [x] Mesurer Orbit en capture Windows et en partage GPU avec le modèle réel. Tester le démarrage sans génération, la désactivation, la fermeture active, la réouverture et la perte du focus.
+- [x] Préparer un [kit autonome pour RTX 30](docs/DLSS-G.md) avec diagnostic sur mire, contrôle du moteur demandé et repli en l’absence de DLSS-G. Tester le kit sur la 4090.
+- [x] Comparer les premiers rapports sur la RTX 3080 Laptop. Le SDK seul et la copie configurée pour SM86 renvoient tous deux `eErrorNoSupportedAdapterFound (6)` avant la mire.
+- [x] Rendre le résultat persistant et relever la planification GPU ainsi que les modules avant fermeture du SDK dans le [diagnostic R2](docs/DLSS-G.md). Contrôler succès et refus sur la 4090.
+- [x] [Comparer les deux rapports R2 sur la 3080 Laptop](docs/VALIDATION.md#rtx-3080-laptop). Avec SM86, la mire donne 180 présentations pour 90 entrées sans erreur. Le témoin sans mod reste refusé.
+- [x] Préparer le [kit R3](docs/DLSS-G.md) avec cinq images supplémentaires autorisées et mesure automatique des facteurs fixes 2× à 6× proposés. Distinguer le plafond du SDK, la limite de configuration et les résultats de chaque facteur. Vérifier les trois séries sur 4090 sans SM86.
+- [x] [Mesurer la mire R3 sur la 3080 Laptop avec SM86](docs/VALIDATION.md#r3-3080). Tous les facteurs fixes de 2× à 6× atteignent 90 mesures exactes sur 90. Les deux derniers paliers donnent environ 121 présentations/s.
+- [x] [Valider Live sur la 3080 Laptop avec une passe DLSS5](docs/VALIDATION.md#r3-3080). Les cinq facteurs fixes atteignent 600 mesures exactes sur 600 au total en partage GPU et capture Windows. Le journal confirme le moteur DLSS-G fourni avec SM86.
+- [x] [Tester SM86 sur la 4090 de 2× à 6×](docs/VALIDATION.md#sm86-4090-focus). En plein écran sans bordure, la génération fonctionne avec le focus sur la sortie et revient à 1× dès que Gate Run reçoit le clavier. Résultat identique sur les deux captures Windows, y compris en maintenant les appels à Streamline.
+- [x] [Reproduire le test de focus sur THE FINALS](docs/VALIDATION.md#finals-sm86). Avec Streamline en capture de fenêtre 4K sans bordure, les cinq facteurs sont confirmés uniquement avec la sortie active. Les 900 entrées soumises avec le focus dans le jeu donnent zéro présentation supplémentaire.
+- [x] Générer les intermédiaires dans des textures NGX, les envoyer avec DXGI et retirer le bouton de transfert du focus. Vérifier les positions sur mire de 2× à 6× et la reprise sur Gate Run.
+- [x] [Mesurer THE FINALS en mouvement](docs/VALIDATION.md#finals-ngx). Sur la 4090 avec SM86, les sauts et tirs conservent le focus dans le jeu. Vérifier les pixels des intermédiaires à 2× et 6× et distinguer les coupures de scène.
+- [x] [Adapter le facteur NVIDIA dans Live](docs/DLSS-G.md) selon la cadence, les mouvements, le budget et la fréquence de l’écran. Vérifier 1× à 6× en tests de politique et 1× à 3× en adaptatif sur THE FINALS.
+- [x] Découpler la génération NGX de la capture et du rendu sur une seconde file D3D12. Borner le travail à un groupe en cours et suivre les présentations acceptées, y compris les groupes écourtés.
+- [x] [Comparer les deux modes sur THE FINALS en mouvement](docs/VALIDATION.md#finals-adaptive). À 2× fixe sur la 4090, le découplage donne 52,1 contre 42,5 envois/s et ajoute 3,3 ms de délai médian. L’adaptatif découplé conserve 37,4 images réelles/s à 50 %.
+- [x] [Réduire le délai médian sous 20 ms en adaptatif](docs/VALIDATION.md#finals-motion) à 50 % sur la 4090. À une passe sur les sauts, 8,14 à 9,90 ms à 1× sur l’écran 60 Hz. Grouper l’analyse et le rendu spatial, puis la génération et la copie DXGI.
+- [x] Suspendre l’interpolation adaptative sur les variations rapides. En 4K sur THE FINALS, 0 paire rapide interpolée sur 53, contre 44 sur 49 avant la protection. Vérifier la détection des textures à moyenne constante sur mire.
+- [x] [Passer sous 20 ms en médiane avec le 2× effectif](docs/VALIDATION.md#finals-x2). Sur THE FINALS, 1080p interne et sortie 4K 60 Hz, cinq sauts donnent 16,85 ms contre 37,33 ms avant optimisation. Les 898 intermédiaires sont acceptés par DXGI. Les relevés confirment 836 paires sur deux rafraîchissements consécutifs.
+
+### Correctifs de la [revue contradictoire de f55fa91](docs/reviews/f55fa91/README.md)
+
+[Tests de régression et mesures sur la RTX 4090](docs/VALIDATION.md#correctifs-f55fa91). Ces correctifs sont inclus dans la 1.6.
+
+- [x] **B1 et R2** · Réessayer l’interpolation après un pic de coût si la cadence et le mouvement le permettent. Préserver la réelle en cours lors d’un changement de budget, même si la source cesse d’émettre. Tester en série et en parallèle.
+- [x] **I1** · Réconcilier le travail GPU par capture entre l’échelle auto, le panneau, le badge, le p95 et les relevés. Vérifier la répartition sur deux files et les groupes interrompus.
+- [x] **R1 et A1** · Préserver la progression de la boucle en pause quand les options NVIDIA changent. Restaurer les pixels protégés du HUD sur les intermédiaires et mesurer le surcoût.
+- [x] **B2 et B3** · Valider séparément mouvement et différences de pixels après calibration. Conserver les observations DXGI au réamorçage sans compter une paire supplémentaire.
+- [x] **I2 et I3** · Aligner le choix SM86 sur l’adaptateur de rendu et préciser la portée de son INI hors extension. Vérifier le moteur standard et le cas d’un module déjà chargé.
+- [x] **R3** · Conserver les envois acceptés avant une exception et vérifier qu’ils sont comptés une seule fois lors du repli.
+
+### Prochains essais du moteur NVIDIA
+
+- [ ] Reprendre les essais en jeu avec les nouveaux contrôles après calibration. Vérifier la lisibilité des éléments animés du HUD et la reprise de l’adaptatif après une surcharge. Comparer les temps GPU corrigés à la nouvelle référence.
+- [ ] Vérifier la sélection de l’adaptateur sur une machine physique avec deux GeForce de générations différentes.
+
+- [ ] Tenir le p95 sous 20 ms sur plusieurs scènes exigeantes à 2×, y compris au retour de `Present`. Reproduire les rotations rapides et les tirs qui déclenchent une coupure, conserver le réamorçage sur les vrais changements de scène. Tester une source lente sur un écran à haute fréquence.
+- [ ] Quantifier les déformations sur panoramiques continus, au changement de facteur et en 6× fixe. Comparer les contours et le HUD au jeu seul et au traitement sans génération dans la même session.
+- [ ] Sur le portable, relever la fréquence de l’écran, varier la cadence d’entrée et passer à 1080p. Comparer la latence et le débit à 4×, 5× et 6×. Vérifier la perte et la reprise du focus et mesurer le coût du premier démarrage.
+- [ ] Tester séparément le MFG dynamique annoncé par le runtime R3 et comparer son comportement au 4× fixe lorsque la cadence source fluctue.
+- [ ] Évaluer les artefacts rapides, les transparences et le HUD sur une source qui continue en arrière-plan. Mesurer les images effectivement visibles et la latence avec et sans génération.
+- [ ] Vérifier séparément la fenêtre flottante, le suivi et le plein écran en diffusion avec NGX, notamment sur RTX 30.
+- [ ] Mesurer le coût au repos de NGX avec et sans DLL de génération installée.
 
 <a id="version-1-4-1"></a>
 
@@ -61,20 +115,20 @@ Les six correctifs ont passé leurs [tests de régression](docs/VALIDATION.md#ve
 
 1. **Latence.** Comparaison 1.3 et 1.4 terminée sur Orbit en direct. À 60 images/s, environ 20 ms s’écoulent entre le début de la présentation de la source et la fin de l’acquisition Windows, dont environ 0,14 ms dans le cycle de lecture. Horodater ensuite la notification de Windows et le réveil du lecteur. Tester plusieurs décalages du dessin par rapport au rafraîchissement pour expliquer la dispersion à 30 images/s.
 2. **Profondeur.** Quatre échelles et trois scènes contrôlées testées. La carte et la première passe partagent désormais un seul lot GPU. Exiger une réaction reproductible à une carte connue avant de complexifier l’estimation.
-3. **Vérifier en jeu.** Sur le [terrain d’entraînement de THE FINALS](docs/LATENCE.md#jeux-reels), comparer les phases `off,50,decoupled,budget` du [banc Windows](tools/real-game.ps1) à sortie 4K inchangée. Mesurer le débit distinct, le p95 après acquisition, le pourcentage d’images corrigées et l’âge des corrections. Examiner les rotations rapides et les scènes chargées. Comparer les deux captures sur un titre hors ligne autorisant le partage GPU.
+3. **Vérifier en jeu.** Le [comparatif sur THE FINALS](docs/LATENCE.md#finals-live-4090) couvre les phases `off,50,decoupled,budget,100` du [banc Windows](tools/real-game.ps1) sur la vue de départ en 4K. Répéter sur des rotations rapides et des scènes chargées, relever le p95, l’âge des corrections et la latence des commandes. Comparer les deux captures sur un titre hors ligne autorisant le partage GPU.
 4. **Décider des réglages par défaut.** Garder le mode synchrone tant qu’un gain de délai reproductible manque. Conserver la profondeur constante tant qu’une scène à géométrie connue ne révèle aucun bénéfice. Les essais de reconstruction avancée se poursuivent en 1.8.
 
 <a id="v2"></a>
 
 ## Jalons vers la 2.0
 
-Après la 1.4, reprendre la **1.6**, achever les comparaisons de la **1.7**, puis passer à la **1.8**. Le lot 1.5 reste écarté. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
+La **1.6** apporte la génération NVIDIA et la restauration des régions protégées du HUD. La détection automatique du HUD reste à étudier en parallèle des comparaisons de la **1.7**, avant la **1.8**. Le lot 1.5 reste écarté. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
 
 | Jalon | Périmètre | Condition pour la suite |
 |---|---|---|
 | **1.4 · Latence et profondeur** | Producteur Orbit cadencé, rendu découplé et correctifs de revue intégrés. Reste à isoler l’attente avant acquisition Windows et à vérifier le découplage en jeu. | Contrôler p95, débit distinct, fraîcheur des corrections et VRAM sur une sortie visible. Distinguer gain sur la carte de profondeur et gain sur l’image finale. |
-| **1.6 · HUD et stabilité** | Détecter éléments fixes, viseurs, cartes, sous-titres, menus et curseurs. Suggérer des masques mobiles, corrigeables au pinceau avec contour progressif. Ajuster le filtrage temporel par région. | Sur mires annotées, quantifier faux positifs, rémanence et délai de récupération après coupe. Préserver les pixels protégés et les masques manuels. Inclure les bandes noires et les textes intermittents. |
-| **1.7 · Génération** | L’adaptation à la fréquence et au budget de délai est déjà en essai dans la 1.4. Comparer le générateur D3D12 à NvFRUC et RIFE via TensorRT si disponibles. Étudier DLSS-G si l’interface externe et le matériel sont admissibles. | Comparer à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides. Identifier le moteur réellement exécuté et documenter ses dépendances et son repli. |
+| **Après 1.6 · HUD et stabilité** | Détecter éléments fixes, viseurs, cartes, sous-titres, menus et curseurs. Suggérer des masques mobiles, corrigeables au pinceau avec contour progressif. Ajuster le filtrage temporel par région. | Sur mires annotées, quantifier faux positifs, rémanence et délai de récupération après coupe. Préserver les pixels protégés et les masques manuels. Inclure les bandes noires et les textes intermittents. |
+| **1.7 · Génération** | L’adaptation à la fréquence et au budget de délai est déjà en essai dans la 1.4. Comparer le générateur D3D12 au [moteur DLSS-G de la 1.6](docs/DLSS-G.md), à NvFRUC et à RIFE via TensorRT si disponibles. | Comparer à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides. Identifier le moteur réellement exécuté et documenter ses dépendances et son repli. |
 | **1.8 · Reconstruction** | Vérifier la réponse du modèle aux cartes de profondeur de la 1.4 avant d’envisager un estimateur monoculaire léger. Améliorer les vecteurs, les changements de caméra et les occultations. Tester la stabilité de la profondeur sur une séquence. | Comparer au témoin à profondeur constante et aux scènes dont la géométrie est connue. Rejeter une solution qui dégrade les détails mobiles ou dépasse le budget fixé au début de l’essai. |
 | **1.9 · Expérimentation dans Direct** | Figer et comparer quatre rendus. Naviguer entre passes, tracer une carte des écarts et la convergence, programmer intensité et réinjection par passe. Exporter une séquence vidéo et sa configuration. Sélection, exclusion, loupe, plans distincts et plusieurs fenêtres indépendantes. | Rejouer 1, 3, 10, 20 puis 100 passes dans les trois modes. Vérifier cadrage, HUD, PNG et séquence. Borner caches et VRAM, garantir l’arrêt d’un calcul long et empêcher toute recapture entre fenêtres. |
 | **2.0 · Compatibilité et finition** | Panneau compact et avancé, commandes flottantes, classement personnalisable, graphiques et historique de latence, comparaison de profils. Multi-écrans, DPI mixtes, 120 à 240 Hz, SDR puis HDR10 et scRGB. Choix du GPU, diagnostic local, compatibilité modèle par version vérifiée et recherche de mise à jour facultative. | Déplacer entre écrans, tester niveaux de luminance sur mires, reprendre après perte du périphérique et vérifier les pilotes sur les RTX 30, 40 et 50 disponibles, portables compris. Ne publier que les configurations réellement qualifiées. |

@@ -1,0 +1,9 @@
+timing parallel=0 frame=5 status_gpu_ms=0.073728 sample_gpu_ms=0.89344 synthesis_ms=0.819712
+parallel=0 change=0 inputs=5 accepted=6 generated=1 native_complete=4 after_45_empty_polls_bad_px=0 neither_endpoint_px=0 refresh_equal_to_latest=1
+parallel=0 change=1 inputs=5 accepted=5 generated=1 native_complete=3 after_45_empty_polls_bad_px=3506 neither_endpoint_px=1311 refresh_equal_to_latest=1
+timing parallel=1 frame=5 status_gpu_ms=0.070656 sample_gpu_ms=1.06186 synthesis_ms=0.9912
+parallel=1 change=0 inputs=5 accepted=6 generated=1 native_complete=4 after_45_empty_polls_bad_px=0 neither_endpoint_px=0 refresh_equal_to_latest=1
+parallel=1 change=1 inputs=5 accepted=5 generated=1 native_complete=3 after_45_empty_polls_bad_px=3506 neither_endpoint_px=1311 refresh_equal_to_latest=1
+serial_auto_2x stall_ms=0 delays=0 inputs=50 cuts=0 gen_first10=6 gen_next40=40 flips=96
+serial_auto_2x stall_ms=80 delays=1 inputs=50 cuts=0 gen_first10=1 gen_next40=0 flips=51
+paused=1 frozen=1 inputs=1 iterations=3->1 calls=9->12 generated=0
