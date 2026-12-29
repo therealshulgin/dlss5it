@@ -1,5 +1,6 @@
 #include "adaptive_scale.hpp"
 #include "cadence.hpp"
+#include "native_cadence.hpp"
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -127,6 +128,70 @@ void checkLatencyBudget() {
         check(c.next(6,100.,50.,200.,0.,5.,invalid).frames==1 && c.period==0,"invalid latency cap");
     }
 }
+void checkNativeCadence() {
+    using lens::NativeCadence;
+    // At 100 Hz each slot is 10 ms. Demand a stable producer before ramping up.
+    NativeCadence c;
+    auto plan=[&](double cost=2.,double change=0.,double age=0.,int budget=0,unsigned cap=6) {
+        return c.next(cap,100.,60.,0.,5.,age,cost,change,budget);
+    };
+    for (unsigned level=1;level<=6;++level) {
+        c={};
+        auto step=[&] { return c.next(6,100.,10.*level,0.,5.,5.,2.,0.,0).factor; };
+        check(step()==1 && step()==1 && step()==level,"native ramp or steady factor");
+        for (unsigned cap=6;cap>=2;--cap)
+            check(c.next(cap,100.,10.*level,0.,5.,5.,2.,0.,0).factor==std::min(level,cap),
+                  "native ceiling reduction delayed");
+    }
+
+    c={};
+    check(plan().factor==1 && plan().factor==1 && plan().factor==6,"native initial ramp");
+    check(plan(13.).factor==6 && plan().factor==6,"native isolated overload changed factor");
+    check(plan(13.).factor==6 && plan(13.).factor==5,"native persistent overload ignored");
+    check(plan().factor==5 && plan().factor==5 && plan().factor==6,"native premature recovery");
+    check(plan(2.,.039f).factor==6 && plan(2.,.04f).factor==2 && plan(2.,.109f).factor==2 &&
+          plan(2.,.11f).factor==1 && plan().factor==6,"native motion limits or recovery");
+    const auto automatic=plan();
+    check(automatic.allowanceMs>50. && automatic.allowanceMs<=95.,"native automatic budget");
+    check(plan(2.,0.,0.,2).allowanceMs==8. && plan(2.,0.,0.,250).allowanceMs==100.,
+          "native explicit budget range");
+    check(plan(2.,0.,4.,25).factor==3 && plan(2.,0.,5.,25).factor==2 &&
+          plan(2.,0.,25.,25).factor==1 && plan().factor==6,"native deadline reserved no copy time");
+    check(plan(40.,0.,5.,30).factor==1,"native generation cost exceeded deadline");
+
+    // Use one controller across display changes. Each switch must clear history.
+    for (auto [hz,expected] : {std::pair{20.,1u},{59.94,3u},{120.,6u},{60.,3u},{1000.,6u}}) {
+        auto step=[&] { return c.next(6,hz,50.,0.,5.,5.,2.,0.,0).factor; };
+        check(step()==1 && step()==1 && step()==expected,"native cadence retained a previous refresh");
+    }
+    // Six elapsed slots with five missing captures still describe a fast source.
+    c={};
+    for (int i=0;i<30;++i)
+        check(c.next(6,100.,60.,5.,5.,5.,2.,0.,0).factor==1,"native dropped captures fed back into demand");
+    for (int i=0;i<80;++i) c.next(6,100.,60.,5.,30.,30.,2.,0.,60);
+    check(c.next(6,100.,60.,5.,30.,30.,2.,0.,60).factor==3,"native producer cost ignored");
+    check(c.next(6,100.,60.,5.,30.,30.,2.,0.,0).factor==2,"native automatic budget ignored producer age");
+
+    // Bad observations must bypass and erase both the level and the pending ramp.
+    auto invalid=[&](NativeCadence::Plan bad) {
+        check(bad.factor==1 && bad.allowanceMs==0.,"native invalid sample accepted");
+        check(plan().factor==1 && plan().factor==1 && plan().factor==6,"native reset kept history");
+    };
+    for (unsigned cap : {0u,1u,7u}) invalid(plan(2.,0.,0.,0,cap));
+    invalid(plan(2.,0.,0.,-1));
+    for (double hz : {19.,1001.}) invalid(c.next(6,hz,60.,0.,5.,5.,2.,0.,0));
+    for (double dt : {0.,251.}) invalid(c.next(6,100.,dt,0.,5.,5.,2.,0.,0));
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(),std::numeric_limits<double>::infinity(),-1.}) {
+        invalid(c.next(6,bad,60.,0.,5.,5.,2.,0.,0));
+        invalid(c.next(6,100.,bad,0.,5.,5.,2.,0.,0));
+        invalid(c.next(6,100.,60.,bad,5.,5.,2.,0.,0));
+        invalid(c.next(6,100.,60.,0.,bad,5.,2.,0.,0));
+        invalid(plan(2.,0.,bad));
+        invalid(plan(bad));
+        invalid(plan(2.,bad));
+    }
+}
+
 void checkCadence() {
     lens::Cadence cadence;
     for (int n=1;n<=6;++n) {
@@ -194,6 +259,7 @@ int main() try {
     checkScale();
     checkCadence();
     checkLatencyBudget();
+    checkNativeCadence();
     std::cout << "Live performance policies OK\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

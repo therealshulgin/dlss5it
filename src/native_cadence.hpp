@@ -1,0 +1,47 @@
+#pragma once
+#include <algorithm>
+#include <cmath>
+
+namespace lens {
+// Plan against the producer alone. The wait for the preceding output must
+// never feed back into demand for more intermediate frames.
+class NativeCadence {
+    double period_=0,refresh_=0;
+    unsigned level_=1, candidate_=1, streak_=0;
+public:
+    struct Plan { unsigned factor; double allowanceMs; };
+    Plan next(unsigned ceiling,double hz,double intervalMs,double missed,double workMs,
+              double ageMs,double costMs,double change,int budgetMs) {
+        if (ceiling<2 || ceiling>6 || !std::isfinite(hz) || hz<20 || hz>1000 ||
+            !std::isfinite(intervalMs) || intervalMs<=0 || intervalMs>250 ||
+            !std::isfinite(workMs) || workMs<0 || !std::isfinite(ageMs) || ageMs<0 ||
+            !std::isfinite(missed) || missed<0 || !std::isfinite(change) || change<0 || budgetMs<0 ||
+            !std::isfinite(costMs) || costMs<0) {
+            *this={};
+            return {1,0};
+        }
+        if (refresh_!=hz) { *this={}; refresh_=hz; }
+        const double tick=1000./hz;
+        const double base=std::clamp(std::max(workMs,intervalMs/(1+missed)),1.,150.);
+        period_=period_ ? std::lerp(period_,base,base<period_?.35:.14) : base;
+        // Adapt to available refresh slots. A slow or overloaded generator
+        // cannot gain capacity by starving real frames.
+        const double slot=std::max(tick,costMs);
+        const double span=std::min(period_,1.25*base);
+        const unsigned target=std::clamp(unsigned(span/slot+.62),1u,ceiling);
+        level_=std::min(level_,ceiling);
+        if (candidate_!=target) { candidate_=target; streak_=0; }
+        if (target!=level_ && ++streak_>=(target<level_?2u:3u)) { level_=target; streak_=0; }
+        if (target==level_) streak_=0;
+
+        // A fast pan is not a scene cut. Preserve real images while bounding
+        // interpolation distance. This is a soft limit, not a scan-out SLA.
+        const double allowance=budgetMs>0 ? std::clamp(budgetMs,8,100)*1.
+            : std::min(95.,std::max(2.5*tick,period_+std::max(tick,period_*.55)));
+        const double remaining=std::max(0.,allowance-ageMs);
+        const unsigned byTime=1+unsigned(std::max(0.,remaining-.6)/slot);
+        const unsigned byMotion=change>=.11f ? 1u : change>=.04f ? 2u : ceiling;
+        return {std::min({level_,byTime,byMotion}),allowance};
+    }
+};
+}

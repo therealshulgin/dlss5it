@@ -16,8 +16,10 @@
 #include "clip_counter.hpp"
 #include <psapi.h>
 #include "presenter.hpp"
+#include "slot_timer.hpp"
 #ifdef LENS_DLSSG
 #include "texture_fg.hpp"
+#include "native_output.hpp"
 #ifdef LENS_STUDIO_PROBES
 #include "../tests/fg_pixels.hpp"
 #endif
@@ -54,6 +56,7 @@ bool liveChanged(const Settings& a, const Settings& b) {
     return different(a,b) || a.scale != b.scale || a.effect != b.effect || a.livePasses != b.livePasses
 #ifdef LENS_DLSSG
         || a.nativeMultiplier != b.nativeMultiplier
+        || a.nativeParallel != b.nativeParallel || a.nativeAdaptive != b.nativeAdaptive
         || (!a.liveLoop && a.nativeMultiplier>1 && a.compareLive!=b.compareLive)
 #endif
         || a.estimatedDepth!=b.estimatedDepth
@@ -99,24 +102,6 @@ double refreshHz(HWND window) {
     return 60.;
 }
 
-class SlotTimer {
-    HANDLE timer=nullptr;
-public:
-    SlotTimer()=default;
-    SlotTimer(const SlotTimer&)=delete;
-    ~SlotTimer() { if (timer) CloseHandle(timer); }
-    void waitUntil(Clock::time_point deadline) {
-        if (!timer) timer=CreateWaitableTimerExW(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-                                                TIMER_MODIFY_STATE | SYNCHRONIZE);
-        const auto ticks=std::chrono::duration_cast<std::chrono::nanoseconds>(deadline-Clock::now()).count()/100;
-        if (ticks<=0) return;
-        LARGE_INTEGER due{};
-        due.QuadPart=-ticks;
-        if (timer && SetWaitableTimer(timer,&due,0,nullptr,nullptr,FALSE))
-            WaitForSingleObject(timer,55);
-        else std::this_thread::sleep_until(deadline);
-    }
-};
 } // namespace
 
 // The worker owns the entire capture/compute graph. The UI sees immutable
@@ -226,6 +211,22 @@ struct Studio::Worker {
     CaptureContext bridge{gpu,true};
     std::unique_ptr<Capture> grab;
     std::unique_ptr<Presenter> output;
+#ifdef LENS_DLSSG
+    std::unique_ptr<NativeOutput> stage;
+    NativeOutput::Surfaces available;
+    struct PendingOutput {
+        FrameSample sample{};
+        bool changed=false;
+        Clock::time_point acquired{},start{};
+    } pendingOutput;
+    ~Worker() {
+        // Join before any state captured by the stop callback can disappear.
+        if (stage && stage->pending()) {
+            stage->cancel();
+            try { stage->take(); } catch (...) {}
+        }
+    }
+#endif
     HMONITOR display = nullptr;
     HWND targetWindow = nullptr;
     bool preferDirect = true;
@@ -237,6 +238,9 @@ struct Studio::Worker {
     int64_t lastTime = 0;
     uint64_t lastContent = 0;
     void forgetInput(bool keepLastRun=false,const char* message="Reconnexion à la source…") {
+#ifdef LENS_DLSSG
+        if (stage) pauseNative();
+#endif
         invalidateAnchor();
         lastTime=0;
         lastContent=0;
@@ -284,10 +288,9 @@ struct Studio::Worker {
         sampled=sampledNeural=sampledPresents=0;
     }
 
-    void submitted(bool measured) {
+    void submitted(bool measured,Clock::time_point now=Clock::now()) {
         ++sampledPresents;
         if (!measured) return;
-        const auto now=Clock::now();
         if (lastSubmission!=Clock::time_point{} &&
             submissionIntervals.Add(std::chrono::duration<double,std::milli>(now-lastSubmission).count()))
             log << "cadence " << cadence_stats::Json("present_interval_ms",submissionIntervals.Take()) << '\n';
@@ -343,6 +346,8 @@ struct Studio::Worker {
         s.nativeCommunity=communityLoaded;
         s.nativeActive=nativeMode;
         s.nativeTextures=bool(textures);
+        s.nativeAdaptive=nativeMode>1 && stage && config.nativeAdaptive;
+        s.nativeParallel=nativeMode>1 && stage && config.nativeParallel;
         s.nativeReportedExtraLimit=textures ? textures->reportedExtraLimit() : native ? native->reportedExtraLimit() : 0;
         s.nativeDynamic=native && native->dynamic();
         s.nativeMax=nativeFailure.empty() ? maximum() : 1;
@@ -377,14 +382,84 @@ struct Studio::Worker {
     }
 
 #ifdef LENS_DLSSG
+    // Only the capture worker publishes results. A queued frame is not a
+    // presentation, and its own acquisition stamp follows it until Present.
+    void collectOutput(Clock::time_point nextAcquired={},Clock::time_point nextReady={}) {
+        if (!stage || !stage->pending()) return;
+        auto& pending=pendingOutput;
+        auto& sample=pending.sample;
+        auto r=stage->take();
+        available=std::move(r.spare);
+        const auto ms=[](auto d){return std::chrono::duration<double,std::milli>(d).count();};
+        s.generated+=r.generated;
+        // Keep the cadence log on the producer, using the original Present
+        // completion times even if we only collect this group a frame later.
+        for (unsigned i=0;i<r.generated;++i) submitted(true,r.intermediateEnds[i]);
+        if (r.presented) submitted(true,r.ended);
+        s.nativePresented+=r.generated+unsigned(r.presented);
+        sample.copyMs=r.copyMs;
+        sample.generated=int(r.generated);
+        sample.cancelledGenerated=int(r.factor-1-r.generated);
+        s.cancelledGenerated+=sample.cancelledGenerated;
+        sample.synthesisMs+=r.gpuMs;
+        sample.fenceMs+=r.waitMs;
+        sample.gpuMs+=r.gpuMs;
+        sample.submissions+=r.submissions;
+        sample.presented=r.presented;
+        sample.tick=r.tick;
+        sample.presentQpc=r.qpc;
+        sample.completedMs=ms((r.presented ? r.ended : Clock::now()).time_since_epoch());
+        if (!r.presented) {
+            sample.interrupted=true;
+            s.activeMultiplier=1;
+            s.nativeLast=0;
+            if (!r.cancelled) {
+                ++s.nativeInvalid;
+                s.presentRejected=true;
+                retryPresentAt=Clock::now()+50ms;
+                resetLive=true;
+            }
+        } else {
+            sample.afterAcquireMs=ms(r.flip-pending.acquired);
+            sample.frameMs=ms(r.ended-pending.start);
+            sample.flipMs=ms(r.ended-r.flip);
+            sample.age=sample.acquireMs+sample.afterAcquireMs;
+            s.nativeLast=1+r.generated;
+            s.activeMultiplier=int(s.nativeLast);
+            s.nativeExact+=(s.nativeLast==nativeMode);
+            ++s.nativeFrames;
+            s.presentRejected=false;
+            s.firstFrame=true;
+            s.postAcquireMs=sample.afterAcquireMs;
+            s.age=sample.age;
+#ifdef LENS_STUDIO_PROBES
+            s.nativeCompletedFrame=sample.frame;
+            if (r.gameFocus) ++s.nativePeerFrames;
+            sample.nativeFactor=r.factor;
+            sample.fgMinDifference=r.difference;
+            if (nextAcquired!=Clock::time_point{})
+                sample.nativeOverlapMs=std::max(0.,ms(std::min(r.ended,nextReady)-std::max(r.started,nextAcquired)));
+#else
+            (void)nextAcquired; (void)nextReady;
+#endif
+        }
+        record(sample,pending.changed);
+    }
+
     void pauseNative() noexcept {
+        if (stage && stage->pending()) {
+            stage->cancel();
+            try { collectOutput(); }
+            catch(const std::exception& e) { failNative(e); log<<"dlssg.drain "<<e.what()<<'\n'; }
+        }
         if (nativeMode>1) {
             try {
                 // A fence before Present only covers our own copy. Drain the
                 // presenting queue again before releasing SL's input textures.
-                if (gpu.retired()) {
-                    gpu.begin();
-                    gpu.finish();
+                auto& queue=stage ? stage->gpu : gpu;
+                if (queue.retired()) {
+                    queue.begin();
+                    queue.finish();
                 }
                 if (native) native->disable();
             }
@@ -407,6 +482,7 @@ struct Studio::Worker {
                 log<<"dlssg.close "<<e.what()<<'\n';
             }
         }
+        available={};
         nativeDepth.clear();
     }
 #endif
@@ -431,6 +507,9 @@ struct Studio::Worker {
         retryAfter = nextLoop = {};
         single = false;
         output.reset();
+#ifdef LENS_DLSSG
+        stage.reset();
+#endif
         display = nullptr;
         targetWindow = nullptr;
         generation = 0;
@@ -470,15 +549,16 @@ struct Studio::Worker {
         if (!s.frozen || s.decoupled) resetLive = true;
     }
 
-    bool interrupted() {
+    bool interrupted() { return interrupted(port,config); }
+    bool interrupted(const Viewport& expected,const Settings& options) {
         std::scoped_lock lock(host.mutex_);
         const auto& pending = host.settings_;
         const auto& view = host.viewport_;
-        return host.quit_ || view.dragging || view.window != port.window || view.display != port.display
-            || view.target != port.target || view.paused || view.generation != port.generation
-            || (port.target && view.preferDirect!=port.preferDirect)
-            || (!port.target && !EqualRect(&view.rect,&port.rect)) || liveChanged(pending,config)
-            || pending.generationBudgetMs!=config.generationBudgetMs
+        return host.quit_ || view.dragging || view.window != expected.window || view.display != expected.display
+            || view.target != expected.target || view.paused || view.generation != expected.generation
+            || (expected.target && view.preferDirect!=expected.preferDirect)
+            || (!expected.target && !EqualRect(&view.rect,&expected.rect)) || liveChanged(pending,options)
+            || pending.generationBudgetMs!=options.generationBudgetMs
             || std::any_of(host.requests_.begin(),host.requests_.end(),[](const Request& r) {
                 return r.task == Task::ResetLive || r.task == Task::CloseLive || r.task == Task::Freeze || r.task == Task::Live;
             });
@@ -844,6 +924,10 @@ struct Studio::Worker {
         // A temporary size fallback must not resume a user-paused loop.
         if (!config.liveLoop || !config.effect) s.loopPaused=false;
         const auto start=Clock::now();
+#ifdef LENS_DLSSG
+        if (stage && stage->pending() && !resetLive && !changed)
+            stage->waitCapture([this]{ return interrupted(); });
+#endif
         const bool advance=loop && (single || (!s.loopPaused && start>=nextLoop));
         // Keep both textures intact during pause. Continue draining the
         // WGC pool so a single step sees a new scene even after a long hold.
@@ -891,6 +975,12 @@ struct Studio::Worker {
         if (!fresh && !resetLive && !changed && lastContent &&
             retryPresentAt!=Clock::time_point{} && start>=retryPresentAt) redraw=true;
         if (!fresh && (!lastContent || changed || !(redraw || resetLive || advance || completion))) {
+#ifdef LENS_DLSSG
+            if (stage && stage->ready()) {
+                collectOutput();
+                publish();
+            }
+#endif
             if (!s.presentRejected && previewPending && port.preview && !changed && !resetLive &&
                 Clock::now()>=mini && output && s.firstFrame) {
                 readPreview(w,h);
@@ -934,6 +1024,14 @@ struct Studio::Worker {
         if (!eligible || resized || resetLive || config.nativeMultiplier!=nativeMode) pauseNative();
         if (textures && (!selected || !nativeFailure.empty()) && textures->configured()) releaseGeneration();
         const bool wantNative=eligible && nativeFailure.empty();
+        const bool useStage=wantNative && textures && (config.nativeParallel || config.nativeAdaptive);
+        if (useStage!=bool(stage)) {
+            pauseNative();
+            output.reset();
+            available={};
+            if (useStage) stage=std::make_unique<NativeOutput>(gpu);
+            else stage.reset();
+        }
         ID3D12Resource* fgMap=nullptr;
 #else
         constexpr bool selected=false, wantNative=false;
@@ -1037,7 +1135,12 @@ struct Studio::Worker {
             // Never reuse another queue's map or a previous source's motion.
             if (wantNative && distinct && analysis.vectors && !cut && !resetLive &&
                 std::min(s.width,s.height)>=minimumDimension()) {
-                if (textures) textures->configure(w,h,s.width,s.height);
+                // The consumer borrows the NGX feature until its final fence.
+                // A scale change must drain it before reconfiguring textures.
+                if (textures && !textures->matches(w,h,s.width,s.height)) {
+                    if (stage) pauseNative();
+                    textures->configure(w,h,s.width,s.height);
+                }
                 fgMap=nativeDepth.prepare(raw,s.width,s.height);
             } else pauseNative();
 #endif
@@ -1113,7 +1216,7 @@ struct Studio::Worker {
             return;
         }
 #ifdef LENS_DLSSG
-        if (!output) output=std::make_unique<Presenter>(gpu,port.window,native.get());
+        if (!output) output=std::make_unique<Presenter>(stage ? stage->gpu : gpu,port.window,native.get());
 #else
         if (!output) output = std::make_unique<Presenter>(gpu, port.window);
 #endif
@@ -1172,10 +1275,18 @@ struct Studio::Worker {
                               double(budget.count()));
         }
 #ifdef LENS_DLSSG
-        if (fgMap && textures) plan.frames=int(nativeMode);
+        const bool staged=fgMap && stage;
+        if (staged) {
+            // The producer may replace all three inputs on its next iteration.
+            // Copy them once in the render list, then transfer ownership.
+            remember(gpu,batch,available.color,target);
+            remember(gpu,batch,available.vectors,analysis.vectors);
+            remember(gpu,batch,available.depth,fgMap);
+        }
+        if (fgMap && textures && !staged) plan.frames=int(nativeMode);
         const bool seedTextures=fgMap && textures && !s.nativeLast;
 #else
-        constexpr bool seedTextures=false;
+        constexpr bool seedTextures=false,staged=false;
 #endif
         int generated=0;
         double timed=0;
@@ -1227,7 +1338,7 @@ struct Studio::Worker {
             batch=gpu.begin();
         }
 #if defined(LENS_STUDIO_PROBES) && defined(LENS_DLSSG)
-        const bool inspectPixels=fgMap && textures && port.testFgPixels;
+        const bool inspectPixels=fgMap && textures && !staged && port.testFgPixels;
         if (inspectPixels) fgPixels.record(gpu,batch,target,nativeMode);
 #endif
         if (interpolate) remember(gpu,batch,previousOutput,target);
@@ -1261,7 +1372,15 @@ struct Studio::Worker {
                     return;
                 }
             }
-        } else copyMs=output->copy(batch);
+        }
+#ifdef LENS_DLSSG
+        else if (stage) {
+            copyMs=gpu.finish();
+            // The first real frame and cuts bypass interpolation.
+            if (!staged) output->copy(stage->gpu.begin());
+        }
+#endif
+        else copyMs=output->copy(batch);
         if (finalBatch && setup) log << "nr.submit.complete" << std::endl;
         if (plan.frames==1) timed=copyMs;
         if (finalBatch) s.ms+=timed;
@@ -1275,18 +1394,45 @@ struct Studio::Worker {
         }
         if (snapshot)
             neural->submit(spare,config,s.width,s.height,capacity.width,capacity.height,passes,content,stamp);
-        s.age = s.frozen ? 0. : ageMs(stamp);
+#ifdef LENS_DLSSG
+        NativeOutput::Input handoff;
+        if (staged) {
+            const auto ready=Clock::now();
+            handoff.frame=std::move(available);
+            collectOutput(acquiredAt,ready);
+            if (interrupted()) { resetLive=true; pauseNative(); return; }
+            if (ready>=refreshAfter) {
+                displayHz=refreshHz(port.window);
+                refreshAfter=ready+2s;
+            }
+            handoff.acquired=acquiredAt;
+            handoff.ready=ready;
+            handoff.hz=displayHz;
+            handoff.interval=intervalMs;
+            handoff.missed=double(missed);
+            handoff.change=analysis.score;
+            handoff.ceiling=nativeMode;
+            handoff.budget=config.generationBudgetMs;
+            handoff.adaptive=config.nativeAdaptive;
+            handoff.reset=!s.nativeLast;
+#ifdef LENS_STUDIO_PROBES
+            handoff.pixels=port.testFgPixels;
+            handoff.peer=port.testFocusPeer;
+#endif
+        }
+#endif
+        if (!staged) s.age = s.frozen ? 0. : ageMs(stamp);
         const auto tick=GetTickCount64();
         LARGE_INTEGER qpc{};
         QueryPerformanceCounter(&qpc);
         const auto flipStart=Clock::now();
-        s.postAcquireMs=s.frozen ? 0. : std::chrono::duration<double,std::milli>(flipStart-acquiredAt).count();
+        if (!staged) s.postAcquireMs=s.frozen ? 0. : std::chrono::duration<double,std::milli>(flipStart-acquiredAt).count();
 #ifdef LENS_DLSSG
         if (fgMap && native) native->beforePresent();
 #endif
-        const bool presented=output->flip();
+        const bool presented=!staged && output->flip();
 #ifdef LENS_DLSSG
-        if (fgMap) {
+        if (fgMap && !staged) {
             const auto report=native ? native->afterPresent()
                 : NativeFg::State{unsigned(generated)+unsigned(presented),0};
             if (report.status) throw NativeFg::Error(std::format("DLSS-G status 0x{:X}",report.status));
@@ -1296,6 +1442,7 @@ struct Studio::Worker {
             if (presented) {
                 ++s.nativeFrames;
 #ifdef LENS_STUDIO_PROBES
+                s.nativeCompletedFrame=s.frames+1;
                 if (port.testFocusPeer && GetForegroundWindow()==port.testFocusPeer) ++s.nativePeerFrames;
 #endif
                 s.nativePresented+=report.presented;
@@ -1307,7 +1454,7 @@ struct Studio::Worker {
         const auto flipped=Clock::now();
         if (presented || newInput || setup || evaluated) presentRetries=0;
         retryPresentAt={};
-        if (!presented) {
+        if (!presented && !staged) {
             if (!s.presentRejected)
                 log<<std::format("present status=0x{:08X} generation={}\n",unsigned(output->lastStatus()),generation);
             if (presentRetries<3) {
@@ -1315,10 +1462,10 @@ struct Studio::Worker {
                 ++presentRetries;
             }
         }
-        s.presentRejected=!presented;
+        if (!staged) s.presentRejected=!presented;
         if (presented && !s.frozen) submitted(interpolate || wantNative);
         if (!presented && interpolate) clearPair();
-        s.activeMultiplier=presented ? 1+generated : 1;
+        if (!staged) s.activeMultiplier=presented ? 1+generated : 1;
         s.gpuMs=gpu.elapsedMs()-gpuStart;
         if (autoScale && distinct && !s.frozen && !setup && !cut && (!detached || evaluated))
             adaptive.sample(s.gpuMs+(detached ? anchor.gpuMs : 0.),intervalMs);
@@ -1385,17 +1532,26 @@ struct Studio::Worker {
 #ifdef LENS_STUDIO_PROBES
         if (analysis.vectors && distinct && !cut) sample.sourceChange=analysis.score;
 #ifdef LENS_DLSSG
+        if (fgMap && !staged) sample.nativeFactor=nativeMode;
         if (inspectPixels) sample.fgMinDifference=fgPixels.minimumDifference(nativeMode,!generated);
 #endif
         checkProbe(raw,target);
 #endif
-        previewPending=port.preview && presented;
+        previewPending=port.preview && (presented || (staged && s.firstFrame));
         if (previewPending && (now >= mini || updatePreview)) {
             const auto before=Clock::now();
             readPreview(w,h);
             sample.previewMs=ms(Clock::now()-before);
         }
-        record(sample,changedSeries);
+#ifdef LENS_DLSSG
+        if (staged) {
+            pendingOutput={sample,changedSeries,acquiredAt,start};
+            stage->submit(*textures,*output,std::move(handoff),config.nativeParallel,
+                [this,view=port,options=config]{ return interrupted(view,options); });
+            if (!config.nativeParallel) collectOutput();
+        } else
+#endif
+            record(sample,changedSeries);
     }
 
     void command(const Request& r) {
@@ -1501,6 +1657,14 @@ struct Studio::Worker {
                 if (host.simulatedLoss_.exchange(false)) {
                     failure=DXGI_ERROR_DEVICE_REMOVED;
                     throw std::runtime_error("Simulated DXGI device removal");
+                }
+#endif
+#ifdef LENS_DLSSG
+                if (stage && stage->pending() && !todo.empty()) {
+                    if (std::any_of(todo.begin(),todo.end(),[](auto& r) {
+                        return r.task==Task::CloseLive || r.task==Task::Live || r.task==Task::Freeze;
+                    })) pauseNative();
+                    else collectOutput();
                 }
 #endif
                 for (const auto& r : todo) {

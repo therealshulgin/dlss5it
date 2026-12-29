@@ -2,6 +2,33 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="finals-adaptive"></a>
+## THE FINALS · MFG adaptatif et génération découplée
+
+**29 décembre 2026, essais locaux.** Avec les [deux réglages NVIDIA](DLSS-G.md), la priorité donnée aux images réelles tient le délai médian à **26,8 ms** en 1080p interne. Le meilleur débit mesuré à 2× fixe est de **52,1 envois/s**. Le 6× fixe reste coûteux en réactivité.
+
+**Protocole.** RTX 4090, pilote 621.01, Windows 11, SM86 R3, moteur DLSS-G 310.9.16.0 embarqué. Terrain d’entraînement individuel, plein écran sans bordure, capture Windows de la fenêtre du jeu et sortie en 3 840 × 2 160 à 60 Hz. Une passe DLSS5, échelle fixe, génération NGX sur textures. Le banc instrumenté de Live vérifie le focus et échantillonne les pixels. Chaque mesure inclut 5 s immobile puis 25 s avec des actions ponctuelles. Les séries fixes du tableau utilisent cinq sauts, les séries adaptatives des sauts et un tir à la souris avec recul. La scène évolue entre les essais. Aucun test en match ou en course continue.
+
+| Calcul interne et mode | Réelles + générées | Réelles/s | Envois DXGI/s | Médiane / p95 (ms) | Groupes avec chevauchement |
+|---|---:|---:|---:|---:|---:|
+| 1080p · 2× fixe, séquentiel | 638 + 638 | 21,27 | 42,53 | 44,44 / 57,46 | 0 / 638 |
+| 1080p · 2× fixe, découplé | 781 + 781 | 26,03 | 52,06 | 47,76 / 58,79 | 777 / 781 |
+| 1080p · 6× fixe, découplé | 288 + 1 440 | 9,60 | 57,60 | 111,61 / 124,01 | 288 / 288 |
+| 1080p · adaptatif, découplé, plafond 6× | 1 123 + 99 | 37,43 | 40,73 | 26,78 / 42,02 | 643 / 1 123 |
+| 4K · adaptatif, découplé, plafond 6× | 506 + 341 | 16,87 | 28,23 | 73,25 / 90,29 | 462 / 506 |
+
+**Définitions.** Chaque image réelle compte une capture distincte, une inférence terminée et un envoi accepté dans ces cinq séries. Le jeu avait le focus à chaque présentation réelle vérifiée. Le délai va de l’acquisition de la texture au début du `Present` de l’image réelle, intermédiaires précédents inclus. Le temps d’attente avant acquisition, le rendu du jeu et le balayage physique sont exclus. Les envois correspondent aux appels DXGI acceptés. Le nombre d’images visibles et la latence clavier-écran restent à mesurer.
+
+**Découplage.** À 2× fixe, +22,4 % d’envois et +3,3 ms de délai médian dans cette session. Le chevauchement mesure le temps commun à la préparation de la capture suivante et au traitement du groupe en sortie, attentes comprises. Sur les 777 groupes concernés, la médiane est de 8,98 ms. Cette mesure sur les threads ne démontre pas une exécution simultanée des noyaux GPU.
+
+**Décisions adaptatives.** Avec le budget automatique, le 1080p donne 1 024 groupes à 1× et 99 à 2×. Un seul intermédiaire dans les 5 s immobiles, puis 98 pendant les 25 s suivantes. En 4K, 204 groupes à 1×, 263 à 2× et 39 à 3×. Neuf intermédiaires prévus ont été écartés. Le pilote annonce `dynamic=0`. DLSS5IT choisit le facteur de chaque groupe.
+
+**Contrôle des images.** Pour chaque groupe interpolé, les échantillons de 512 pixels au centre des deux images réelles et de chaque intermédiaire diffèrent deux à deux. En adaptatif, même la paire la plus proche diffère d’au moins un niveau RVB moyen par composante dans 34 groupes sur 99 en 1080p et 99 sur 302 en 4K. Une différence peut aussi provenir du bruit. Ces chiffres ne mesurent ni la fidélité des contours ni la stabilité du HUD.
+
+**Deux séries écartées.** À 2× découplé avec tir, une coupure et une reprise sur 776 entrées. En adaptatif séquentiel, quatre coupures et trois reprises sur 1 343 entrées, avec un changement d’orientation de la caméra. Le banc les déclare `INCONCLUSIVE`. Les sept processus confirment SM 89, route SM86, zéro échec de création et une fermeture propre. Traces locales sous `runs/ngx-adaptive-1229/`.
+
+**Vérifications complémentaires sur Gate Run D3D12.** Sortie 4K 60 Hz, capture de fenêtre, trois phases de 45 entrées avec le focus successivement sur la sortie, le jeu et la sortie. À 6× fixe découplé et 50 %, l’acquisition tardive ramène le délai médian dans le jeu de 199 à 102 ms face au premier prototype parallèle, avec 270 envois. En 4K interne et trois passes, plafond 6×, le dernier contrôle donne dans le jeu 88 envois en adaptatif seul et 90 en ajoutant le découplage. À 20 ms de budget explicite, le moteur choisit 1× sur les 135 entrées des trois phases. Le délai médian de l’image réelle reste à 38,14 ms avec le focus dans le jeu. Le budget peut supprimer la génération sans accélérer le rendu déjà engagé.
+
 <a id="finals-ngx"></a>
 ## THE FINALS · DLSS-G avec le clavier et la souris dans le jeu
 

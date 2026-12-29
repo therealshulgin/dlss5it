@@ -15,7 +15,8 @@ public:
     static constexpr unsigned minimumDimension=100; // Conservative floor from the bundled SL runtime.
     void configure(unsigned w,unsigned h,unsigned rw,unsigned rh);
     ID3D12Resource* interpolate(ID3D12Resource* color,ID3D12Resource* vectors,ID3D12Resource* depth,
-                               unsigned factor,unsigned index,bool reset);
+                               unsigned factor,unsigned index,bool reset,Gpu* context=nullptr);
+    bool matches(unsigned w,unsigned h,unsigned rw,unsigned rh) const;
     bool configured() const;
     void clear();
 };

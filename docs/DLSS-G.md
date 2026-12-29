@@ -2,9 +2,29 @@
 
 **Prototype local sur Windows 11 x64.** La [version publique 1.4.1](../README.md) conserve son interpolateur D3D12. La branche `dev/native-dlssg` ajoute un moteur NVIDIA facultatif sur la sortie de DLSS5IT. Aucun composant n’est installé dans le jeu.
 
-**[Jeu au premier plan sur RTX 4090](VALIDATION.md#finals-ngx).** Live confie les images intermédiaires à [NGX D3D12](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_helpers_dlssg_d3d.h) et les présente dans sa propre fenêtre. THE FINALS a conservé le clavier et la souris de 2× à 6× avec SM86. Sur cet écran 60 Hz, le 6× atteint 53 envois/s, dont seulement 9 images réelles/s. Pour minimiser le retard, commencer sans génération, puis essayer 2×.
+**[THE FINALS avec le jeu au premier plan](VALIDATION.md#finals-adaptive).** Live confie les intermédiaires à [NGX D3D12](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_helpers_dlssg_d3d.h) et les présente dans sa propre fenêtre. Sur la 4090 avec SM86 et l’écran 60 Hz, essayer une passe à 50 % et la génération coupée comme référence. Pour privilégier les images réelles, essayer les deux options ci-dessous en budget automatique. Pour augmenter le débit des envois, essayer 2× fixe avec génération découplée.
 
 Les diagnostics des kits R2 et R3 ci-dessous utilisent encore Streamline. Leurs compteurs et leur contrainte de focus concernent ce chemin historique. Le nouveau chemin sur textures reste à vérifier sur la RTX 3080 Laptop.
+
+## Direct · Deux réglages indépendants
+
+Dans **Rendu → Génération d’images**, choisir un facteur NVIDIA ou SM86. Les deux options sont désactivées au départ et limitées à la session. Le moteur et les facteurs proposés dépendent du matériel et du runtime chargé.
+
+- **MFG adaptatif** transforme le facteur en plafond. [La politique de DLSS5IT](../src/native_cadence.hpp) estime le temps de production à partir de la durée du traitement et du rythme de la source corrigé des captures manquées. Elle exclut l’attente de la sortie précédente. Le passage à un palier supérieur exige trois observations concordantes, la baisse en exige deux. Le mouvement, le coût des intermédiaires et le délai restant peuvent réduire immédiatement le facteur jusqu’à 1×. Après 1×, la prochaine paire active réamorce NGX sans diffuser d’intermédiaire périmé. Le champ `dynamic=0` du pilote est compatible avec cette commande applicative.
+- **Génération découplée** confie NGX et la présentation à [un second thread et une file D3D12 dédiée](../src/native_output.hpp). Le producteur copie la couleur, les vecteurs et la profondeur, puis attend la fin de la copie avant le transfert. Un seul groupe peut être en cours. L’acquisition suivante commence peu avant la présentation réelle prévue, avec une avance de 2 à 8 ms. Le producteur peut préparer l’image suivante pendant les envois. Il récupère les textures après la fin du groupe. Ce réglage fonctionne à facteur fixe aussi. **Rendu découplé** reste indépendant.
+- **Budget MFG** désactivé laisse le mode adaptatif calculer un délai cible plafonné à 95 ms. Activé, il accepte 8 à 100 ms. Le décompte va de l’acquisition au début du `Present` réel. Si le temps vient à manquer, la sortie écourte les intermédiaires et conserve l’image réelle. Le calcul déjà engagé peut dépasser la cible.
+
+### Reproduire les essais du banc
+
+Utiliser la version instrumentée avec le modèle et les bibliothèques dans le dossier du banc. Remplacer les deux valeurs entre chevrons par le PID et le HWND décimal de la fenêtre plein écran. Garder le jeu au premier plan. Rester immobile les cinq premières secondes puis bouger après `motion=START`.
+
+```text
+native-fg-focus.exe --external <pid> <hwnd> game --textures --half-scale --6x --moving --adaptive --parallel
+native-fg-focus.exe --external <pid> <hwnd> game --textures --half-scale --2x --moving --parallel
+native-fg-focus.exe --external <pid> <hwnd> game --textures --half-scale --2x --moving
+```
+
+Omettre `--half-scale` pour la résolution interne native. Avec `--adaptive`, ajouter par exemple `--budget-ms 35` pour essayer une limite. Le banc accepte `--passes 1` à `--passes 6`. Le 6× demande un runtime qui l’autorise. Comparer les groupes planifiés (`plan_*x`) et effectivement envoyés (`sent_*x`), les intermédiaires acceptés (`generated`) et les intermédiaires écartés (`trimmed`). Un passage intégral à 1× est possible et ne valide aucune interpolation. Par défaut, le banc exige une interpolation effective. Pour vérifier le repli, utiliser `--adaptive --parallel --passes 3 --budget-ms 20 --expect-1x` en 4K. Dans ce cas, il exige que toutes les entrées soient planifiées et envoyées à 1×. Voir le [rapport détaillé](VALIDATION.md#finals-adaptive).
 
 ## Kit R3 · Essai combiné de 2× à 6×
 
@@ -76,7 +96,7 @@ $env:DLSS5IT_SM86_ADA = '1'
 .\DLSS5IT.exe
 ```
 
-Le sélecteur affiche **SM86 DLSS-G** quand le module est chargé. Les facteurs possibles sont bornés par NGX, la configuration du mod et le maximum 6× de l’interface. Le budget de délai et le mode Auto concernent uniquement l’interpolateur GPU local. Les deux moteurs sont exclusifs.
+Le sélecteur affiche **SM86 DLSS-G** quand le module est chargé. Les facteurs possibles sont bornés par NGX, la configuration du mod et le maximum 6× de l’interface. Le choix **Auto** de l’interpolateur GPU local reste distinct du **MFG adaptatif** NVIDIA. Les deux moteurs sont exclusifs.
 
 ## Témoin Streamline · matériel et mesures sans mod
 

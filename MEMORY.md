@@ -1,6 +1,8 @@
 # DLSS5IT · Mémoire de travail
 
-**29 décembre 2026 · [DLSS-G avec le focus dans le jeu](docs/VALIDATION.md#finals-ngx).** Sur `dev/native-dlssg`, Live utilise désormais [NGX D3D12 sur textures](docs/DLSS-G.md). La sortie laisse le clavier et la souris au jeu. THE FINALS en entraînement, RTX 4090 + SM86, capture Windows 4K à 60 Hz, une passe à 50 %. À 6×, 266 entrées avec 1 330 intermédiaires, 53,2 envois/s, médiane de 110,4 ms entre acquisition et appel de présentation de l’image réelle. À 2×, 45,0 ms sur les sauts. Déformations visibles à 6×. Garder la génération coupée pour la réactivité sur cet écran. La priorité suivante est de réduire le délai sous charge et de mesurer le balayage effectif. La version publique reste inchangée.
+**29 décembre 2026 · [MFG adaptatif et génération découplée](docs/VALIDATION.md#finals-adaptive).** Sur `dev/native-dlssg`, activer chaque option indépendamment dans Direct après avoir choisi NVIDIA ou SM86. Le budget désactivé reste automatique en adaptatif. En entraînement sur THE FINALS, 4090 avec SM86 et une passe à 50 % sur un écran 4K 60 Hz, les deux options donnent 37,4 images réelles/s et 40,7 envois DXGI/s. Délai médian de 26,8 ms de l’acquisition au début du Present réel. Le 2× fixe découplé augmente le débit à 52,1 envois/s avec 47,8 ms de délai. Prochaine mesure sur panoramiques continus avec témoin sans génération et mesure de l’affichage effectif. Aucun changement de version publique.
+
+**29 décembre 2026 · [DLSS-G avec le focus dans le jeu](docs/VALIDATION.md#finals-ngx).** Sur `dev/native-dlssg`, Live utilise désormais [NGX D3D12 sur textures](docs/DLSS-G.md). La sortie laisse le clavier et la souris au jeu. THE FINALS en entraînement, RTX 4090 + SM86, capture Windows 4K à 60 Hz, une passe à 50 %. À 6×, 266 entrées avec 1 330 intermédiaires, 53,2 envois/s, médiane de 110,4 ms entre acquisition et appel de présentation de l’image réelle. À 2×, 45,0 ms sur les sauts. Déformations visibles à 6×. Garder la génération coupée pour la réactivité sur cet écran.
 
 **Ancien chemin Streamline · THE FINALS.** [SM86 sur la 4090](docs/VALIDATION.md#finals-sm86) confirme les facteurs 2× à 6× avec le focus sur la sortie. Avec le clavier dans le jeu, 900 entrées donnent 900 présentations malgré les appels maintenus. À 6× avec la sortie active sur l’écran 60 Hz, environ 10 inférences/s et 99 ms de délai médian après acquisition. Le [comparatif Live](docs/LATENCE.md#finals-live-4090) recommande une passe à 50 % sans génération pour cette scène. Les deux séries donnent près de 60 images traitées/s en 1080p interne contre 26 en 4K. Garder le focus dans le jeu. Les DLL communautaires sont restées dans le dossier du banc.
 
@@ -24,8 +26,8 @@
 
 | Besoin | Point d’entrée |
 |---|---|
-| Essai manuel | `build/FG-Local/Release/DLSS5IT.exe` avec son adaptateur, `BUILD_TESTING=OFF`. Sur cette machine, le lanceur privé `runs/ngx-focus-1229/DLSS5IT-SM86/Start-SM86.cmd` active le mod dans la copie isolée. Voir les [commandes de validation](docs/DLSS-G.md). |
-| Bancs instrumentés | `build/1.4-Tests/Release/DLSS5IT.exe`, `BUILD_TESTING=ON`. Voir les [commandes de validation](docs/VALIDATION.md#version-1-4). |
+| Essai manuel | `build/FG-Local/Release/DLSS5IT.exe` avec son adaptateur, `BUILD_TESTING=OFF`. Sur cette machine, le lanceur privé `runs/ngx-adaptive-1229/DLSS5IT-SM86/Start-SM86.cmd` active le mod dans la copie isolée. Voir les [commandes de validation](docs/DLSS-G.md). |
+| Bancs instrumentés | `build/FG-Tests/Release/native-fg-focus.exe` pour les [essais NGX](docs/DLSS-G.md), `build/1.4-Tests/Release/DLSS5IT.exe` pour la 1.4, `BUILD_TESTING=ON`. Voir les [commandes de validation](docs/VALIDATION.md#version-1-4). |
 | Configuration | Windows 11 x64, MSVC 2022, Release, RTX 4090, pilote 621.01, écran 60 Hz. NGX, Studio, Optical Flow, ReShade et Vulkan activés à la compilation. |
 | Réglages | [Préférences v8](docs/STUDIO.md) et [profils facultatifs](docs/PROFILS.md). La migration lit les formats 1 à 7 et préserve les anciens fichiers. |
 

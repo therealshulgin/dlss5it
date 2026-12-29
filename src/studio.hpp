@@ -33,6 +33,7 @@ struct Settings {
 #ifdef LENS_DLSSG
     // Experimental, session-only. Never encoded as local interpolation in profiles.
     unsigned nativeMultiplier = 1;
+    bool nativeAdaptive = false, nativeParallel = false;
 #endif
     int count = 10;
     int livePasses = 1;
@@ -121,7 +122,8 @@ struct FrameSample {
     bool interrupted=false;
 #ifdef LENS_STUDIO_PROBES
     float sourceChange=-1;
-    double fgMinDifference=-1;
+    double fgMinDifference=-1, nativeOverlapMs=0;
+    unsigned nativeFactor=0;
 #endif
 };
 #ifdef LENS_STUDIO_PROBES
@@ -160,9 +162,10 @@ struct Status {
     unsigned nativeMax = 1, nativeLast = 0, nativeMinSize = 0;
     unsigned nativeActive = 1, nativeReportedExtraLimit = 0;
     bool nativeDynamic = false, nativeTextures = false;
+    bool nativeAdaptive = false, nativeParallel = false;
     uint64_t nativeFrames = 0, nativePresented = 0, nativeExact = 0, nativeInvalid = 0;
 #ifdef LENS_STUDIO_PROBES
-    uint64_t nativePeerFrames = 0, nativeStarts = 0;
+    uint64_t nativePeerFrames = 0, nativeStarts = 0, nativeCompletedFrame = 0;
 #endif
     std::string nativeError;
 #endif

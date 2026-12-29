@@ -3,7 +3,9 @@
 #include "studio.hpp"
 #include "native_fg.hpp"
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <vector>
 
@@ -120,18 +122,35 @@ double percentile(const std::vector<double>& sorted,size_t p) {
 // Only completed real frames belong in the latency distribution. For texture
 // generation, afterAcquireMs includes the earlier intermediate presentations.
 struct Metrics {
-    std::vector<double> timings,scene;
+    std::vector<double> timings,scene,overlaps;
+    std::array<uint64_t,7> planned{},sent{};
     uint64_t extras=0,exact=0,pixelChecks=0,different=0,substantial=0;
-    Metrics(const std::vector<FrameSample>& samples,uint64_t from,uint64_t to,unsigned factor) {
+    uint64_t groups=0,trimmed=0;
+    Metrics(const std::vector<FrameSample>& samples,uint64_t from,uint64_t to,unsigned factor,int passes) {
+        uint64_t last=from;
         for (const auto& f:samples) {
             if (f.frame<=from || f.frame>to || !f.fresh || !f.presented ||
-                f.evaluations!=1 || f.interrupted || f.reused || f.loop || f.decoupled) continue;
+                f.evaluations!=passes || f.passes!=passes || f.interrupted || f.reused || f.loop || f.decoupled) continue;
+            require(f.frame>last,"Duplicate or out-of-order presentation sample");
+            last=f.frame;
             require(f.generated>=0 && unsigned(f.generated)<factor,"Invalid intermediate frame count");
+            require(std::isfinite(f.afterAcquireMs) && f.afterAcquireMs>=0. && f.presentQpc>0,
+                    "Missing acquisition-to-Present timing");
             timings.push_back(f.afterAcquireMs);
             extras+=f.generated;
             exact+=(unsigned(f.generated)==factor-1);
+            if (f.nativeFactor) {
+                const auto actual=1+unsigned(f.generated);
+                require(actual<=f.nativeFactor && f.nativeFactor<=factor,"NGX count exceeds requested ceiling");
+                ++groups;
+                ++planned[f.nativeFactor];
+                ++sent[actual];
+                trimmed+=f.nativeFactor-actual;
+                require(std::isfinite(f.nativeOverlapMs) && f.nativeOverlapMs>=0.,"Invalid NGX overlap duration");
+                if (f.nativeOverlapMs>0.) overlaps.push_back(f.nativeOverlapMs);
+            }
             if (f.sourceChange>=0 && !f.cut) scene.push_back(f.sourceChange);
-            if (f.fgMinDifference>=0) {
+            if (f.generated && f.fgMinDifference>=0) {
                 ++pixelChecks;
                 different+=f.fgMinDifference>0;
                 substantial+=f.fgMinDifference>=1.;
@@ -139,6 +158,7 @@ struct Metrics {
         }
         std::sort(timings.begin(),timings.end());
         std::sort(scene.begin(),scene.end());
+        std::sort(overlaps.begin(),overlaps.end());
     }
     void print() const {
         std::cout<<" timed="<<timings.size()<<" after_p50="<<percentile(timings,50)
@@ -146,11 +166,30 @@ struct Metrics {
                  <<" sampled_linesets="<<pixelChecks<<" distinct_sets="<<different<<" min_diff_ge_1="<<substantial
                  <<" change_n="<<scene.size()<<" change_p50="<<percentile(scene,50)
                  <<" change_p95="<<percentile(scene,95)<<" change_max="<<percentile(scene,100);
+        if (groups) {
+            std::cout<<" ngx_groups="<<groups<<" trimmed="<<trimmed
+                     <<" overlap_n="<<overlaps.size()<<" overlap_p50_ms="<<percentile(overlaps,50)
+                     <<" overlap_p95_ms="<<percentile(overlaps,95);
+            for (unsigned n=1;n<=6;++n)
+                std::cout<<" plan_"<<n<<"x="<<planned[n]<<" sent_"<<n<<"x="<<sent[n];
+        }
     }
 };
 
+struct Policy {
+    bool adaptive=false,parallel=false,expectOne=false;
+    int budgetMs=0,passes=1;
+};
+
+// Studio may publish progress in the middle of a multi-pass image. Exclude its
+// unfinished calls at both interval boundaries when reporting rendered FPS.
+uint64_t completedCalls(const Status& s) {
+    require(s.passesDone>=0 && uint64_t(s.passesDone)<=s.inferences,"Invalid pass progress");
+    return s.inferences-uint64_t(s.passesDone);
+}
+
 void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned last,
-         External external,bool halfScale,bool textures,bool moving) {
+         External external,bool halfScale,bool textures,bool moving,Policy policy) {
     const auto root=NativeFg::directory();
     const auto model=root/L"local/model/nvngx_dlssnr.dll";
     require(fs::is_regular_file(model),"Missing private model");
@@ -171,6 +210,7 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
              <<" fullscreen="<<width<<'x'<<height
              <<" hz="<<mode.dmDisplayFrequency<<" capture="<<(stream?"window":"monitor")
              <<" keep_submitting="<<!control<<" path="<<(textures?"ngx_textures":"streamline")
+             <<" passes="<<policy.passes<<" adaptive="<<policy.adaptive<<" parallel="<<policy.parallel<<" budget_ms="<<policy.budgetMs
              <<" counts="<<(textures?"accepted_dxgi":"runtime_reported")<<'\n';
     Game child;
     if (!attached) child.open(exe,r);
@@ -246,9 +286,12 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
     Settings config{};
     config.effect=true;
     config.scale=halfScale?.5f:1.f;
-    config.livePasses=1;
+    config.livePasses=policy.passes;
     config.mfg=1;
     config.nativeMultiplier=first;
+    config.nativeAdaptive=policy.adaptive;
+    config.nativeParallel=policy.parallel;
+    config.generationBudgetMs=policy.budgetMs;
     Session session{Studio(root,model,textures?Studio::FgPath::textures:Studio::FgPath::streamline)};
     auto& studio=session.studio;
     studio.update(config,port);
@@ -268,7 +311,7 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
                 require(s.distinct>=count,"No fresh frames in motion interval");
             }
             if (!s.firstFrame || s.distinct<count) continue;
-            require(s.live && s.livePasses==1 && s.nativeTextures==textures &&
+            require(s.live && s.livePasses==policy.passes && s.nativeTextures==textures &&
                     (textures || !s.generated) && !s.directGpu &&
                     s.presentedWidth==width && s.presentedHeight==height,"Unexpected Live pipeline");
             require(covers(source,r) && covers(out.win,r) &&
@@ -282,6 +325,12 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
              <<" max="<<ready.nativeMax<<" runtime_extra_max="<<ready.nativeReportedExtraLimit
              <<" dynamic="<<ready.nativeDynamic<<" size="<<ready.width<<'x'<<ready.height<<'\n';
     require((textures || ready.nativeCommunity) && ready.nativeMax>=last,"Requested backend or factors unavailable");
+    // The producer can already be rendering the next capture when the
+    // presentation worker publishes its counters. Use the same boundaries
+    // for the counters and the samples, including any 1x policy decisions.
+    const auto boundary=[&](const Status& s) {
+        return policy.parallel ? s.nativeCompletedFrame : s.frames;
+    };
     bool valid=true;
     for (unsigned factor=first;factor<=last;++factor) {
         config.nativeMultiplier=factor;
@@ -311,7 +360,8 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
                     after=wait(owner,previous.distinct+1,t+std::chrono::seconds(slice*5));
                     seconds=std::chrono::duration<double>(Clock::now()-t).count();
                     drain();
-                    const Metrics m(samples,previous.frames,after.frames,factor);
+                    const Metrics m(samples,boundary(previous),boundary(after),factor,policy.passes);
+                    const auto calls=completedCalls(after)-completedCalls(previous);
                     if (slice==1) idle95=percentile(m.scene,95);
                     const auto above=m.scene.end()-std::upper_bound(m.scene.begin(),m.scene.end(),idle95);
                     std::cout<<"motion_slice="<<slice<<" elapsed_s="<<seconds
@@ -320,7 +370,8 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
                              <<" exact="<<after.nativeExact-previous.nativeExact
                              <<" accepted_dxgi="<<after.nativePresented-previous.nativePresented
                              <<" dxgi_per_second="<<(after.nativePresented-previous.nativePresented)/(seconds-start)
-                             <<" nr_fps="<<(after.inferences-previous.inferences)/(seconds-start)
+                             <<" passes="<<policy.passes<<" nr_fps="<<calls/double(policy.passes)/(seconds-start)
+                             <<" nr_calls_per_second="<<calls/(seconds-start)
                              <<" cuts="<<after.cuts-previous.cuts;
                     m.print();
                     std::cout<<" above_idle_p95="<<(idle95<0?-1:above)<<'\n';
@@ -338,33 +389,51 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
             const auto invalid=after.nativeInvalid-before.nativeInvalid;
             const auto gameFrames=after.nativePeerFrames-before.nativePeerFrames;
             const auto frames=after.distinct-before.distinct;
-            const auto nr=after.inferences-before.inferences;
+            const auto nr=completedCalls(after)-completedCalls(before);
             const auto changes=after.nativeStarts-before.nativeStarts;
-            const Metrics m(samples,before.frames,after.frames,factor);
-            const bool steady=nr>=frames && !after.presentRejected && !invalid && !changes &&
+            const Metrics m(samples,boundary(before),boundary(after),factor,policy.passes);
+            const bool steady=nr>=frames*unsigned(policy.passes) && nr%unsigned(policy.passes)==0 &&
+                              !after.presentRejected && !invalid && !changes &&
                               after.cuts==before.cuts;
-            const bool sampling=steady && gameFrames==(peer?submitted:0) && submitted>=frames-frames/10 &&
-                                submitted<=frames && after.nativeActive==factor;
+            const bool sampling=steady && gameFrames==(peer?submitted:0) && after.nativeActive==factor &&
+                                submitted>=frames-frames/10 && submitted<=frames+unsigned(policy.parallel);
             // Cross-check per-frame work against accepted DXGI submissions.
             // Never count a silent fallback or a repeated source as native MFG.
-            const bool matched=submitted==frames && exact==frames && reported==frames*factor &&
-                               m.timings.size()==frames && m.exact==frames &&
-                               m.extras==after.generated-before.generated && m.extras==reported-submitted &&
-                               (!moving || (m.scene.size()==frames && m.pixelChecks==frames && m.substantial>0));
-            const bool generated=sampling && fg::confirmed(submitted,reported,exact,invalid,factor) &&
-                                 (!textures || matched);
-            const bool one=sampling && reported==submitted && exact==0;
+            const bool aligned=policy.parallel ?
+                (submitted+1>=frames && boundary(after)-boundary(before)==submitted) : submitted==frames;
+            const bool matched=aligned && m.timings.size()==submitted && m.extras==after.generated-before.generated &&
+                               reported==submitted+m.extras && (!moving || m.scene.size()==submitted);
+            const bool active=before.nativeAdaptive==policy.adaptive && after.nativeAdaptive==policy.adaptive &&
+                              before.nativeParallel==policy.parallel && after.nativeParallel==policy.parallel;
+            const bool concurrent=!policy.parallel || (!m.overlaps.empty() && m.groups==submitted);
+            const bool fixed=fg::confirmed(submitted,reported,exact,invalid,factor) &&
+                             (!textures || (active && concurrent && matched && exact==submitted && m.exact==submitted &&
+                              (!moving || (m.pixelChecks==submitted && m.substantial>0))));
+            // In adaptive mode 1x is a valid outcome for an individual pair.
+            // A whole run at 1x cannot demonstrate interpolation. A budget
+            // cutoff can also leave a group without a full set of scanlines.
+            const bool adaptive=active && concurrent && matched && submitted>=30 && m.groups==submitted && m.extras>0 &&
+                                (!moving || (m.pixelChecks>0 && m.substantial>0));
+            const bool generated=sampling && (policy.adaptive ? adaptive : fixed);
+            const bool one=sampling && reported==submitted && (policy.adaptive || exact==0);
             const bool paused=steady && peer && control && !submitted && !reported && after.nativeActive==1;
             const char* result=generated?"GENERATED":one?"ONE_TO_ONE":paused?"APP_PAUSED":"INCONCLUSIVE";
             std::cout<<"factor="<<factor<<" focus="<<(peer?"game":step?"restored":"output")
+                     <<" passes="<<policy.passes<<" adaptive="<<policy.adaptive<<" parallel="<<policy.parallel<<" budget_ms="<<policy.budgetMs
                      <<" distinct="<<frames<<" nr="<<nr<<" sent="<<submitted<<" sent_game="<<gameFrames
                      <<" reported="<<reported<<" exact="<<exact<<" invalid="<<invalid
                      <<" starts="<<after.nativeStarts<<" restarts="<<changes<<" seconds="<<seconds
-                     <<" nr_fps="<<nr/seconds<<" reported_per_second="<<reported/seconds
+                     <<" nr_fps="<<nr/double(policy.passes)/seconds<<" nr_calls_per_second="<<nr/seconds
+                     <<" reported_per_second="<<reported/seconds
                      <<" dropped="<<after.dropped-before.dropped<<" cuts="<<after.cuts-before.cuts;
+            if (textures) std::cout<<" policy_active="<<active<<" counters_matched="<<matched;
             m.print();
             std::cout<<" result="<<result<<'\n';
-            valid&=peer && !textures ? (control?paused:(one||generated)) : generated;
+            // A tight-budget test must deliberately choose real frames only.
+            // No overlap is required when the generator has no work.
+            if (policy.expectOne)
+                valid&=one && active && matched && submitted>=30 && m.planned[1]==submitted;
+            else valid&=peer && !textures ? (control?paused:(one||generated)) : generated;
         }
     }
     require(valid,"At least one phase was inconclusive");
@@ -375,11 +444,15 @@ int wmain(int argc,wchar_t** argv) try {
     auto usage=[] {
         std::cerr<<"native-fg-focus <absolute-GateRun12.exe> [--window] [--control|--textures] [--2x|--6x]\n"
                  <<"native-fg-focus --external <pid> <hwnd> game|output [--control|--textures] [--2x|--6x] [--half-scale]\n"
-                 <<"native-fg-focus --external <pid> <hwnd> game --textures --2x|--6x --moving [--half-scale]\n";
+                 <<"native-fg-focus --external <pid> <hwnd> game --textures --2x|--6x --moving [--half-scale]\n"
+                 <<"All modes support [--passes 1..6] (default 1).\n"
+                 <<"Additional --textures options: [--adaptive [--budget-ms 8..100 [--expect-1x]]] [--parallel]\n";
         return 2;
     };
     if (argc<2) return usage();
     bool stream=false,control=false,two=false,six=false,halfScale=false,textures=false,moving=false;
+    Policy policy;
+    bool passesSet=false;
     External external;
     int start=2;
     if (std::wstring_view(argv[1])==L"--external") {
@@ -402,15 +475,34 @@ int wmain(int argc,wchar_t** argv) try {
         else if (arg==L"--half-scale") halfScale=true;
         else if (arg==L"--control") control=true;
         else if (arg==L"--textures") textures=true;
-        else if (arg==L"--moving") moving=true;
+        else if (arg==L"--adaptive") policy.adaptive=true;
+        else if (arg==L"--parallel") policy.parallel=true;
+        else if (arg==L"--expect-1x") policy.expectOne=true;
+        else if (arg==L"--passes") {
+            if (++i==argc || passesSet) return usage();
+            const std::wstring_view value=argv[i];
+            if (value.size()!=1 || value[0]<L'1' || value[0]>L'6') return usage();
+            policy.passes=value[0]-L'0';
+            passesSet=true;
+        }
+        else if (arg==L"--budget-ms") {
+            if (++i==argc || policy.budgetMs) return usage();
+            const std::wstring_view value=argv[i];
+            if (value.empty() || value.size()>3 || value.find_first_not_of(L"0123456789")!=value.npos)
+                return usage();
+            policy.budgetMs=std::stoi(std::wstring(value));
+            if (policy.budgetMs<8 || policy.budgetMs>100) return usage();
+        } else if (arg==L"--moving") moving=true;
         else if (arg==L"--2x") two=true;
         else if (arg==L"--6x") six=true;
         else return usage();
     }
     if ((two && six) || (control && textures) ||
+        (!textures && (policy.adaptive || policy.parallel)) || (policy.budgetMs && !policy.adaptive) ||
+        (policy.expectOne && !policy.budgetMs) ||
         (moving && (!external.gameFocus || !textures || !(two || six)))) return usage();
     std::cout<<std::unitbuf;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    run(argv[1],stream,control,six?6:2,two?2:6,external,halfScale,textures,moving);
+    run(argv[1],stream,control,six?6:2,two?2:6,external,halfScale,textures,moving,policy);
     return 0;
 } catch (const std::exception& e) {std::cerr<<"FAILED: "<<e.what()<<'\n';return 1;}

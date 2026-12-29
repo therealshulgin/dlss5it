@@ -321,7 +321,7 @@ struct Panel {
     ImVec2 featureToggles[3]{}, editorTop{}, editorBottom{};
     ImVec2 rateToggles[2]{},targetPoint{},mfgPoint{},sixPoint{};
 #ifdef LENS_DLSSG
-    ImVec2 nativePoint{};
+    ImVec2 nativePoint{},nativeAdaptivePoint{},nativeParallelPoint{};
 #endif
     ImVec2 decouplePoint{},budgetPoint{};
     enum class Reveal { None, Top, Advanced } reveal=Reveal::None;
@@ -370,6 +370,7 @@ struct Panel {
             next.current={settings,extreme};
 #ifdef LENS_DLSSG
             next.current.settings.nativeMultiplier=1;
+            next.current.settings.nativeAdaptive=next.current.settings.nativeParallel=false;
 #endif
             if (explicitSave) next.profiles[next.slot]=next.current;
             next.mode=mode;
@@ -457,6 +458,7 @@ struct Panel {
         if (editingHud()) active.compareLive=false;
 #ifdef LENS_DLSSG
         if (active.nativeMultiplier>1) active.mfg=1;
+        else active.nativeAdaptive=active.nativeParallel=false;
 #endif
         studio.update(active,lens.view());
     }
@@ -1513,6 +1515,26 @@ struct Panel {
         preset(2.f/3,tr("67%","67 %")); preset(1,tr("100%","100 %"));
     }
 
+    void generationBudgetControl(bool adaptive) {
+        bool limited=settings.generationBudgetMs!=0;
+        const auto help=adaptive ?
+            tr("Off lets DLSS5IT choose the time budget. Set a limit to favor the latest real frame.\n"
+               "The limit starts at capture and excludes display time.",
+               "Désactiver pour laisser le budget en automatique. Une limite favorise la dernière image réelle.\n"
+               "Le délai commence à la capture et exclut le temps d’affichage.") :
+            tr("Skip intermediate frames that would exceed the time budget after capture.\n"
+               "This does not guarantee display latency. Off keeps the original pacing.",
+               "Écarter les images intermédiaires qui dépasseraient le budget après capture.\n"
+               "La latence à l’écran reste variable. Désactiver pour garder la cadence initiale.");
+        if (toggle(tr("MFG budget","Budget MFG"),limited,help))
+            settings.generationBudgetMs=limited ? 20 : 0;
+#ifdef LENS_UI_TEST
+        budgetPoint=itemCenter();
+#endif
+        if (limited)
+            level(tr("Limit","Limite"),settings.generationBudgetMs,8,100,"%d ms");
+    }
+
     void localGenerationControls(bool running,bool hold,bool compare) {
         if (ui::IsItemHovered())
             ui::SetTooltip("%s",tr("Local GPU interpolation between processed frames, up to display refresh.\n"
@@ -1533,18 +1555,7 @@ struct Panel {
         }
         ui::PopFont();
         if (settings.mfg!=1) {
-            bool limited=settings.generationBudgetMs!=0;
-            if (toggle(tr("MFG budget","Budget MFG"),limited,
-                       tr("Skip intermediate frames that would exceed the time budget after capture.\n"
-                          "This does not guarantee display latency. Off keeps the original pacing.",
-                          "Écarter les images intermédiaires qui dépasseraient le budget après capture.\n"
-                          "La latence à l’écran reste variable. Désactiver pour garder la cadence initiale.")))
-                settings.generationBudgetMs=limited ? 20 : 0;
-#ifdef LENS_UI_TEST
-            budgetPoint=itemCenter();
-#endif
-            if (limited)
-                level(tr("Limit","Limite"),settings.generationBudgetMs,8,100,"%d ms");
+            generationBudgetControl(false);
             if (running && !compare) {
                 ui::PushFont(captionFont);
                 ui::TextColored(muted,tr("MFG · %llu sent · %llu cancelled","MFG · %llu envoyées · %llu annulées"),
@@ -1606,7 +1617,7 @@ struct Panel {
         const char* modes[]{ "Auto",tr("Off","Non"),"2×","3×","4×","5×","6×" };
         auto preview=modes[settings.mfg];
 #ifdef LENS_DLSSG
-        const auto nvidia=std::format("DLSS-G {}×",settings.nativeMultiplier);
+        const auto nvidia=std::format("DLSS-G {}{}×",settings.nativeAdaptive ? "1–" : "",settings.nativeMultiplier);
         const bool useNative=settings.nativeMultiplier>1;
         if (useNative) preview=nvidia.c_str();
 #else
@@ -1666,17 +1677,39 @@ struct Panel {
                                        "Un facteur élevé retarde la dernière image réelle. Préférer 2× pour réduire la latence."));
             const bool tooSmall=std::min(state.width,state.height)<state.nativeMinSize;
             const bool paused=state.paused || state.frozen || !IsWindowVisible(lens.handle());
+            const bool unavailable=state.nativeMax<settings.nativeMultiplier;
+            ui::BeginDisabled(unavailable);
+            toggle(tr("Adaptive MFG","MFG adaptatif"),settings.nativeAdaptive,
+                   tr("The selected factor sets the ceiling. DLSS5IT can drop to 1× to keep up.\n"
+                      "At 1× only real frames are sent.",
+                      "Le facteur choisi fixe le plafond. DLSS5IT peut descendre à 1× pour suivre la cadence.\n"
+                      "À 1×, seules les images réelles sont envoyées."));
+#ifdef LENS_UI_TEST
+            nativeAdaptivePoint=itemCenter();
+#endif
+            toggle(tr("Decoupled generation","Génération découplée"),settings.nativeParallel,
+                   tr("Generate and send frames while DLSS5IT processes the next capture.\n"
+                      "This works independently of decoupled rendering.",
+                      "Générer et envoyer les images pendant le traitement de la capture suivante.\n"
+                      "Cette option fonctionne indépendamment du rendu découplé."));
+#ifdef LENS_UI_TEST
+            nativeParallelPoint=itemCenter();
+#endif
+            if (settings.nativeAdaptive) generationBudgetControl(true);
+            ui::EndDisabled();
             ui::PushFont(captionFont);
-            if (state.nativeMax<settings.nativeMultiplier)
+            if (unavailable)
                 caption(tr("DLSS-G unavailable","DLSS-G indisponible"));
-            else if (!running || compare)
+            else if (hold || compare || (state.live && paused))
+                caption(tr("DLSS-G paused","DLSS-G en pause"));
+            else if (!running)
                 caption(tr("DLSS-G needs live motion","DLSS-G attend le flux en direct"));
             else if (tooSmall)
                 ui::TextColored(warn,tr("Min. processing size %u × %u","Calcul minimal %u × %u"),state.nativeMinSize,state.nativeMinSize);
-            else if (paused)
-                caption(tr("DLSS-G paused","DLSS-G en pause"));
-            else if (state.nativeLast>1)
-                ui::TextColored(cyan,tr("DLSS-G · %u× sent","DLSS-G · %u× envoyé"),state.nativeLast);
+            else if (state.nativeLast>1 || (state.nativeAdaptive && state.nativeLast==1))
+                ui::TextColored(cyan,tr("%s · %u× sent%s","%s · %u× envoyé%s"),
+                                state.nativeAdaptive ? "Auto" : "DLSS-G",state.nativeLast,
+                                state.nativeParallel ? tr(" · parallel"," · parallèle") : "");
             else caption(tr("Waiting for generated frames","En attente d’images générées"));
             if (state.nativeFrames)
                 ui::TextColored(muted,tr("%llu sent / %llu inputs","%llu envois / %llu entrées"),

@@ -1,0 +1,212 @@
+#pragma once
+#include "native_cadence.hpp"
+#include "texture_fg.hpp"
+#include "presenter.hpp"
+#include "slot_timer.hpp"
+#ifdef LENS_STUDIO_PROBES
+#include "../tests/fg_pixels.hpp"
+#endif
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <functional>
+#include <future>
+#include <thread>
+#include <condition_variable>
+#include <mutex>
+#include <utility>
+
+namespace lens {
+// One group in flight. Its three inputs belong to the consumer until take()
+// has observed the final fence. There is no queue of completed real frames.
+class NativeOutput {
+    using Clock=std::chrono::steady_clock;
+    using Time=Clock::time_point;
+    static double ms(Clock::duration d) { return std::chrono::duration<double,std::milli>(d).count(); }
+public:
+    Gpu gpu;
+    struct Surfaces { Texture color, vectors, depth; };
+    struct Input {
+        Surfaces frame;
+        Time acquired, ready;
+        double hz=60, interval=0, missed=0, change=0;
+        unsigned ceiling=2;
+        int budget=0;
+        bool adaptive=false, reset=false;
+#ifdef LENS_STUDIO_PROBES
+        bool pixels=false;
+        HWND peer=nullptr;
+#endif
+    };
+    struct Result {
+        Surfaces spare;
+        Time started{},flip{},ended{};
+        std::array<Time,5> intermediateEnds{};
+        uint64_t tick=0,submissions=0;
+        int64_t qpc=0;
+        unsigned factor=1,generated=0;
+        bool presented=false,cancelled=false;
+        double gpuMs=0,waitMs=0,copyMs=0;
+#ifdef LENS_STUDIO_PROBES
+        double difference=-1;
+        bool gameFocus=false;
+#endif
+    };
+    explicit NativeOutput(const Gpu& owner) : gpu(owner,Gpu::SeparateQueue{}) {}
+    ~NativeOutput() {
+        cancel();
+        if (worker_.joinable()) {
+            { std::scoped_lock lock(mutex_); quit_=true; }
+            wake_.notify_one();
+            worker_.join();
+        }
+    }
+    bool pending() const { return result_.valid(); }
+    bool ready() const { return pending() && result_.wait_for(std::chrono::seconds(0))==std::future_status::ready; }
+    // Do not acquire a frame a whole group too early. The producer starts
+    // just before the expected final flip. WGC can keep replacing its buffer.
+    void waitCapture(const std::function<bool()>& interrupted) {
+        using namespace std::chrono_literals;
+        while (pending() && !ready()) {
+            const auto deadline=acquireAt_.load();
+            const auto now=Clock::now();
+            if (deadline<=now || interrupted()) break;
+            result_.wait_until(std::min(deadline,now+3ms));
+        }
+    }
+    void cancel() { cancelled_=true; }
+    Result take() { return result_.get(); }
+    void submit(TextureFg& fg,Presenter& output,Input in,bool parallel,std::function<bool()> interrupted) {
+        if (pending()) throw std::logic_error("NGX output still in use");
+        cancelled_=false;
+        acquireAt_=Time::max();
+        std::packaged_task<Result()> job([this,&fg,&output,in=std::move(in),stop=std::move(interrupted)]() mutable {
+            try { return run(fg,output,in,stop); }
+            catch (...) { gpu.discard(); history_=false; throw; }
+        });
+        if (parallel && !worker_.joinable()) worker_=std::thread([this] {
+            for (;;) {
+                std::packaged_task<Result()> next;
+                {
+                    std::unique_lock lock(mutex_);
+                    wake_.wait(lock,[this]{ return quit_ || job_.valid(); });
+                    if (quit_ && !job_.valid()) return;
+                    next=std::move(job_);
+                }
+                next();
+            }
+        });
+        result_=job.get_future();
+        if (!parallel) { job(); return; }
+        { std::scoped_lock lock(mutex_); job_=std::move(job); }
+        wake_.notify_one();
+    }
+private:
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    std::packaged_task<Result()> job_;
+    std::future<Result> result_;
+    std::thread worker_;
+    std::atomic<bool> cancelled_{false};
+    std::atomic<Time> acquireAt_{Time{}};
+    bool quit_=false,history_=false;
+    NativeCadence policy_;
+    SlotTimer timer_;
+    Time due_{},last_{};
+    double cost_=0;
+#ifdef LENS_STUDIO_PROBES
+    FgPixels pixels_;
+#endif
+
+    Result run(TextureFg& fg,Presenter& out,Input& in,const std::function<bool()>& interrupted) {
+        using namespace std::chrono_literals;
+        Result r;
+        r.started=Clock::now();
+        r.spare=std::move(in.frame);
+        auto& frame=r.spare;
+        auto stop=[&] { return cancelled_.load() || interrupted(); };
+        if (in.reset) { policy_={}; due_=last_={}; history_=false; cost_=0; }
+        const auto plan=in.adaptive ? policy_.next(in.ceiling,in.hz,in.interval,in.missed,
+            ms(in.ready-in.acquired),ms(r.started-in.acquired),cost_,in.change,in.budget)
+            : NativeCadence::Plan{in.ceiling,0};
+        const auto limit=in.adaptive ? in.acquired+std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double,std::milli>(plan.allowanceMs)) : Time::max();
+        const auto spacing=std::chrono::ceil<Clock::duration>(std::chrono::duration<double>(1./in.hz));
+        const auto startGpu=gpu.elapsedMs(),startWait=gpu.waitMs();
+        const auto startLists=gpu.submissions();
+        auto finish=[&]() -> Result {
+            r.gpuMs=gpu.elapsedMs()-startGpu;
+            r.waitMs=gpu.waitMs()-startWait;
+            r.submissions=gpu.submissions()-startLists;
+            return std::move(r);
+        };
+        const bool seed=!history_;
+        const auto lead=std::chrono::ceil<Clock::duration>(std::chrono::duration<double,std::milli>(
+            std::clamp(ms(in.ready-in.acquired)*.6,2.,8.)));
+        acquireAt_=seed || plan.factor==1 ? Time{} :
+            std::min(limit,std::max(due_,last_)+spacing*plan.factor)-lead;
+        r.factor=seed ? 1 : plan.factor;
+        // A 1x decision bypasses NGX. Re-prime it before reusing a vector
+        // field, which always relates consecutive captures only.
+        history_=false;
+        if (seed || plan.factor==1) due_={};
+        auto pace=[&](bool real) {
+            if (due_==Time{}) return !stop();
+            due_=std::max(due_+spacing,last_+spacing*3/4);
+            auto deadline=std::min(due_,limit);
+            while (Clock::now()<deadline) {
+                if (stop()) return false;
+                timer_.waitUntil(std::min(deadline,Clock::now()+2ms));
+            }
+            return !stop() && (real || Clock::now()<limit);
+        };
+        auto copy=[&](ID3D12Resource* resource,unsigned index) {
+            const auto start=Clock::now();
+            auto* list=gpu.begin();
+#ifdef LENS_STUDIO_PROBES
+            if (in.pixels) pixels_.record(gpu,list,resource,index);
+#else
+            (void)index;
+#endif
+            out.copy(list,resource);
+            r.copyMs+=ms(Clock::now()-start);
+        };
+        bool full=true;
+        for (unsigned index=1;index<plan.factor;++index) {
+            if (stop()) { r.cancelled=true; return finish(); }
+            if (Clock::now()>=limit) { full=false; break; }
+            const auto before=Clock::now();
+            auto* image=fg.interpolate(frame.color.Get(),frame.vectors.Get(),frame.depth.Get(),
+                                       plan.factor,index,seed,&gpu);
+            if (seed) continue;
+            copy(image,index);
+            const auto cost=ms(Clock::now()-before);
+            cost_=cost_ ? std::lerp(cost_,cost,.15) : cost;
+            if (!pace(false)) { full=false; break; }
+            if (!out.flip()) return finish();
+            last_=Clock::now();
+            if (due_==Time{}) due_=last_;
+            r.intermediateEnds[r.generated++]=last_;
+        }
+        if (stop()) { r.cancelled=true; return finish(); }
+        // Never discard the real frame on a missed deadline.
+        copy(frame.color.Get(),r.generated+1);
+        if (!full || !r.generated) due_={};
+        if (!pace(true)) { r.cancelled=true; return finish(); }
+        LARGE_INTEGER qpc{};
+        r.tick=GetTickCount64();
+        QueryPerformanceCounter(&qpc);
+        r.qpc=qpc.QuadPart;
+        r.flip=Clock::now();
+        r.presented=out.flip();
+        last_=r.ended=Clock::now();
+        if (due_==Time{}) due_=last_;
+        history_=r.presented && full && plan.factor>1;
+#ifdef LENS_STUDIO_PROBES
+        r.gameFocus=in.peer && GetForegroundWindow()==in.peer;
+        if (in.pixels) r.difference=pixels_.minimumDifference(r.generated+1,!r.generated);
+#endif
+        return finish();
+    }
+};
+}

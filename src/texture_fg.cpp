@@ -72,8 +72,11 @@ void TextureFg::clear() {
     p->real.Reset();
     check(result,"release");
 }
+bool TextureFg::matches(unsigned w,unsigned h,unsigned rw,unsigned rh) const {
+    return p->handle && w==p->w && h==p->h && rw==p->rw && rh==p->rh;
+}
 void TextureFg::configure(unsigned w,unsigned h,unsigned rw,unsigned rh) {
-    if (p->handle && w==p->w && h==p->h && rw==p->rw && rh==p->rh) return;
+    if (matches(w,h,rw,rh)) return;
     clear();
     auto& gpu=p->gpu;
     NVSDK_NGX_DLSSG_Create_Params c{w,h,rgba,rw,rh,false};
@@ -85,7 +88,7 @@ void TextureFg::configure(unsigned w,unsigned h,unsigned rw,unsigned rh) {
     p->w=w;p->h=h;p->rw=rw;p->rh=rh;
 }
 ID3D12Resource* TextureFg::interpolate(ID3D12Resource* color,ID3D12Resource* vectors,ID3D12Resource* depth,
-                                       unsigned factor,unsigned index,bool reset) {
+                                       unsigned factor,unsigned index,bool reset,Gpu* context) {
     if (!p->handle || factor<2 || factor>maximum() || !index || index>=factor)
         throw NativeFg::Error("Invalid NGX DLSS-G input");
     NVSDK_NGX_D3D12_DLSSG_Eval_Params tex{};
@@ -114,7 +117,8 @@ ID3D12Resource* TextureFg::interpolate(ID3D12Resource* color,ID3D12Resource* vec
     matrix(opt.clipToLensClip,DirectX::XMMatrixIdentity());
     matrix(opt.clipToPrevClip,DirectX::XMMatrixIdentity());
     matrix(opt.prevClipToClip,DirectX::XMMatrixIdentity());
-    auto& gpu=p->gpu;
+    auto& gpu=context ? *context : p->gpu;
+    if (gpu.device()!=p->gpu.device()) throw NativeFg::Error("DLSS-G requires the same adapter and device");
     auto* list=gpu.begin();
     for (auto* t:{color,vectors,depth}) transition(list,t,common,read);
     for (auto* t:{tex.pOutputInterpFrame,tex.pOutputRealFrame}) transition(list,t,common,write);
