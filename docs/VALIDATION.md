@@ -2,6 +2,30 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="finals-x2"></a>
+## THE FINALS · 2× fixe en 1080p interne
+
+**29 décembre 2026 · RTX 4090, pilote 621.01.** Face à la cour du terrain d’entraînement, le délai médian entre l’acquisition et le début du `Present` réel passe de **37,33 à 16,85 ms**. Le p95 atteint **24,62 ms**. La sortie conserve environ 30 images réelles et 30 intermédiaires par seconde. La cible de 20 ms reste à tenir sur les ralentissements.
+
+**Protocole.** [2× fixe sur textures, génération découplée](DLSS-G.md), adaptatif désactivé. Capture Windows de la fenêtre sans bordure en 3 840 × 2 160 et sortie 4K à 60 Hz. Une passe neuronale spatiale à 50 % en 1 920 × 1 080, estimation du mouvement par blocs, interpolation sur la couleur 4K. SM86 actif sur Ada, moteur embarqué 310.9.16.0 confirmé par le journal du banc. Le jeu garde le clavier et la souris. Chaque série comprend 5 s immobile et 25 s avec des actions ponctuelles, après chauffe. Le témoin utilise la révision `2cedbb7` avec les chronomètres ajoutés. Les deux séries face à la cour reproduisent cinq sauts depuis le départ dans deux sessions d’entraînement. Les autres vues sont plus légères. Aucun réglage du jeu n’a changé.
+
+| Scène | Paires 2× / entrées | Envois DXGI/s | Médiane / p95 en ms | Paires < 20 ms | Médiane / p95 au retour en ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cour, témoin | 897 / 897 | 59,80 | 37,33 / 40,40 | 0 | non relevé |
+| Cour, nouvelle version | 898 / 898 | 59,86 | 16,85 / 24,62 | 768 | 17,39 / 25,12 |
+| Visée basse, sauts et tir avec recul | 897 / 898 | 59,83 | 15,91 / 17,84 | 871 | 16,44 / 18,64 |
+| Visée basse, cinq déplacements brefs avec saut | 900 / 900 | 60,00 | 15,41 / 16,16 | 900 | 16,02 / 16,97 |
+
+Toutes les latences du tableau portent uniquement sur les paires interpolées. Le premier délai inclut la génération et l’envoi de l’intermédiaire, le second inclut aussi le blocage de l’appel réel. Les deux excluent l’attente avant acquisition, le rendu du jeu et le balayage physique. Dans la cour, la médiane de l’horodatage WGC au début de l’appel réel passe de 43,93 à 22,33 ms. L’écart d’horloge à l’acquisition est signé et peut être négatif. Ces mesures ne déterminent pas le délai clavier-écran.
+
+**Preuve du 2×.** Pour chaque paire mesurée, le banc relève une inférence achevée, un intermédiaire accepté, un réel accepté et trois lignes centrales distinctes entre les deux réels et l’intermédiaire. Les relevés ponctuels de `GetFrameStatistics` permettent de retrouver les deux identifiants de présentation sur deux rafraîchissements consécutifs pour 836 paires dans la cour, 885 avec le tir et 899 lors des déplacements. Parmi elles, respectivement 732, 863 et 899 sont sous 20 ms au début de l’appel réel. Les paires non retrouvées restent indéterminées. Les statistiques Windows ne permettent pas de vérifier la qualité des interpolations ou la lumière émise par l’écran.
+
+**Mouvements.** Dans la cour, 18 des 32 paires classées rapides passent sous 20 ms, médiane 19,76 ms et p95 26,71 ms. Avec le tir, une coupure détectée entre 10 et 15 s force un réamorçage à 1×. Les trois tranches suivantes reviennent entièrement à 2×. Le contrôle strict signale cette série comme non concluante pour le 2× continu. Les deux autres séries de la nouvelle version satisfont le contrôle strict. Deux prises interrompues par un changement de focus et une prise interrompue par une assertion du banc sur le réamorçage sont exclues. Le banc reconnaît désormais cette entrée isolée comme réamorçage sans la compter parmi les paires. Les tests ne couvrent ni un match ni une rotation continue.
+
+**Choix de mise en œuvre.** Les envois synchronisés et le regroupement du mouvement avec le rendu ont d’abord donné 29,32 ms de médiane. Le calage sur les horodatages Windows et la prise en compte du dernier envoi signalé par DXGI réduisent ensuite les attentes. Une comparaison en priorité D3D12 haute, normale puis haute dans la cour donne 15,74, 18,03 et 18,11 ms de médiane. Le bénéfice de la priorité haute ne se reproduit pas. La version retenue conserve les files normales. Les essais suivants doivent inclure des rotations soutenues et une mesure indépendante de l’affichage.
+
+**Régressions.** Les 21 tests automatiques passent et les compilations Release avec et sans DLSS-G aboutissent. Avec Gate Run D3D12, les trois phases de 45 entrées chacune placent le focus sur la sortie, le jeu puis la sortie. À 50 %, chaque phase donne 90 envois en 2× fixe et 270 en 6× fixe, génération découplée active. Au milieu, le 2× donne 15,28 ms de médiane et 15,90 ms de p95. À pleine résolution et trois passes, le plafond adaptatif 6× avec budget de 20 ms produit le repli attendu à 1× sur les 135 entrées. Le lanceur privé de la build sans instrumentation détecte le moteur sur textures et le plafond 6× de SM86.
+
 <a id="finals-motion"></a>
 ## THE FINALS · Délai en adaptatif et mouvements rapides
 

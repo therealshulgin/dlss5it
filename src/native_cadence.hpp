@@ -3,6 +3,18 @@
 #include <cmath>
 
 namespace lens {
+// Align a fixed 2x capture to the midpoint of the WGC source refresh
+// cycle. Only trust timestamps running at the output rate or a submultiple.
+// Some WGC stamps are in the future, so compare phases modulo one tick.
+inline double pairAdjustmentMs(double tick,double interval,double age) {
+    if (!std::isfinite(tick) || tick<1 || tick>50 ||
+        !std::isfinite(interval) || interval<tick*.9 || interval>tick*3.1 ||
+        std::abs(std::remainder(interval,tick))>tick*.08 ||
+        !std::isfinite(age) || std::abs(age)>tick*2) return 0.;
+    const double error=std::remainder(tick*.5-age,tick);
+    return std::clamp(error*.5,-tick/8,tick/8);
+}
+
 // Plan against the producer alone. The wait for the preceding output must
 // never feed back into demand for more intermediate frames.
 class NativeCadence {

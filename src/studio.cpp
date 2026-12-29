@@ -436,7 +436,20 @@ struct Studio::Worker {
             s.nativeCompletedFrame=sample.frame;
             if (r.gameFocus) ++s.nativePeerFrames;
             sample.nativeFactor=r.factor;
+            sample.nativeOnWorker=r.onWorker;
+            sample.nativeMidId=r.midId;
+            sample.nativeRealId=r.realId;
+            sample.nativeRefreshStart=r.refreshStart;
+            sample.nativeRefreshBeforeMid=r.refreshBeforeMid;
+            sample.nativeRefreshBeforeReal=r.refreshBeforeReal;
+            sample.nativeObservedStart=r.observedStart;
+            sample.nativeObservedBeforeMid=r.observedBeforeMid;
+            sample.nativeObservedBeforeReal=r.observedBeforeReal;
             sample.fgMinDifference=r.difference;
+            if (r.generated) {
+                sample.nativeFirstMs=ms(r.firstIntermediate-pending.acquired);
+                sample.nativeGapMs=ms(r.flip-r.lastIntermediate);
+            }
             if (nextAcquired!=Clock::time_point{})
                 sample.nativeOverlapMs=std::max(0.,ms(std::min(r.ended,nextReady)-std::max(r.started,nextAcquired)));
 #else
@@ -925,8 +938,11 @@ struct Studio::Worker {
         if (!config.liveLoop || !config.effect) s.loopPaused=false;
         const auto start=Clock::now();
 #ifdef LENS_DLSSG
-        if (stage && stage->pending() && !resetLive && !changed)
-            stage->waitCapture([this]{ return interrupted(); });
+        const bool fixedPair=config.nativeParallel && !config.nativeAdaptive && config.nativeMultiplier==2;
+        const bool lateCapture=stage && stage->pending() && !resetLive && !changed &&
+            stage->waitCapture(*output,[this]{ return interrupted(); });
+        const auto pollStart=Clock::now();
+        (void)lateCapture;
 #endif
         const bool advance=loop && (single || (!s.loopPaused && start>=nextLoop));
         // Keep both textures intact during pause. Continue draining the
@@ -1109,7 +1125,8 @@ struct Studio::Worker {
 #ifdef LENS_DLSSG
                 // A spatial pass consumes neither motion nor the cut decision.
                 // Keep the original fence if any upstream operation needs them.
-                batchMotion=useStage && config.nativeAdaptive && distinct && !resetLive &&
+                batchMotion=useStage && (config.nativeAdaptive || fixedPair) &&
+                    distinct && !resetLive &&
                     !half && !detached && !config.temporal && !config.motion &&
                     !config.optical && !config.stabilize &&
                     std::min(s.width,s.height)>=minimumDimension() &&
@@ -1424,6 +1441,9 @@ struct Studio::Worker {
                 displayHz=refreshHz(port.window);
                 refreshAfter=ready+2s;
             }
+            handoff.pollStart=pollStart;
+            if (fixedPair && !s.directGpu)
+                handoff.phaseMs=pairAdjustmentMs(1000./displayHz,intervalMs,acquired);
             handoff.acquired=acquiredAt;
             handoff.ready=ready;
             handoff.hz=displayHz;
@@ -1571,6 +1591,9 @@ struct Studio::Worker {
         }
 #ifdef LENS_DLSSG
         if (staged) {
+#ifdef LENS_STUDIO_PROBES
+            sample.nativeLateCapture=lateCapture;
+#endif
             pendingOutput={sample,changedSeries,acquiredAt,start};
             stage->submit(*textures,*output,std::move(handoff),config.nativeParallel,
                 [this,view=port,options=config]{ return interrupted(view,options); });

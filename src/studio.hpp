@@ -124,6 +124,10 @@ struct FrameSample {
     float sourceChange=-1, sourceActivity=-1;
     bool batchedMotion=false;
     double fgMinDifference=-1, nativeOverlapMs=0;
+    double nativeFirstMs=-1, nativeGapMs=-1;
+    bool nativeLateCapture=false, nativeOnWorker=false;
+    uint32_t nativeMidId=0,nativeRealId=0,nativeObservedStart=0,nativeObservedBeforeMid=0,nativeObservedBeforeReal=0;
+    uint32_t nativeRefreshStart=0,nativeRefreshBeforeMid=0,nativeRefreshBeforeReal=0;
     unsigned nativeFactor=0;
 #endif
 };

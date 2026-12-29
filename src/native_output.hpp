@@ -28,12 +28,14 @@ public:
     struct Surfaces { Texture color, vectors, depth; };
     struct Input {
         Surfaces frame;
-        Time acquired, ready;
+        Time pollStart, acquired, ready;
+        double phaseMs=0;
         double hz=60, interval=0, missed=0, change=0, activity=0;
         unsigned ceiling=2;
         int budget=0;
         bool adaptive=false, reset=false;
 #ifdef LENS_STUDIO_PROBES
+        std::thread::id producer;
         bool pixels=false;
         HWND peer=nullptr;
 #endif
@@ -48,6 +50,10 @@ public:
         bool presented=false,cancelled=false;
         double gpuMs=0,waitMs=0,copyMs=0;
 #ifdef LENS_STUDIO_PROBES
+        Time firstIntermediate{},lastIntermediate{};
+        UINT midId=0,realId=0,observedStart=0,observedBeforeMid=0,observedBeforeReal=0;
+        UINT refreshStart=0,refreshBeforeMid=0,refreshBeforeReal=0;
+        bool onWorker=false;
         double difference=-1;
         bool gameFocus=false;
 #endif
@@ -63,21 +69,56 @@ public:
     }
     bool pending() const { return result_.valid(); }
     bool ready() const { return pending() && result_.wait_for(std::chrono::seconds(0))==std::future_status::ready; }
-    // Do not acquire a frame a whole group too early. The producer starts
-    // just before the expected final flip. WGC can keep replacing its buffer.
-    void waitCapture(const std::function<bool()>& interrupted) {
+    // WGC keeps replacing its buffer until we poll. The fixed pair has its
+    // own capture clock, which can run past completion of the previous real.
+    bool waitCapture(const Presenter& output,const std::function<bool()>& interrupted) {
         using namespace std::chrono_literals;
+        if (nextPair_!=Time{}) {
+            bool waited=false;
+            while (Clock::now()<nextPair_) {
+                if (interrupted()) return false;
+                waited|=ready();
+                captureTimer_.waitUntil(std::min(nextPair_,Clock::now()+2ms));
+            }
+            // If DXGI has not reported either member of the previous pair
+            // yet, let WGC refresh the input instead of filling the flip queue.
+            // Limit the correction if statistics stop advancing.
+            if (ready()) {
+                const auto id=output.lastPresentId();
+                const auto limit=nextPair_+tick_;
+                while (Clock::now()<limit) {
+                    const auto observed=output.observedId();
+                    if (!observed || observed>=id || id-observed<=1 || id-observed>5) break;
+                    if (interrupted()) return false;
+                    captureTimer_.waitUntil(Clock::now()+500us);
+                    nextPair_=Clock::now();
+                    waited=true;
+                }
+            }
+            return waited;
+        }
         while (pending() && !ready()) {
             const auto deadline=acquireAt_.load();
             const auto now=Clock::now();
             if (deadline<=now || interrupted()) break;
             result_.wait_until(std::min(deadline,now+3ms));
         }
+        return false;
     }
     void cancel() { cancelled_=true; }
     Result take() { return result_.get(); }
     void submit(TextureFg& fg,Presenter& output,Input in,bool parallel,std::function<bool()> interrupted) {
         if (pending()) throw std::logic_error("NGX output still in use");
+        // One new endpoint per two refresh periods. Recover at most half a
+        // refresh after a stall, never a burst of overdue pairs.
+        if (parallel && !in.adaptive && in.ceiling==2 && !in.reset) {
+            tick_=std::chrono::ceil<Clock::duration>(std::chrono::duration<double>(1./in.hz));
+            nextPair_=std::clamp(nextPair_,in.pollStart-tick_/2,in.pollStart)+tick_*2;
+            nextPair_+=std::chrono::round<Clock::duration>(std::chrono::duration<double,std::milli>(in.phaseMs));
+        } else nextPair_={};
+#ifdef LENS_STUDIO_PROBES
+        in.producer=std::this_thread::get_id();
+#endif
         cancelled_=false;
         acquireAt_=Time::max();
         std::packaged_task<Result()> job([this,&fg,&output,in=std::move(in),stop=std::move(interrupted)]() mutable {
@@ -111,7 +152,10 @@ private:
     std::atomic<Time> acquireAt_{Time{}};
     bool quit_=false,history_=false;
     NativeCadence policy_;
-    SlotTimer timer_;
+    SlotTimer timer_,captureTimer_;
+    Time nextPair_{};
+    Clock::duration tick_{};
+
     Time due_{},last_{};
     double cost_=0;
 #ifdef LENS_STUDIO_PROBES
@@ -122,6 +166,11 @@ private:
         using namespace std::chrono_literals;
         Result r;
         r.started=Clock::now();
+#ifdef LENS_STUDIO_PROBES
+        r.onWorker=std::this_thread::get_id()!=in.producer;
+        if (!in.adaptive && in.ceiling==2) r.observedStart=out.observedId(&r.refreshStart);
+#endif
+        const bool pair=!in.adaptive && in.ceiling==2;
         r.spare=std::move(in.frame);
         auto& frame=r.spare;
         auto stop=[&] { return cancelled_.load() || interrupted(); };
@@ -150,9 +199,19 @@ private:
         // field, which always relates consecutive captures only.
         history_=false;
         if (seed || plan.factor==1) due_={};
+        Time midStart{};
+        bool caughtUp=false;
         auto pace=[&](bool real) {
             if (due_==Time{}) return !stop();
-            due_=std::max(due_+spacing,last_+spacing*3/4);
+            // Synchronized Presents give each member its own refresh. Avoid
+            // queueing back-to-back even when processing misses its slot.
+            if (pair) {
+                // Both flips request one refresh. When the preceding endpoint
+                // has already been reported, submit the new real as soon as
+                // the copy and a short guard have finished. Otherwise retain
+                // half a refresh of CPU spacing to limit queue buildup.
+                due_=real ? midStart+spacing/(caughtUp ? 4 : 2) : last_+spacing/2;
+            } else due_=std::max(due_+spacing,last_+spacing*3/4);
             auto deadline=std::min(due_,limit);
             while (Clock::now()<deadline) {
                 if (stop()) return false;
@@ -186,7 +245,22 @@ private:
             const auto cost=ms(Clock::now()-before);
             cost_=cost_ ? std::lerp(cost_,cost,.15) : cost;
             if (!pace(false)) { full=false; break; }
-            if (!out.flip()) return finish();
+            if (pair) {
+                UINT refresh{};
+                const auto observed=out.observedId(&refresh);
+                caughtUp=observed && observed==out.lastPresentId();
+#ifdef LENS_STUDIO_PROBES
+                r.observedBeforeMid=observed;
+                r.refreshBeforeMid=refresh;
+#endif
+            }
+            midStart=Clock::now();
+            if (!out.flip(pair)) return finish();
+#ifdef LENS_STUDIO_PROBES
+            if (pair) r.midId=out.lastPresentId();
+            if (!r.generated) r.firstIntermediate=midStart;
+            r.lastIntermediate=midStart;
+#endif
             last_=Clock::now();
             if (due_==Time{}) due_=last_;
             r.intermediateEnds[r.generated++]=last_;
@@ -196,16 +270,20 @@ private:
         copy(frame.color.Get(),r.generated+1);
         if (!full || !r.generated) due_={};
         if (!pace(true)) { r.cancelled=true; return finish(); }
+#ifdef LENS_STUDIO_PROBES
+        if (pair) r.observedBeforeReal=out.observedId(&r.refreshBeforeReal);
+#endif
         LARGE_INTEGER qpc{};
         r.tick=GetTickCount64();
         QueryPerformanceCounter(&qpc);
         r.qpc=qpc.QuadPart;
         r.flip=Clock::now();
-        r.presented=out.flip();
+        r.presented=out.flip(pair);
         last_=r.ended=Clock::now();
         if (due_==Time{}) due_=last_;
         history_=r.presented && full && plan.factor>1;
 #ifdef LENS_STUDIO_PROBES
+        if (pair && r.presented) r.realId=out.lastPresentId();
         r.gameFocus=in.peer && GetForegroundWindow()==in.peer;
         if (in.pixels) r.difference=pixels_.minimumDifference(r.generated+1,!r.generated);
 #endif

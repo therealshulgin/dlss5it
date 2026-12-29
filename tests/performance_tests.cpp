@@ -130,6 +130,17 @@ void checkLatencyBudget() {
 }
 void checkNativeCadence() {
     using lens::NativeCadence;
+    using lens::pairAdjustmentMs;
+    check(pairAdjustmentMs(16,32,8)==0 && pairAdjustmentMs(16,16,-8)==0,
+          "fixed pair stays centered with signed WGC stamps");
+    check(pairAdjustmentMs(16,16,1)==2 && pairAdjustmentMs(16,48,-1)==-2 &&
+          pairAdjustmentMs(16,32,7)==.5 && pairAdjustmentMs(16,32,-7)==-.5,
+          "fixed pair bounded phase correction");
+    for (double interval : {0.,10.,20.,40.,64.,std::numeric_limits<double>::quiet_NaN()})
+        check(pairAdjustmentMs(16,interval,4)==0,"ignore unrelated capture cadence");
+    check(pairAdjustmentMs(16,16,-35)==0 && pairAdjustmentMs(16,16,35)==0 &&
+          pairAdjustmentMs(16,16,std::numeric_limits<double>::infinity())==0 &&
+          pairAdjustmentMs(0,16,1)==0,"ignore invalid timing on fixed pairs");
     // At 100 Hz each slot is 10 ms. Demand a stable producer before ramping up.
     NativeCadence c;
     auto plan=[&](double cost=2.,double change=0.,double age=0.,int budget=0,unsigned cap=6) {

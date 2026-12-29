@@ -84,9 +84,19 @@ public:
         return submit(list,frame).wait();
     }
 
-    bool flip() {
+    UINT lastPresentId() const {
+        UINT id=0;
+        return SUCCEEDED(swap->GetLastPresentCount(&id)) ? id : 0;
+    }
+    UINT observedId(UINT* refresh=nullptr) const {
+        DXGI_FRAME_STATISTICS stats{};
+        if (FAILED(swap->GetFrameStatistics(&stats))) return 0;
+        if (refresh) *refresh=stats.PresentRefreshCount;
+        return stats.PresentCount;
+    }
+    bool flip(bool sync=false) {
         if (gpu.pending()) throw std::logic_error("Presentation requires a completed GPU submission");
-        lastPresent=swap->Present(0,0);
+        lastPresent=swap->Present(sync ? 1 : 0,0);
         verify(lastPresent, "Présentation");
         return lastPresent==S_OK;
     }
