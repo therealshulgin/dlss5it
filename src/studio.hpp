@@ -85,7 +85,7 @@ struct Viewport {
     bool streaming = false;
     bool preferDirect = true;
 #if defined(LENS_STUDIO_PROBES) && defined(LENS_DLSSG)
-    // The focus probe owns this second process. Never accept arbitrary background apps.
+    // The full-screen probe verifies the identity of this specific game window.
     HWND testFocusPeer = nullptr;
 #endif
 };

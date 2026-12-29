@@ -12,7 +12,30 @@ Les essais sur Gate Run et sur le lecteur vidéo en fenêtre flottante datent du
 
 ## THE FINALS · Terrain d’entraînement
 
-**Le ralentissement est reproductible en 4K.** Sur la RTX 4090, à l’entrée du terrain d’entraînement, le suivi avec une passe à pleine définition tombe à 21,16 images distinctes par seconde. Sur la même scène, une passe à 50 % sur chaque axe donne environ 46 images/s avec une sortie toujours en 4K. La configuration exacte du premier signalement utilisateur reste inconnue.
+<a id="finals-live-4090"></a>
+### Live sur RTX 4090 · 29 décembre 2026
+
+**Pour cette scène, commencer par une passe à 50 % sur chaque axe, sans génération d’images.** Les deux passages à 1 920 × 1 080 internes donnent environ 60 images traitées/s pour une sortie 4K. En pleine définition, le débit descend à 26 images/s. Le [test séparé de SM86](VALIDATION.md#finals-sm86) explique pourquoi le MFG de la sortie ne résout pas ce ralentissement quand le jeu reçoit les commandes.
+
+Windows 11, RTX 4090, pilote 621.01, écran 4K à 60 Hz. THE FINALS sur Steam, build 27392362, sans bordure, DLAA Transformer, synchronisation verticale et génération du jeu désactivées, limite de fréquence à zéro dans la configuration. Caméra au point de départ du terrain, face à la cour. La [compilation de test](../tests/real_game.hpp) de `dev/native-dlssg` suit la fenêtre via Windows Graphics Capture, avec une sortie visible et le jeu actif. Aucun mod SM86 sur ces deux séries. Le proxy Streamline est présent, DLSS-G désactivé.
+
+Chaque bloc comprend cinq secondes de chauffe et quinze secondes mesurées. La première série suit l’ordre effet coupé, 50 %, découplé, Auto, 100 %. La seconde reprend les modes fixes dans l’ordre inverse. Les paires indiquent les mesures des séries A et B. Le délai part de l’acquisition de la texture et s’arrête juste avant la présentation. Le débit décrit les entrées distinctes de Live.
+
+| Traitement | Images/s A · B | Médiane A · B (ms) | p95 A · B (ms) | Entrées sous 20 ms, cumul |
+|---|---:|---:|---:|---:|
+| Effet coupé | 60,00 · 60,00 | 11,40 · 2,59 | 13,95 · 5,03 | 1 802 / 1 802 |
+| Une passe à 50 % | 59,86 · 59,73 | 6,39 · 8,80 | 9,73 · 15,54 | 1 786 / 1 796 |
+| Une passe à 100 % | 26,30 · 26,14 | 36,57 · 36,04 | 42,91 · 43,84 | 0 / 790 |
+| Découplé à 50 % | 59,93 · 59,86 | 5,69 · 15,60 | 8,81 · 17,46 | 1 790 / 1 799 |
+| Découplé à 50 %, Auto local, budget 20 ms (A) | 60,00 | 5,74 | 7,67 | 902 / 902 |
+
+En découplé fixe, 1 799 entrées sur 1 799 reçoivent une correction. Le calcul neuronal suit à 57,13 puis 47,40 inférences/s. L’âge des corrections atteint 16,67 ms en médiane et 33,34 ms au p95 sur les deux passages. En mode Auto, 902 entrées sur 902 sont corrigées, avec 58,66 inférences/s et un âge médian et p95 de 16,67 ms. Aucune interpolation locale ne s’est déclenchée dans ces blocs.
+
+La variation du témoin sans effet invite à garder les deux mesures séparées. La durée après acquisition ne couvre ni l’attente dans la capture Windows ni le balayage de l’écran. Elle ne suffit pas pour conclure à une latence souris-écran inférieure à 20 ms. La scène est peu mobile et ne couvre pas les destructions, les combats ou les changements rapides de caméra.
+
+### Première campagne · 28 décembre 2026
+
+**Le ralentissement est reproductible en 4K.** Lors de la campagne initiale sur RTX 4090, à l’entrée du terrain d’entraînement, le suivi avec une passe à pleine définition tombe à 21,16 images distinctes par seconde. Sur la même scène, une passe à 50 % sur chaque axe donne environ 46 images/s avec une sortie toujours en 4K. La configuration exacte du premier signalement utilisateur reste inconnue.
 
 ### Conditions et périmètre
 
@@ -37,7 +60,7 @@ En 1080p interne, le débit distinct baisse de **22,2 %** face au suivi sans eff
 
 La charge globale moyenne de la 4090 monte de 69,7 % à 92,3 %. Les 87 et 96 échantillons de `nvidia-smi` proviennent d’un relevé indépendant toutes les deux secondes environ, en écartant les dix premières secondes observées par bloc. La télémétrie a commencé pendant le premier bloc. Ces chiffres décrivent la charge de la machine, pas un coût attribuable intégralement à DLSS5IT.
 
-**Réglage conseillé sur cette scène.** Commencer par une passe à 50 % pour conserver davantage de détail. Passer à 33 % pour mieux régulariser les délais. Aucun de ces réglages ne maintient 60 images/s avec effet, ni un p95 sous 20 ms. Ces mesures précèdent le [rendu découplé](CADENCE.md#rendu-decouple). Le prochain essai comparera les deux modes à échelle constante, sans modifier le plafond du jeu. Relever aussi la part de captures corrigées et l’âge de la correction.
+**Réglage conseillé sur cette scène.** Commencer par une passe à 50 % pour conserver davantage de détail. Passer à 33 % pour mieux régulariser les délais. Aucun de ces réglages ne maintient 60 images/s avec effet, ni un p95 sous 20 ms. Ces mesures précèdent le [rendu découplé](CADENCE.md#rendu-decouple). La [seconde campagne](#finals-live-4090) compare ces modes à échelle constante. Les deux campagnes ont eu lieu à des dates et sur des compilations différentes. Elles ne suffisent pas à attribuer l’écart à une modification du code.
 
 ### Échelles et coût du traitement
 

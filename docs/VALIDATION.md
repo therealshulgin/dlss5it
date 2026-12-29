@@ -2,6 +2,30 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="finals-sm86"></a>
+## THE FINALS · Génération NVIDIA et focus sur RTX 4090
+
+**29 décembre 2026.** Sur le terrain d’entraînement, le MFG de DLSS5IT fonctionne aux cinq facteurs avec le focus clavier sur sa sortie. Quand le jeu reçoit le clavier, les 900 entrées soumises donnent 900 présentations au total. Le mod ne maintient donc pas la génération dans cette configuration de jeu.
+
+Le [banc externe](DLSS-G.md#mesurer-un-jeu-déjà-ouvert) capture la fenêtre de THE FINALS via Windows Graphics Capture. Le jeu reste en plein écran sans bordure à 3 840 × 2 160, DLAA Transformer, sans génération interne ni VSync, limite de fréquence à zéro dans la configuration. Même 4090, écran 60 Hz, pilote 621.01, Streamline 2.14.16, modèle 310.8.0.0 et SM86 R3 que pour [Gate Run](#sm86-4090-focus). Une seule passe DLSS5, interpolation locale coupée. Le moteur SM86 et les DLL de DLSS5IT restent hors du jeu. La caméra reste au point de départ du terrain face à la cour. Deux sessions distinctes ont servi aux essais.
+
+Après au moins 12 images de chauffe, chaque palier compte **45 entrées**. Les totaux de présentation par palier sont identiques en 4K et en 1080p internes. Le débit et le délai des deux dernières colonnes concernent uniquement les passages avec le focus sur la sortie, avec la 4K en premier. Le délai médian part de la texture acquise et s’arrête juste avant la présentation, préparation DLSS-G et attente Reflex comprises.
+
+| Facteur | Présentations, jeu actif | Présentations, sortie active | Inférences/s, 4K · 1080p | Délai médian, 4K · 1080p (ms) |
+|---|---:|---:|---:|---:|
+| 2× | 45 | 90 | 24,98 · 28,98 | 39,44 · 32,96 |
+| 3× | 45 | 135 | 19,98 · 19,97 | 49,97 · 49,74 |
+| 4× | 45 | 180 | 14,97 · 14,99 | 66,27 · 66,24 |
+| 5× | 45 | 225 | 12,01 · 12,01 | 82,37 · 80,86 |
+| 6× | 45 | 270 | 10,00 · 10,00 | 99,31 · 99,62 |
+
+- **Jeu actif.** Deux passages par définition, avec les soumissions maintenues dans le banc malgré la perte du focus de la sortie. Les débits obtenus sur les cinq paliers sont de 24,23 et 24,03 inférences/s en 4K, 59,43 et 59,65 en 1080p. Chacun des quatre journaux Streamline indique `DLSS-G disabled: window not focused`. Le compteur d’évaluations du moteur SM86 reste à zéro.
+- **Sortie active.** Un passage par définition. Sur 450 soumissions, les 450 retours indiquent exactement le facteur demandé, pour 1 800 présentations signalées. Le journal SM86 compte 843 évaluations par passage, chauffe comprise. Les essais préliminaires qui ont expiré avant acquisition du focus sont exclus. Le raccourci de démarrage du banc a permis d’activer la sortie dans la seconde session.
+- **Témoin avec la pause habituelle de Live.** À 6× et 1080p internes, avec le jeu actif, 45 entrées donnent 45 inférences et zéro soumission au générateur. La sortie ordinaire continue de fonctionner.
+- **Vérifications.** Les sept processus mesurés confirment SM86 sur l’architecture 89, le moteur embarqué, 71 noyaux reconnus et un arrêt propre. Aucun redémarrage, aucune coupure ni mesure de présentation invalide pendant les 31 phases retenues.
+
+À 6× avec la sortie active, le débit signalé atteint environ 60 présentations/s à partir de 10 inférences/s. Les compteurs ne prouvent ni le nombre d’images distinctes sur la dalle ni le délai souris-écran. La [comparaison Live sans SM86](LATENCE.md#finals-live-4090) mesure séparément les réglages utilisables en gardant le jeu actif. Les parties publiques, les mouvements rapides, la manette et la diffusion distante restent hors du périmètre.
+
 <a id="sm86-4090-focus"></a>
 ## RTX 4090 · SM86 et focus du jeu en plein écran
 

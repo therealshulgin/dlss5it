@@ -149,6 +149,22 @@ try {
 
 Lire les lignes `factor=` et le journal SM86 du processus correspondant. Le banc exige que le jeu ait réellement le focus pendant la phase `game`. Il maintient les soumissions uniquement pour ce jeu et cette sortie plein écran. `ONE_TO_ONE` indique une présentation par soumission, `GENERATED` confirme le facteur et `APP_PAUSED` indique que Live a interrompu les soumissions. Un test terminé avec succès peut donc constater une absence de génération en jeu. `--window` choisit la capture de fenêtre utilisée en diffusion, sans lancer de client distant.
 
+### Mesurer un jeu déjà ouvert
+
+Le même banc accepte une fenêtre plein écran sans bordure sur son moniteur. Lancer le jeu normalement, choisir une scène autorisée et relever le PID dans le Gestionnaire des tâches. Conserver les dossiers et les deux variables d’environnement de test de la procédure précédente. Le mode externe utilise exclusivement la capture Windows de la fenêtre. Il vérifie son appartenance au processus et ne lance, ne déplace ni ne ferme le jeu.
+
+```powershell
+$gameProcess = Get-Process -Id (Read-Host 'PID du jeu')
+$gameWindow = $gameProcess.MainWindowHandle.ToInt64()
+$probe = "$trial/native-fg-focus.exe"
+& $probe --external $gameProcess.Id $gameWindow game
+& $probe --external $gameProcess.Id $gameWindow output
+```
+
+Effectuer les commandes séparément. Pour `game`, revenir au jeu et garder son focus. Pour `output`, activer la fenêtre de test. Si le banc propose **Ctrl + Maj + F8**, ce raccourci active sa sortie depuis le jeu pendant l’attente uniquement. Ajouter `--half-scale` pour diviser par deux chaque axe du calcul neuronal en gardant la sortie à la taille initiale. Sur un écran 4K, cela correspond à 1 920 × 1 080 internes. L’option `--control` conserve la pause habituelle de Live.
+
+Les champs `after_p50` et `after_p95` mesurent en millisecondes la durée entre l’acquisition de la texture et le début de la présentation. Le compteur `timed` porte sur les entrées fraîches évaluées et présentées, à raison d’une observation par entrée. Un changement de focus, un gel ou une interruption de la mesure invalide l’essai. Lire séparément les journaux du moteur et les compteurs par palier.
+
 ## Fonctionnement et limites
 
 - [NativeFg](../src/native_fg.cpp) vérifie les composants Streamline et la signature Authenticode de `nvngx_dlssg.dll`. Les DLL `sl.interposer`, `sl.common`, `sl.reflex`, `sl.pcl`, `sl.dlss_g` et le moteur FG viennent du même dossier `bin/x64`. Le chargement des variantes communautaires de `nvngx_dlssnr.dll` conserve sa politique indépendante.
