@@ -1,16 +1,22 @@
 # DLSS5IT · Génération NVIDIA en sortie de Live
 
-**Option expérimentale de DLSS5IT 1.6 pour Windows 11 x64.** L’[archive publique](../README.md#nvidia-frame-generation) propose la génération NVIDIA en complément de l’interpolateur D3D12 local. Elle ne contient ni le modèle neuronal, ni la DLL de génération, ni l’extension communautaire SM86.
+**Option expérimentale de DLSS5IT 1.7 pour Windows 11 x64.** L’[archive publique](../README.md#nvidia-frame-generation) propose la génération NVIDIA à la place de [FSR 3.1 FG](FSR-FG.md) pour la session en cours. Elle ne contient ni le modèle neuronal, ni la DLL de génération NVIDIA, ni l’extension communautaire SM86.
 
 Pour la [configuration NVIDIA standard](STUDIO.md#installer-dlss-g-en-option), conserver le modèle dans `local\model\nvngx_dlssnr.dll` et copier uniquement `bin\x64\nvngx_dlssg.dll` du [SDK Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) dans `local\streamline-2.14.16\bin\x64\` sous le dossier de l’application. DLSS5IT vérifie sa signature Authenticode au démarrage. Aucun composant de génération n’est installé dans le jeu.
 
-**[THE FINALS avec le jeu au premier plan](VALIDATION.md#finals-x2).** Live confie les intermédiaires à [NGX D3D12](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_helpers_dlssg_d3d.h) et les présente dans sa propre fenêtre. Sur la 4090 avec SM86 et l’écran 60 Hz, essayer une passe à 50 % et la génération coupée comme référence. Pour privilégier les images réelles, essayer les deux options ci-dessous en budget automatique. Pour augmenter le débit des envois, essayer 2× fixe avec génération découplée.
+**[THE FINALS avec le jeu au premier plan](VALIDATION.md#finals-hud).** Live confie les intermédiaires à [NGX D3D12](https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/include/nvsdk_ngx_helpers_dlssg_d3d.h) et les présente dans sa propre fenêtre. Le [premier essai à 2×](VALIDATION.md#finals-x2) utilisait SM86. Sur un écran 60 Hz, essayer une passe à 50 % et la génération coupée comme référence. Pour privilégier les images réelles, essayer les deux options ci-dessous en budget automatique. Pour augmenter le débit des envois, essayer 2× fixe avec génération découplée.
 
 Les kits R2 et R3 décrits ci-dessous sont des archives de test distinctes du ZIP public. Leurs diagnostics utilisent Streamline. Leurs compteurs et leur contrainte de focus concernent ce chemin historique. Le nouveau chemin sur textures reste à vérifier sur la RTX 3080 Laptop.
 
 ## Direct · Deux réglages indépendants
 
-Dans **Rendu → Génération d’images**, choisir un facteur NVIDIA ou SM86. Les deux options sont désactivées au départ et limitées à la session. Le moteur et les facteurs proposés dépendent du matériel et du runtime chargé.
+Dans **DLSS5IT 1.7**, ouvrir **Direct → Génération d’images** (*Live → Frame generation*), choisir **NVIDIA DLSS-G**, puis **Facteur → 2×**. La mention **SM86** signale que l’extension communautaire est chargée. Les facteurs proposés dépendent du moteur et du matériel. La version 1.6 réunissait ces choix dans le menu **Rendu → Génération d’images**.
+
+Sur une scène animée, vérifier le dernier envoi. À **1×**, seule l’image réelle est partie vers DXGI. À **2×**, une image intermédiaire l’accompagne. Vérifier également le nom du moteur. Une pause de la génération NVIDIA ne change pas le moteur sélectionné.
+
+Dans la version 1.7, [Direct](STUDIO.md#moteurs) choisit [**AMD FSR 3.1**](FSR-FG.md) à 2× par défaut à la première ouverture et après réinitialisation. Si FSR est indisponible, la génération reste **Désactivée**. Seule une sélection explicite active **NVIDIA DLSS-G** pour la session. Les [profils](PROFILS.md) conservent le choix FSR ou Désactivée. Le générateur **GPU local** reste disponible dans une compilation avec `-LocalFG`.
+
+Dans **Rendu**, les deux options suivantes sont désactivées au départ et limitées à la session.
 
 - **MFG adaptatif** transforme le facteur en plafond. [La politique de DLSS5IT](../src/native_cadence.hpp) estime le temps de production à partir de la durée du traitement et du rythme de la source corrigé des captures manquées. Elle exclut l’attente de la sortie précédente. En régime normal, le passage à un palier supérieur exige trois observations concordantes, la baisse en exige deux. Le mouvement, le coût des intermédiaires et le délai restant peuvent réduire immédiatement le facteur jusqu’à 1×. Après 1×, la prochaine paire active réamorce NGX sans diffuser d’intermédiaire périmé. Le champ `dynamic=0` du pilote est compatible avec cette commande applicative. Si une ancienne mesure de coût suffit à maintenir le facteur à 1×, la sortie réessaie à 2× après 500 ms de cadence source admissible. Elle espace les essais jusqu’à 4 s en doublant le délai à chaque surcharge persistante. Le mouvement rapide, une cadence déjà saturée ou un budget insuffisant empêchent cet essai.
 - **Génération découplée** confie NGX et la présentation à [un second thread et une file D3D12 dédiée](../src/native_output.hpp). Le producteur copie la couleur, les vecteurs et la profondeur, puis attend la fin de la copie avant le transfert. Un seul groupe peut être en cours. En adaptatif et aux facteurs fixes 3× à 6×, la prochaine acquisition vise une avance de 2 à 8 ms sur la présentation réelle prévue. Le 2× fixe suit la cadence décrite ci-dessous. Le producteur peut préparer l’image suivante pendant les envois. Il récupère les textures après la fin du groupe. Ce réglage fonctionne à facteur fixe aussi. **Rendu découplé** reste indépendant.
@@ -89,7 +95,7 @@ La voie communautaire est expérimentale. Le [rapport Live sur RTX 3080 Laptop](
 3. Dans les [réglages du projet](https://github.com/sdli1995/dlssg_for_sm86/blob/main/dlssg_sm86.ini), utiliser `Enabled=1` sous `[General]`, puis `Engine=DLSS` et `MaxGeneratedFrames=1` sous `[FrameGeneration]`. Relancer le diagnostic dans la seconde copie. Comparer les deux rapports et vérifier le moteur indiqué par le journal du mod.
 4. Si le test passe, ajouter son propre `local/model/nvngx_dlssnr.dll` à la seconde copie pour essayer Live. Vérifier la commande **SM86 DLSS-G 2×** et les compteurs. Le facteur proposé reste borné par la configuration et le maximum déclaré par Streamline. Aucun réglage ne transforme un refus matériel en succès.
 
-Le champ `sm86_config` indique la configuration activée et `sm86_backend` la présence du module dans le processus. Ni l’un ni l’autre ne démontre à lui seul que le moteur a généré des images. Le résultat `EXTRA_PRESENTS` exige au moins 81 mesures sur 90 au facteur demandé après chauffe pour chaque palier testé, sans erreur DXGI ou Streamline, avec un total cohérent. Il ne prouve pas l’identité du moteur derrière un mod. `UNAVAILABLE` précise le motif d’indisponibilité. `INCONCLUSIVE` couvre notamment la perte de focus ou un débit insuffisant. Sous **Direct**, le survol de **DLSS-G indisponible** donne le motif du refus. L’interpolation locale reste accessible.
+Le champ `sm86_config` indique la configuration activée et `sm86_backend` la présence du module dans le processus. Ni l’un ni l’autre ne démontre à lui seul que le moteur a généré des images. Le résultat `EXTRA_PRESENTS` exige au moins 81 mesures sur 90 au facteur demandé après chauffe pour chaque palier testé, sans erreur DXGI ou Streamline, avec un total cohérent. Il ne prouve pas l’identité du moteur derrière un mod. `UNAVAILABLE` précise le motif d’indisponibilité. `INCONCLUSIVE` couvre notamment la perte de focus ou un débit insuffisant. Sous **Direct**, le survol de **DLSS-G indisponible** donne le motif du refus. Dans les anciens kits et la 1.6 publiée, l’interpolation locale reste accessible.
 
 ### Premier essai sur le portable et diagnostic R2
 
@@ -120,8 +126,8 @@ Pour reprendre un essai du premier kit, remplacer uniquement `native-fg-tests.ex
 
 1. Lancer `DLSS5IT.exe` dans le dossier extrait ou `build/FG-Local/Release/DLSS5IT.exe` pour la compilation CMake ci-dessous. Utiliser une animation qui continue en arrière-plan. Pour une première vérification, lancer `DLSS5IT-Source.exe` du même dossier et appuyer sur **R** dans sa fenêtre.
 2. Sélectionner la fenêtre source dans **Direct**, activer l’effet et ouvrir la sortie. Garder une passe et désactiver la comparaison, le gel et la boucle.
-3. Dans **Direct → Rendu → Génération d’images** ou **Live → Rendering → Frame generation**, choisir **NVIDIA DLSS-G 2×**. Revenir au jeu et garder le clavier dans sa fenêtre.
-4. Vérifier les envois DXGI et les entrées sous le sélecteur. Une source animée et deux images exploitables sont nécessaires. La sélection native vaut pour la session en cours.
+3. Choisir **NVIDIA DLSS-G** à **2×** dans **Génération d’images** (*Frame generation*). Revenir au jeu et garder le clavier dans sa fenêtre.
+4. Vérifier le moteur, le facteur et les envois DXGI par rapport aux entrées. Une source animée et deux images exploitables sont nécessaires. La sélection native vaut pour la session en cours.
 
 **Essai facultatif sur RTX 40 avec SM86.** Utiliser une copie séparée avec l’extension de confiance et le modèle privé, selon la disposition du kit R3. Le lancer depuis ce dossier dans une nouvelle session PowerShell. Le processus enfant hérite de l’option. Fermer cette session après l’essai. Le chemin standard reste disponible depuis le dossier sans extension.
 
@@ -130,7 +136,7 @@ $env:DLSS5IT_SM86_ADA = '1'
 .\DLSS5IT.exe
 ```
 
-Le sélecteur affiche **SM86 DLSS-G** quand le module est chargé. Les facteurs possibles sont bornés par NGX, la configuration du mod et le maximum 6× de l’interface. Le choix **Auto** de l’interpolateur GPU local reste distinct du **MFG adaptatif** NVIDIA. Les deux moteurs sont exclusifs.
+Le panneau indique **SM86** quand le module est chargé. Les facteurs possibles sont bornés par NGX, la configuration du mod et le maximum 6× de l’interface. Dans la 1.6 publiée, le choix **Auto** de l’interpolateur GPU local reste distinct du **MFG adaptatif** NVIDIA. Dans la version 1.7, seul NVIDIA propose ce réglage adaptatif. Les moteurs AMD et NVIDIA sont exclusifs.
 
 ## Témoin Streamline · matériel et mesures sans mod
 
@@ -149,11 +155,11 @@ Les compteurs proviennent de `slDLSSGGetState` sur le thread qui appelle `Presen
 
 Orbit fournit environ 30 images/s. Le test Live vérifie une passe neuronale, aucune interpolation locale, une fermeture avec DLSS-G actif, une réouverture puis une désactivation et une reprise avec l’échelle auto plafonnée à 67 %. En phase désactivée et après retour du focus à la source, 30 inférences sur 30 captures distinctes progressent sans soumission à DLSS-G. Le compteur de **Statistiques** suit les appels acceptés de l’application à DXGI. Les présentations supplémentaires signalées par NVIDIA ont leur propre compteur. Ni l’un ni l’autre ne mesure le balayage de l’écran ou la latence manette-écran.
 
-Les interruptions de plus de 100 ms lors de certains changements de mode ont provoqué une réinitialisation de la cadence par Streamline. Les résultats après stabilisation ne décrivent donc pas la fluidité de ces transitions. Un démarrage de contrôle sans le dossier Streamline a validé l’ouverture du panneau et la sélection du 6× local. Le motif d’indisponibilité de DLSS-G figurait dans le journal.
+Les interruptions de plus de 100 ms lors de certains changements de mode ont provoqué une réinitialisation de la cadence par Streamline. Les résultats après stabilisation ne décrivent donc pas la fluidité de ces transitions. Dans le kit de test historique, un démarrage de contrôle sans le dossier Streamline a validé l’ouverture du panneau et la sélection du 6× local. Le motif d’indisponibilité de DLSS-G figurait dans le journal.
 
 ## Compiler et reproduire
 
-Partir du [projet configuré](../README.md) avec MSVC 2022, NGX, Dear ImGui et le modèle privé `local/model/nvngx_dlssnr.dll`. Le script [get-streamline.ps1](../tools/get-streamline.ps1) vérifie le SHA-256 de l’archive NVIDIA, puis chaque fichier extrait. Ajouter `-Offline` si l’archive est déjà dans `local/streamline-2.14.16`. La commande `.\tools\build.ps1 -Studio -DlssG -Config Release` exécute ce script avant la compilation. L’application ne télécharge rien au démarrage. Les bibliothèques restent hors Git. Pour séparer les compilations de production et de test, procéder ainsi.
+Partir du [projet configuré](../README.md) avec MSVC 2022, NGX, Dear ImGui et le modèle privé `local/model/nvngx_dlssnr.dll`. Le script [get-streamline.ps1](../tools/get-streamline.ps1) vérifie le SHA-256 de l’archive NVIDIA, puis chaque fichier extrait. Ajouter `-Offline` si l’archive est déjà dans `local/streamline-2.14.16`. La commande `.\tools\build.ps1 -Studio -DlssG -Config Release` exécute ce script avant la compilation. Depuis la 1.7, `-Studio` prépare aussi FSR par défaut. Ajouter `-Fsr:$false` pour une compilation NVIDIA sans FSR. L’application ne télécharge rien au démarrage. Les bibliothèques restent hors Git. Pour séparer les compilations de production et de test, procéder ainsi.
 
 ```powershell
 .\tools\get-ngx.ps1
@@ -241,4 +247,4 @@ Les champs `after_p50` et `after_p95` mesurent en millisecondes la durée entre 
 - Le [moteur Live](../src/studio.cpp) fournit des vecteurs de déplacement et une profondeur estimés, une caméra virtuelle fixe et l’image finale SDR. Il réinitialise l’historique lors des changements de taille, des coupures de scène et des bascules de correction en mode découplé. Les attentes sont interruptibles. Le chemin NGX n’utilise ni proxy Streamline ni marqueurs Reflex. La copie asynchrone de fin de trame reste suspendue pendant le traitement natif.
 - Les données du moteur du jeu et les calques du HUD sont absents de la capture. L’interface est déjà mélangée à l’image couleur. Les silhouettes, les textes et les déplacements rapides demandent une évaluation visuelle. Ces mesures sur mire ne valident ni la jouabilité d’un titre commercial, ni la qualité des images générées.
 
-Références NVIDIA — [Intégration DLSS-G](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md) et [interfaces D3D12 manuelles](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideManualHooking.md).
+Références NVIDIA · [Intégration DLSS-G](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideDLSS_G.md) et [interfaces D3D12 manuelles](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.16/docs/ProgrammingGuideManualHooking.md).

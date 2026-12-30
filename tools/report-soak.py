@@ -147,8 +147,8 @@ def charge(intervals):
     intervals = list(intervals)
     cpu = [(b.cpu_pct, b.t_ms - a.t_ms) for a, b in intervals if b.cpu_pct >= 0 and b.t_ms > a.t_ms]
     gpu = [b.gpu_pct for a, b in intervals if b.gpu_pct >= 0]
-    return (fmt(sum(p * dt for p, dt in cpu) / sum(dt for p, dt in cpu), 2) if cpu else "—",
-            fmt(statistics.mean(gpu)) if gpu else "—")
+    return (fmt(sum(p * dt for p, dt in cpu) / sum(dt for p, dt in cpu), 2) if cpu else "-",
+            fmt(statistics.mean(gpu)) if gpu else "-")
 
 
 def report(folder, log, quick):
@@ -193,7 +193,7 @@ def report(folder, log, quick):
     table("Action", "Nombre", "Masquage médian (ms)", "Max (ms)", "Délai médian (ms)", "Max (ms)")
     for name, label in [("stop", "Arrêt Ctrl+Alt+X"), ("freeze", "Gel Ctrl+Alt+C")]:
         hidden, done = zip(*actions[name])
-        masked = ("—", "—") if hidden[0] is None else (fmt(statistics.median(hidden)), max(hidden))
+        masked = ("-", "-") if hidden[0] is None else (fmt(statistics.median(hidden)), max(hidden))
         row(label, len(done), *masked, fmt(statistics.median(done)), max(done))
 
     out += ["", "## Charge par étape", "", "Les quatre répétitions sont réunies. Le débit compte les changements "
@@ -237,7 +237,7 @@ def report(folder, log, quick):
                 delta.append(fmt(values[-1] - values[0], 2 if key.endswith("_mib") else 0))
                 if all(a < b for a, b in zip(values, values[1:])):
                     rising.append(name)
-            row(f"{phase[0][0].stage} · {label}", *delta, ", ".join(rising) or "—")
+            row(f"{phase[0][0].stage} · {label}", *delta, ", ".join(rising) or "-")
     return "\n".join(out) + "\n"
 
 
@@ -258,7 +258,7 @@ def main():
             sys.stdout.reconfigure(encoding="utf-8")
             sys.stdout.write(text)
     except (OSError, ValueError, KeyError, ArithmeticError, csv.Error) as exc:
-        parser.error(f"{args.folder} — {exc}")
+        parser.error(f"{args.folder} · {exc}")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 #include "texture_fg.hpp"
 #include "native_fg.hpp"
+#include "ngx_session.hpp"
 #include <nvsdk_ngx_helpers_dlssg_d3d.h>
 #include <DirectXMath.h>
 #include <algorithm>
@@ -25,27 +26,23 @@ void matrix(float (&dst)[4][4],DirectX::FXMMATRIX m) {
 }
 struct TextureFg::Impl {
     Gpu& gpu;
+    NgxSession session;
     NVSDK_NGX_Parameter* params{};
     NVSDK_NGX_Handle* handle{};
-    bool initialized=false;
     unsigned maxFactor=1,reported=0,w=0,h=0,rw=0,rh=0;
     Texture frame,real;
+    HudRestore hudRestore;
     explicit Impl(Gpu& g):gpu(g){}
     ~Impl() {
+        const auto lock=NgxSession::lockApi();
         if (handle) NVSDK_NGX_D3D12_ReleaseFeature(handle);
         if (params) NVSDK_NGX_D3D12_DestroyParameters(params);
-        if (initialized) NVSDK_NGX_D3D12_Shutdown1(gpu.device());
     }
 };
 TextureFg::TextureFg(Gpu& gpu,const std::filesystem::path& plugins,const std::filesystem::path& cache,unsigned limit)
     :p(std::make_unique<Impl>(gpu)) {
-    std::filesystem::create_directories(cache);
-    const wchar_t* folders[]={plugins.c_str()};
-    NVSDK_NGX_FeatureCommonInfo info{};
-    info.PathListInfo={folders,1};
-    check(NVSDK_NGX_D3D12_Init_with_ProjectID("6146f5c2-6180-4b79-9c46-a10897749730",
-        NVSDK_NGX_ENGINE_TYPE_CUSTOM,"dlss5it-" DLSS5IT_VERSION,cache.c_str(),gpu.device(),&info),"init");
-    p->initialized=true;
+    check(p->session.acquire(gpu,plugins,cache),"init");
+    const auto lock=NgxSession::lockApi();
     check(NVSDK_NGX_D3D12_GetCapabilityParameters(&p->params),"capabilities");
     int available=0;
     auto& params=*p->params;
@@ -66,6 +63,7 @@ unsigned TextureFg::reportedExtraLimit() const { return p->reported; }
 
 bool TextureFg::configured() const { return bool(p->frame); }
 void TextureFg::clear() {
+    const auto lock=NgxSession::lockApi();
     const auto result=p->handle ? NVSDK_NGX_D3D12_ReleaseFeature(std::exchange(p->handle,nullptr))
                                 : NVSDK_NGX_Result_Success;
     p->frame.Reset();
@@ -82,7 +80,10 @@ void TextureFg::configure(unsigned w,unsigned h,unsigned rw,unsigned rh) {
     NVSDK_NGX_DLSSG_Create_Params c{w,h,rgba,rw,rh,false};
     p->frame=gpu.make(w,h,rgba,true);
     p->real=gpu.make(w,h,rgba,true);
-    const auto result=NGX_D3D12_CREATE_DLSSG(gpu.begin(),1,1,&p->handle,p->params,&c);
+    auto* list=gpu.begin();
+    auto lock=NgxSession::lockApi();
+    const auto result=NGX_D3D12_CREATE_DLSSG(list,1,1,&p->handle,p->params,&c);
+    lock.unlock();
     if (NVSDK_NGX_FAILED(result)) {gpu.discard();check(result,"create");}
     gpu.finish();
     p->w=w;p->h=h;p->rw=rw;p->rh=rh;
@@ -90,7 +91,7 @@ void TextureFg::configure(unsigned w,unsigned h,unsigned rw,unsigned rh) {
 ID3D12Resource* TextureFg::interpolate(ID3D12Resource* color,ID3D12Resource* vectors,ID3D12Resource* depth,
                                        unsigned factor,unsigned index,bool reset,Gpu* context,
                                        ID3D12GraphicsCommandList** deferred,
-                                       std::span<const HudRegion> regions) {
+                                       std::span<const HudRegion> regions,ID3D12Resource* autoHud) {
     if (!p->handle || factor<2 || factor>maximum() || !index || index>=factor)
         throw NativeFg::Error("Invalid NGX DLSS-G input");
     NVSDK_NGX_D3D12_DLSSG_Eval_Params tex{};
@@ -124,7 +125,9 @@ ID3D12Resource* TextureFg::interpolate(ID3D12Resource* color,ID3D12Resource* vec
     auto* list=gpu.begin();
     for (auto* t:{color,vectors,depth}) transition(list,t,common,read);
     for (auto* t:{tex.pOutputInterpFrame,tex.pOutputRealFrame}) transition(list,t,common,write);
+    auto lock=NgxSession::lockApi();
     const auto result=NGX_D3D12_EVALUATE_DLSSG(list,p->handle,p->params,&tex,&opt);
+    lock.unlock();
     if (NVSDK_NGX_FAILED(result)) {gpu.discard();check(result,"evaluate");}
     for (auto* t:{tex.pOutputInterpFrame,tex.pOutputRealFrame}) transition(list,t,write,common);
     for (auto* t:{color,vectors,depth}) transition(list,t,read,common);
@@ -132,6 +135,8 @@ ID3D12Resource* TextureFg::interpolate(ID3D12Resource* color,ID3D12Resource* vec
     // Patch only the generated output, before diagnostics or presentation.
     if (!reset && !regions.empty())
         Blend::restoreHud(list,color,tex.pOutputInterpFrame,regions);
+    if (!reset && autoHud)
+        p->hudRestore.record(gpu,list,color,tex.pOutputInterpFrame,autoHud);
     if (deferred) *deferred=list;
     else gpu.finish();
     return tex.pOutputInterpFrame;

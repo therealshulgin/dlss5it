@@ -37,25 +37,25 @@ def read_csv(path, record, quick):
         reader = csv.reader(file, strict=True)
         header = tuple(next(reader, []))
         legacy = quick and record is Frame and header == Frame._fields[:-1]
-        require(header == record._fields or legacy, f"{path.name} — colonnes inattendues")
+        require(header == record._fields or legacy, f"{path.name} · colonnes inattendues")
         for raw in reader:
             location = f"{path.name} ligne {reader.line_num}"
-            require(len(raw) == len(header), f"{location} — ligne incomplète")
+            require(len(raw) == len(header), f"{location} · ligne incomplète")
             if legacy:
                 raw.append("-1")
             try:
                 row = record(*(float(v) if key in DECIMAL else int(v)
                                for key, v in zip(record._fields, raw)))
             except ValueError as exc:
-                raise ValueError(f"{location} — valeur illisible") from exc
-            require(all(math.isfinite(v) for v in row), f"{location} — valeur non finie")
+                raise ValueError(f"{location} · valeur illisible") from exc
+            require(all(math.isfinite(v) for v in row), f"{location} · valeur non finie")
             key = row.config, row.trial
             if key not in groups:
-                require(not groups or key > next(reversed(groups)), f"{location} — essais désordonnés")
+                require(not groups or key > next(reversed(groups)), f"{location} · essais désordonnés")
                 groups[key] = []
-            require(key == next(reversed(groups)), f"{location} — essai répété")
+            require(key == next(reversed(groups)), f"{location} · essai répété")
             groups[key].append(row)
-    require(groups, f"{path.name} — fichier vide")
+    require(groups, f"{path.name} · fichier vide")
     return groups
 
 
@@ -227,20 +227,20 @@ def load(folder, duration, repeats, native, continuation=()):
                 require(result.startswith(f"{size[0]}x{size[1]} ms={duration} samples={len(sample)} clip_changes={unique} "),
                         "durée ou nombre de trames différent du journal")
         except ValueError as exc:
-            raise ValueError(f"profil {config}, essai {trial} — {exc}") from exc
+            raise ValueError(f"profil {config}, essai {trial} · {exc}") from exc
         label = f"{size[1]}p · 1×" if monitor else TRACK[config]
         groups.setdefault(label, []).append((sample, system))
     return Series(folder, monitor, groups, cores, notes)
 
 
 def number(value):
-    return "—" if value is None else f"{value:.2f}".replace(".", ",")
+    return "-" if value is None else f"{value:.2f}".replace(".", ",")
 
 
 def timing(values):
     samples = sorted(values)
     if not samples:
-        return "—"
+        return "-"
     p95 = samples[(95 * len(samples) - 1) // 100]
     return f"{number(statistics.median(samples))} / {number(p95)}"
 
@@ -272,7 +272,7 @@ def summarize(trials, duration):
             capacity += valid[0].all_cores * (valid[-1].t_ms - valid[0].t_ms) / 1000
     maximum_gap = max(b.t_ms - a.t_ms for _, resources in trials for a, b in pairs(resources))
     gpu = [r.gpu_pct for r in loads if r.gpu_pct >= 0]
-    detected = temporal = matching = "—"
+    detected = temporal = matching = "-"
     if frames[0].config in (4, 5):
         temporal = timing(f.motion_ms for f in inference)
         detected = sum(f.cut for f in frames)
@@ -299,7 +299,7 @@ def summarize(trials, duration):
         ram=max(r.ram_mib for r in loads), vram=max(r.vram_mib for r in loads),
         cpu=number(100 * cpu_time / capacity if capacity else None),
         nvml=number(statistics.mean(gpu) if gpu else None), nvml_n=len(gpu),
-        peak=max(gpu, default="—"), samples=len(loads), gap=maximum_gap,
+        peak=max(gpu, default="-"), samples=len(loads), gap=maximum_gap,
         interval=number(elapsed / 1000 / len(trials)),
     )
 
@@ -409,7 +409,7 @@ def main():
             series.append(load(folder, duration, repeats, args.native_height,
                                [part for first, part in args.resume if first == folder]))
         except (OSError, ValueError, OverflowError, csv.Error) as exc:
-            parser.error(f"{folder} — {exc}")
+            parser.error(f"{folder} · {exc}")
     text = report(series, duration, repeats)
     if args.output:
         if args.output.suffix.lower() != ".md":

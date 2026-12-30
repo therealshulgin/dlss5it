@@ -46,10 +46,18 @@ struct Cadence {
         const double tick=1000./refreshHz;
         // A real frame always has priority. Keep only the fractional part
         // of the extra capacity, even if Auto or a fixed cap used less.
-        const double capacity=std::max(0.,horizon/tick-1.);
+        // Near half refresh a late timestamp is often followed by an early
+        // one. Clamping only the longer sample to the moving average leaks
+        // a fraction of a slot every pair. Let fixed 2x account for both
+        // sides of that jitter. Deadlines below still use the shorter horizon.
+        const bool pair=setting==2 && !missed && std::abs(base/tick-2.)<=.25 &&
+                        std::abs(period/tick-2.)<=.25;
+        const double capacity=std::max(0.,(pair ? base : horizon)/tick-1.);
         const double budget=capacity+fraction;
         const int slots=int(std::floor(budget+1e-9));
-        fraction=std::max(0.,budget-slots);
+        // Never save a whole unused slot (a later burst). At most a half
+        // refresh of positive phase error is useful at the 2x ceiling.
+        fraction=std::clamp(budget-(pair ? std::min(slots,1) : slots),0.,pair ? .999999 : 1.);
         // A carried fraction must not cause a burst on a faster source.
         // Reserve at least half a refresh for the next input, and account
         // for the estimated GPU work before pacing the intermediate frames.

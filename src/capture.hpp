@@ -26,7 +26,9 @@ public:
 // screen pixels. Gpu and its direct queue must outlive the capture session.
 class Capture {
 public:
-    Capture(CaptureContext& context, HMONITOR monitor);
+    // Desktop Duplication is opt-in for a local monitor only. The caller
+    // must keep its output excluded from capture whichever backend runs.
+    Capture(CaptureContext& context, HMONITOR monitor, bool preferDuplication=false);
     Capture(CaptureContext& context, HWND target, bool cropFrame = false, bool preferDirect = true);
     ~Capture();
 
@@ -34,12 +36,14 @@ public:
     // client rectangle mapped to the screen, even if partially off-screen.
     // With cropFrame, supply any non-empty rectangle inside the visible
     // DWM frame instead. The title bar and visible borders are included.
-    // True for a new frame or a valid change of placement. While a resize is
-    // pending, poll returns false, texture() is null and time100ns() is zero.
+    // True for a new crop or a valid change of placement. Monitor updates
+    // known to lie outside the DXGI crop update its private snapshot only.
+    // While a resize is pending, poll returns false, texture() is null
+    // and time100ns() is zero.
     // Submit reads on gpu.queue() and return the resource to COMMON before
     // polling again. The borrowed pointer expires on next poll or destruction.
     bool poll(RECT screenRect);
-    // Keep at most one recent WGC frame pending without replacing the
+    // Keep at most one recent frame pending without replacing the
     // frozen source texture being compared in a paused live loop.
     void refreshPending();
     // Nonblocking. Preserve the published crop and any arriving frame.
@@ -52,6 +56,14 @@ public:
     uint64_t contentSerial() const;
     uint64_t dropped() const;
     bool directGpu() const;
+    bool desktopDuplication() const;
+#ifdef LENS_STUDIO_PROBES
+    struct DesktopStats {
+        uint64_t fullCopies=0,partialCopies=0,partialPixels=0,outside=0;
+    };
+    DesktopStats desktopStats() const;
+    void simulateDuplicationLoss();
+#endif
     void waitForFrame(DWORD ms) const;
 
 private:

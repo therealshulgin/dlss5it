@@ -55,7 +55,7 @@ void diagnosticControls() {
         view.refresh=GetTickCount64()+500;
     }
     const auto& r=view.report;
-    const auto& times=r.values[0];
+    const auto& times=r.metric(&FrameSample::afterAcquireMs);
     const auto third=(avail()-16)/3;
     ui::BeginDisabled(view.frames.empty());
     if (button(view.held ? tr("Resume chart","Actualiser") : tr("Hold chart","Figer la courbe"),third,0,30)) {
@@ -91,7 +91,7 @@ void diagnosticControls() {
     } else {
         const auto& s=view.frames.back();
         ui::TextColored(accent,"%s  ·  %u × %u  ·  %zu %s  ·  %s",
-                        s.directGpu ? tr("Direct GPU","GPU direct") : tr("Windows capture","Capture Windows"),
+                        captureName(s.directGpu,s.desktopDuplication),
                         s.sourceWidth,s.sourceHeight,r.n,tr("frames","images"),
                         view.held ? tr("Held","Courbe figée") : state.live ? tr("Live","Direct") : tr("Last run","Dernier essai"));
         ui::Text(tr("Source %.1f fps   Neural %.1f   Sent %.1f   Dropped %llu",

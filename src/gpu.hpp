@@ -83,6 +83,7 @@ public:
     void upload(ID3D12Resource* texture, std::span<const uint8_t> data);
     std::vector<uint8_t> read(ID3D12Resource* texture);
 
+    DXGI_QUERY_VIDEO_MEMORY_INFO memory() const;
     uint64_t memoryUsed() const;
     uint64_t memoryBudget() const;
     // Call after slInit when using the optional Streamline runtime.
@@ -91,7 +92,6 @@ public:
 
 private:
     void createQueue(ID3D12Device* queueDevice);
-    DXGI_QUERY_VIDEO_MEMORY_INFO memory() const;
     HRESULT waitFence() noexcept;
     double retire();
 

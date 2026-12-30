@@ -7,6 +7,9 @@ namespace lens {
 // driver entry points is deferred until the first request.
 class OpticalFlow {
 public:
+    // Prime records the unscaled RGB history without suppressing a redraw.
+    // Compare skips the hardware pass only for an exact, adjacent repeat.
+    enum class History { Off, Prime, Compare };
     explicit OpticalFlow(Gpu&);
     ~OpticalFlow();
 
@@ -15,7 +18,7 @@ public:
     // quality=false requests MEDIUM and 4x4 blocks, true SLOW and 1x1.
     // Either mode outputs a field at full model resolution in model pixels.
     MotionResult analyze(ID3D12Resource* raw, unsigned width, unsigned height,
-                         bool reset, bool stabilize, bool quality = false);
+                         bool reset, bool stabilize, bool quality = false, History history = History::Off);
     // Match independent endpoints without carrying history across pairs.
     MotionResult analyzePair(ID3D12Resource* anchor, ID3D12Resource* raw,
                              unsigned width, unsigned height, bool quality);
@@ -26,7 +29,7 @@ private:
     Gpu& gpu_;
     std::unique_ptr<Impl> impl_;
     MotionResult evaluate(ID3D12Resource* raw, unsigned width, unsigned height, bool reset,
-                          bool stabilize, bool quality, ID3D12Resource* anchor);
+                          bool stabilize, bool quality, ID3D12Resource* anchor, History history);
 };
 
 } // namespace lens

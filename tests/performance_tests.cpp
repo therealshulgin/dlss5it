@@ -1,4 +1,6 @@
 #include "frame_costs.hpp"
+#include "neural_policy.hpp"
+#include "nr_size.hpp"
 #include "cadence.hpp"
 #include "native_cadence.hpp"
 #include <iostream>
@@ -9,6 +11,208 @@
 namespace {
 void check(bool good,const char* why) {
     if (!good) throw std::runtime_error(why);
+}
+void checkNeuralPolicy() {
+    using namespace lens;
+    constexpr uint64_t gib=1024ull*1024*1024;
+    check(NeuralPolicy::displayTarget(0)==60 && NeuralPolicy::displayTarget(59.94)==60 &&
+          NeuralPolicy::displayTarget(75)==75 && NeuralPolicy::displayTarget(240)==120 &&
+          NeuralPolicy::displayTarget(std::numeric_limits<double>::quiet_NaN())==60,"refresh range");
+    for (float cap:{.125f,.33f,.5f,.875f,1.f}) {
+        for (auto budget:{0ull,2ull,4ull,8ull,24ull}) {
+            const auto limited=NeuralPolicy::memoryCeiling(3840,2160,cap,budget*gib,0);
+            check(limited<=cap && limited>=.125f,"memory exceeded user ceiling");
+            if (!budget || budget>=4) check(limited==cap,"spurious capacity limit");
+        }
+    }
+    check(NeuralPolicy::memoryCeiling(3840,2160,1,2*gib,0)<1,"small budget ignored");
+    check(NeuralPolicy::memoryCeiling(1280,720,1,8*gib,8*gib)==.5f,"pressure ignored");
+    const auto safe=safeAutoScale(100,100,.5f,1.f);
+    check(!workingSize(100,100,safe).blocked() && safe<=1,"unsafe memory limit");
+
+    NeuralPolicy p;
+    AdaptiveScale scale;
+    p.reset(true,false,false,60,1);
+    scale.reset(1,60);
+    for (int i=0;i<80;i++) p.sample(2.,21.,16.67,scale);
+    check(p.stride()==3 && !p.calibrating() && scale.scale()==1,"cadence-only controller");
+    p.submitted();
+    check(!p.due(true,false,16,16,0,0) && p.deferred(),"first skip");
+    check(!p.due(false,false,16,16,0,0),"redraw counted as a capture");
+    check(!p.due(true,false,16,32,0,0) && p.due(true,false,16,48,0,0),"third input");
+    p.submitted();
+    check(p.due(true,false,16,16,0,.1f) && p.stride()==1,"fast pan should refresh");
+    check(p.passBudget(10,true,true)==5 && p.passBudget(1,true,true)==1 &&
+          p.passBudget(10,true,false)==10 && p.passBudget(10,false,true)==10,"pan budget");
+    for (int i=0;i<3;i++) p.due(true,false,16,16,0,0);
+    check(p.stride()==3 && p.passBudget(10,true,true)==10,"slow scene did not resume");
+    p.submitted();
+    check(!p.due(true,false,16,16,.028f,.01f) && p.stride()==2,"moderate pan");
+    p.submitted();
+    check(p.due(true,false,16,16,.028f,.01f,.05f,0) && p.stride()==1,"anchor drift ignored");
+    for (int i=0;i<3;i++) p.due(true,false,16,16,0,0);
+    p.submitted();
+    check(p.due(true,false,16,64,0,0),"next chain did not anticipate age");
+    p.due(true,false,20,20,.05f,0,0,0,true);
+    for(int i=0;i<20;++i) p.due(true,false,20,20,0,0,0,0,true);
+    check(p.passBudget(10,true,true)<10,"resumed during jump apex");
+    for(int i=0;i<15;++i) p.due(true,false,20,20,0,0,0,0,true);
+    check(p.passBudget(10,true,true)==10,"held partial passes after landing");
+    p.submitted();
+    check(p.due(true,false,40,65,0,0),"age protection");
+    check(p.due(false,true,0,0,0,0) && !p.deferred(),"force a still image or cut");
+    for (int i=0;i<4;i++) p.sample(1.,1.,16.,scale);
+    check(p.stride()==3,"premature cadence recovery");
+    for (int i=0;i<60;i++) p.sample(1.,1.,16.,scale);
+    check(p.stride()==1,"latched cadence");
+
+    for (int hz:{30,60,90,120}) {
+        const double period=1000./hz;
+        p.reset(false,true,true,hz,.875f);
+        scale.reset(.875f,hz);
+        for (int i=0;i<100;i++) {
+            p.sample(1.,0.,period,scale);
+            p.sample(1.,100.,1000.,scale);
+            p.sample(1.,std::numeric_limits<double>::infinity(),period,scale);
+        }
+        check(p.calibrating() && scale.scale()==.875f,"idle or invalid sample ended calibration");
+        for (int i=0;i<4;i++) p.sample(period*.2,period*1.1,period,scale);
+        check(!p.calibrating() && p.stride()==1 && scale.scale()<.875f,"calibration-only controller");
+        for (int i=0;i<hz*15;i++) p.sample(.3,.4,period,scale);
+        check(scale.scale()==.875f,"scale should climb back");
+        p.reset(true,true,true,hz,1.f);
+        scale.reset(1,hz);
+        for (int i=0;i<hz*2;i++) p.sample(period*.1,i%4==0 ? period*1.6 : 0.,period,scale);
+        check(!p.calibrating() && p.stride()==4 && scale.scale()<1,"joint policy overload");
+    }
+}
+void checkMotionOnset() {
+    using namespace lens;
+    constexpr double dt=1000./60;
+    AdaptiveScale scale;
+    scale.reset(1,60);
+    // One slot, one period of dispatch overhead, no cancellation. Sweep the
+    // start of motion across the in-flight job rather than aligning it with
+    // a completion. Costs approximate the recorded five- and ten-pass loads.
+    for (auto [passes,full]:{std::pair{5,63.},std::pair{10,135.}}) {
+        int missing=0, oldest=0, latest=0;
+        for (int onset=90;onset<102;++onset) {
+            NeuralPolicy p;
+            p.reset(true,false,false,60,1);
+            int scheduled=-1,ready=-1,anchor=-1;
+            for (int i=0;i<onset+20;++i) {
+                const bool completed=ready==i;
+                if (completed) anchor=scheduled;
+                const bool valid=anchor>=0 && dt*(i-anchor)<=150.;
+                if (i>=onset && anchor>=onset) break;
+                if (i>=onset) {
+                    if (valid) oldest=std::max(oldest,i-anchor);
+                    else ++missing;
+                    latest=std::max(latest,i-onset+1);
+                }
+                const bool due=p.due(true,!valid,dt,valid ? dt*(i-anchor) : 0.,
+                                     i<onset ? .001f : .05f,0,0,0,true);
+                if (due && i>=ready) {
+                    const int job=p.passBudget(passes,true,true);
+                    scheduled=i;
+                    ready=i+1+int(std::ceil(full*job/passes/dt));
+                    p.submitted();
+                }
+                p.sample(.3,completed ? full : 0.,dt,scale);
+            }
+        }
+        std::cout<<"onset_model passes="<<passes<<" missing="<<missing
+                 <<" oldest_frames="<<oldest<<" latest_frames="<<latest<<'\n';
+        check(!missing && oldest<=6 && latest<=4,"long chain blocked the first motion correction");
+    }
+    NeuralPolicy p;
+    p.reset(true,false,false,60,1);
+    auto tick=[&](double cost,float change,bool priority=true) {
+        p.sample(.3,cost,dt,scale);
+        p.due(true,false,dt,dt,change,0,0,0,priority);
+        return p.passBudget(5,priority,true);
+    };
+    for(int i=0;i<8;++i) check(tick(21.,.001f)==5,"light chain needlessly shortened");
+    check(tick(120.,.001f)==5,"one spike shortened passes");
+    check(tick(21.,.001f)==5,"isolated spike persisted");
+    for(int i=0;i<12;++i) tick(63.,.001f);
+    check(p.passBudget(5,true,true)==2 && p.stride()<=2,"slow changing stream not protected");
+    check(p.passBudget(5,true,false)==5 && p.passBudget(5,false,true)==5,"still or manual passes lost");
+    check(tick(63.,.001f,false)==5 && p.stride()==4,"priority disabled");
+    check(tick(63.,.001f)==2,"guard lost on reactivation");
+    for(int i=0;i<12;++i) tick(63.,0.f);
+    check(p.passBudget(5,true,true)==5 && p.stride()==4,"identical republications lost full quality");
+    check(tick(63.,.001f)==2,"motion after stationary frames");
+    p.due(false,true,0,0,0,0,0,0,true);
+    check(p.passBudget(5,true,false)==5,"final stopped frame was capped");
+    p.due(true,false,200.,0,.001f,0,0,0,true);
+    check(p.passBudget(5,true,true)==5,"slow still-image sequence was capped");
+    p.due(true,false,dt,dt,0,.001f,0,0,true);
+    check(p.passBudget(5,true,true)==2,"local activity missed during restart");
+    for(int i=0;i<12;++i) tick(26.,.001f);
+    check(p.passBudget(5,true,true)==5,"quality did not recover when load fell");
+    for(int i=0;i<12;++i) tick(63.,0.f);
+    p.submitted();
+    check(p.due(true,false,750.,0,.05f,0,0,0,true) && p.passBudget(5,true,true)==1,
+          "rapid restart after pause did not use the tight budget");
+    check(p.passBudget(5,true,false)==5,"redraw after rapid restart was capped");
+    p.reset(true,false,false,60,1);
+    check(tick(80.,.001f)==5 && tick(80.,.001f)==5,"warm-up shortened");
+    p.reset(false,true,true,60,1);
+    for(int i=0;i<24;++i) check(tick(80.,.05f)==5,"calibration-only passes shortened");
+}
+void checkLateCorrections() {
+    using namespace lens;
+    NeuralPolicy p;
+    // The diagnostic must work in fixed-pass mode, independently of
+    // calibration. Deliberately use a large capture stamp, not CPU time.
+    p.reset(false,false,false,60,1);
+    int64_t stamp=7'000'000'000'000;
+    int requested=10;
+    auto chain=[&](int count,double gpuMs,int ticks=1'600'000,bool continuous=true) {
+        const auto source=stamp;
+        // A new input every 10 ms while one chain occupies the only slot.
+        // No completion on these inputs, even if an old anchor expires.
+        while (ticks>100'000) {
+            stamp+=100'000;
+            p.suggestPasses(requested,0,stamp,0,0,true);
+            ticks-=100'000;
+        }
+        stamp+=ticks;
+        return p.suggestPasses(requested,count,stamp,source,gpuMs,continuous);
+    };
+    p.suggestPasses(requested,0,stamp,0,0,false);
+    // 160 ms age, of which 125 ms in the GPU queue. Allow 85 ms of GPU
+    // time at a 120 ms target, hence 6 of the 10 requested passes.
+    check(!chain(10,125) && !chain(10,125) && chain(10,125)==6,"late full-chain threshold");
+    check(p.suggestPasses(10,0,stamp+=100'000,0,0,true)==6,"missing status between completions");
+    check(p.passBudget(10,true,true)==10 && p.stride()==1,"diagnostic changed fixed passes");
+    check(chain(10,135,1'800'000)==5,"slowest recent completion ignored");
+    check(chain(10,125)==5 && chain(10,125)==5 && chain(10,125)==6,"old miss never retired");
+    check(!chain(10,125,1'500'000),"valid 150 ms completion counted as late");
+    check(!chain(10,125) && !chain(10,125) && !chain(5,125),"partial result counted");
+    check(!chain(10,125) && !chain(10,125) && !chain(10,125,1'600'000,false),"cut or accepted result");
+    check(!chain(10,125) && !chain(10,125) && !chain(10,12),"non-GPU delay blamed on passes");
+    check(!chain(10,125) && !chain(10,125) && !chain(10,std::numeric_limits<double>::quiet_NaN()),
+          "invalid GPU timing counted");
+    const auto old=stamp;
+    check(!p.suggestPasses(10,0,stamp+=900'000,0,0,true),"source gap");
+    for (int i=0;i<7;++i) p.suggestPasses(10,0,stamp+=100'000,0,0,true);
+    check(!p.suggestPasses(10,10,stamp+=100'000,old,125,true) && !chain(10,125) && !chain(10,125),
+          "completion across a pause counted");
+    check(chain(10,125)==6 && !p.suggestPasses(10,10,stamp,stamp-1'600'000,125,true),
+          "repeated stamp preserved the warning");
+    check(!chain(10,125) && !chain(10,125) && !p.suggestPasses(10,0,stamp-=100'000,0,0,true),
+          "clock reversal preserved the warning");
+    check(!chain(10,125) && !chain(10,125),"clock reversal kept earlier misses");
+    const auto duplicate=stamp-1'600'000;
+    check(!p.suggestPasses(10,10,stamp+=100'000,duplicate,125,true),"counted duplicate late source");
+    check(!chain(10,125) && !chain(10,125) && chain(10,125)==6,"warning did not resume");
+    requested=1;
+    check(!p.suggestPasses(requested,0,stamp+=100'000,0,0,true),"new count inherited old advice");
+    check(!chain(1,125) && !chain(1,125) && chain(1,125)==1,"one-pass resolution advice");
+    p.clearSuggestion();
+    check(!chain(1,125),"source reset kept stale warning");
 }
 void checkFrameCosts() {
     // At 60 fps the adaptation threshold is 14 ms. Splitting work across
@@ -289,6 +493,26 @@ void checkNativeRetryLimits() {
 
 void checkCadence() {
     lens::Cadence cadence;
+    for (double hz : {60.,120.,144.,240.}) {
+        const double tick=1000./hz;
+        for (double sign : {-1.,1.}) {
+            double elapsed=0;
+            int generated=0;
+            cadence={};
+            for (int i=0;i<600;++i) {
+                // Exactly half refresh on average with alternating +/-10% jitter.
+                double dt=(2.+((i%2) ? sign : -sign)*.2)*tick;
+                elapsed+=dt;
+                auto p=cadence.next(2,elapsed,dt,hz,0,tick*.4);
+                generated+=p.frames-1;
+                check(p.frames<=2 && p.spacingMs+tick*.4<=dt,"jitter displaced real frame");
+                check(i+1+generated<=elapsed/tick+1.,"jitter exceeded total refresh count");
+            }
+            check(generated==600,"jitter lost half-rate interpolation slots");
+            check(cadence.next(2,elapsed+tick,tick,hz).frames==1,"jitter leaked a burst at full rate");
+        }
+    }
+    cadence={};
     for (int n=1;n<=6;++n) {
         const auto p=cadence.next(n,0,20,300);
         check(p.frames==n && (n==1 || std::abs(n*p.spacingMs-20)<.001),"fixed spacing");
@@ -351,6 +575,9 @@ void checkCadence() {
 }
 }
 int main() try {
+    checkNeuralPolicy();
+    checkMotionOnset();
+    checkLateCorrections();
     checkFrameCosts();
     checkScale();
     checkCadence();

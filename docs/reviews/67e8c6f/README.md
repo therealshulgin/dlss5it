@@ -1,6 +1,6 @@
 # DLSS5IT · Revue contradictoire de la 1.4
 
-**Avis du 28 décembre 2026 — garder la 1.4 en validation locale.** Cinq défauts fonctionnels ou de mesure sont confirmés. Un sixième constat porte sur un à-coup au premier usage de l’interpolation. Deux signalements décrivent une même limite du CSV. Une hypothèse de présentation reste indéterminée. Aucun incident nouveau de perte matérielle du périphérique n’a été observé.
+**Avis du 28 décembre 2026 · garder la 1.4 en validation locale.** Cinq défauts fonctionnels ou de mesure sont confirmés. Un sixième constat porte sur un à-coup au premier usage de l’interpolation. Deux signalements décrivent une même limite du CSV. Une hypothèse de présentation reste indéterminée. Aucun incident nouveau de perte matérielle du périphérique n’a été observé.
 
 Je corrigerais d’abord le raccourci global, le témoin d’effet et les petits objets en mouvement. Le premier peut changer durablement un réglage. Le deuxième annonce une correction absente. Le troisième peut faire disparaître un objet pendant une image générée. Le code de l’application et ses tests existants restent intacts.
 

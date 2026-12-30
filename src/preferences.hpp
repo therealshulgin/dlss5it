@@ -15,7 +15,9 @@ namespace lens {
 enum class ViewMode { Free, Track, Monitor };
 
 struct Profile {
-    Settings settings;
+    // Default only the interactive profiles to AMD. Low-level workers and
+    // isolated render tests must still opt in to an interpolation engine.
+    Settings settings = [] { Settings s; s.fsr=true; return s; }();
     bool extended = false;
 
     bool valid() const {
@@ -44,7 +46,7 @@ struct Profile {
 // Only numerical settings are persisted. In particular there is no HWND,
 // application title, file path, capture, or flag that starts live processing.
 struct Preferences {
-    static constexpr int formatVersion = 8;
+    static constexpr int formatVersion = 13;
     Profile current;
     std::array<Profile,3> profiles{};
     int slot = 0;
@@ -105,7 +107,10 @@ struct Preferences {
                 << ' ' << c.centerX << ' ' << c.centerY << ' ' << s.referencePass
                 << ' ' << s.autoScale << ' ' << s.targetFps << ' ' << s.halfRate << ' ' << s.mfg
                 << ' ' << s.asyncGpu << ' ' << s.estimatedDepth
-                << ' ' << s.decoupled << ' ' << s.generationBudgetMs << '\n';
+                << ' ' << s.decoupled << ' ' << s.generationBudgetMs
+                << ' ' << s.preferDuplication << ' ' << s.adaptiveCadence << ' ' << s.autoCalibrate
+                << ' ' << s.motionPriority << ' ' << s.superResolution << ' ' << s.fsr
+                << ' ' << s.autoHud << '\n';
         };
         write(current);
         for (const auto& p : profiles) write(p);
@@ -156,6 +161,14 @@ struct Preferences {
             if (version>=6) input >> s.autoScale >> s.targetFps >> s.halfRate >> s.mfg;
             if (version>=7) input >> s.asyncGpu >> s.estimatedDepth;
             if (version>=8) input >> s.decoupled >> s.generationBudgetMs;
+            if (version>=9) input >> s.preferDuplication >> s.adaptiveCadence >> s.autoCalibrate;
+            if (version>=10) input >> s.motionPriority;
+            if (version>=11) input >> s.superResolution;
+            // v1–5 had no FG preference. Keep an explicit Off from v6–11,
+            // migrate Auto and 2–6x to FSR and retain the old factor as data.
+            if (version>=12) input >> s.fsr;
+            else if (version>=6) s.fsr=s.mfg!=1;
+            if (version>=13) input >> s.autoHud;
         };
         read(result.current);
         for (auto& p : result.profiles) read(p);

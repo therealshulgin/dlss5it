@@ -8,12 +8,27 @@ void publications(const fs::path& root,bool same) {
     Studio s(root,{});
     auto v=viewport();
     Settings config;
+    config.fsr=!same; // session request on a machine without AMD components
     config.halfRate=same;
+    config.superResolution=same; // saved request on a machine without the SR DLL
     config.mfg=same ? 2 : 1;
     s.update(config,v);
     s.send(Task::Live);
     const auto first=wait(s,[](auto x){return x.firstFrame;});
     require(color==64 && first.inferences==1,"First input");
+    if (same) {
+        require(!first.srAvailable && !first.srActive && first.srMode==SrMode::Unavailable &&
+                first.srError.find("nvngx_dlss.dll")!=std::string::npos,"Missing SR did not fall back");
+        const auto rows=s.recentMeasurements();
+        require(!rows.empty() && rows.back().srRequested && !rows.back().srActive &&
+                rows.back().srMs==0,"Invalid SR telemetry after fallback");
+    } else {
+        require(!first.fsrAvailable && !first.fsrError.empty() && first.activeGenerator==FrameGenerator::Off,
+                "Missing FSR did not fall back to real frames");
+        const auto rows=s.recentMeasurements();
+        require(!rows.empty() && rows.back().fsrRequested && !rows.back().fsrEvaluated &&
+                !rows.back().fsrMs && !rows.back().generated,"Invalid FSR telemetry after fallback");
+    }
     OffsetRect(&v.rect,7,5);
     s.update(config,v);
     const auto moved=wait(s,[&](auto x){return x.frames>first.frames;});
@@ -255,9 +270,17 @@ void preemptGeneration(const fs::path& root) {
     // Pending captures cancelled the first two pairs. The very first
     // unopposed pair must already have a usable synthesis pipeline.
     require(samples[3].generated>0,"First unopposed interpolation missed every slot");
+    require(active.activeGenerator==FrameGenerator::Local &&
+            active.activeMultiplier==1+samples[3].generated,"Active generator reports the requested factor");
     allowed=5;
     wait(s,[](auto x){return x.distinct==5;});
     require(s.recentMeasurements().back().generated && color==95,"No warm interpolation after preemption");
+    c.mfg=1;
+    s.update(c,viewport());
+    allowed=6;
+    const auto off=wait(s,[](auto x){return x.distinct==6;});
+    require(off.activeGenerator==FrameGenerator::Off && off.activeMultiplier==1 &&
+            !s.recentMeasurements().back().generated,"Stale local generation after disabling");
     s.send(Task::CloseLive);
     wait(s,[](auto x){return !x.live;});
     period=166667;
@@ -271,14 +294,14 @@ void silentTarget(const fs::path& root,bool decoupled) {
     controlled=true;
     Studio s(root,{});
     auto v=viewport();
-    v.preview=true;
+    v.panelVisible=true;
     Settings c;
     c.decoupled=decoupled;
     c.asyncGpu=true;
     s.update(c,v);
     s.send(Task::Live);
-    auto first=wait(s,[&](auto x){return x.firstFrame && x.image && (!decoupled || x.corrected);});
-    require(color==91 && first.livePasses==1,"Missing initial preview");
+    auto first=wait(s,[&](auto x){return x.firstFrame && (!decoupled || x.corrected);});
+    require(color==91 && first.livePasses==1 && !first.image,"Missing first output or unexpected Live readback");
     allowed=0;
     v.target=reinterpret_cast<HWND>(3);
     ++v.generation;
@@ -289,9 +312,9 @@ void silentTarget(const fs::path& root,bool decoupled) {
             !pending.width && !pending.presentedWidth && !pending.fps && !pending.ms &&
             s.recentMeasurements().empty(),"Silent target retained earlier output");
     allowed=1;
-    wait(s,[&](auto x){return x.firstFrame && x.image && x.generation==v.generation &&
-                             (!decoupled || x.corrected);});
-    require(color==92 && started==2,"New target did not recover independently");
+    const auto next=wait(s,[&](auto x){return x.firstFrame && x.generation==v.generation &&
+                                              (!decoupled || x.corrected);});
+    require(color==92 && started==2 && !next.image,"New target did not recover independently");
     controlled=false;
     std::cout<<"Silent target publishes waiting state and resumes, decoupled="<<decoupled<<" OK\n";
 }
@@ -303,7 +326,7 @@ void retryStill(const fs::path& root,bool persistent) {
     Studio s(root,{});
     struct Release { ~Release(){permitted=1000; rejectedFlips=0;} } release;
     auto v=viewport();
-    v.preview=true;
+    v.panelVisible=true;
     Settings c;
     c.decoupled=true;
     c.asyncGpu=persistent;
@@ -336,6 +359,29 @@ void retryStill(const fs::path& root,bool persistent) {
     }
     controlled=false;
     std::cout<<"Rejected still persistent="<<persistent<<" passes=1 accepted=2 PNG guard OK\n";
+}
+
+void repeatedDesktop(const fs::path& root,bool optical=false) {
+    duplicate=false;
+    repeatedPixels=true;
+    allowed=5;
+    Studio s(root,{});
+    Settings c;
+    c.optical=optical;
+    c.mfg=2;
+    const auto v=viewport();
+    s.update(c,v);
+    s.send(Task::Live);
+    auto last=wait(s,[](auto x){return x.distinct>=3 && color==66;});
+    require(last.distinct==3 && last.inferences==3,"Repeated desktop pixels consumed source slots");
+    c.effect=false;
+    s.update(c,v);
+    const auto off=wait(s,[&](auto x){return x.frames>last.frames && !x.livePasses;});
+    require(color==66 && off.activeMultiplier==1,"Duplicate check suppressed bypass");
+    s.send(Task::CloseLive);
+    wait(s,[](auto x){return !x.live;});
+    repeatedPixels=false;
+    std::cout<<"Five desktop publications, three distinct endpoints and bypass OK, optical="<<optical<<"\n";
 }
 
 void interruptedPair(const fs::path& root,bool freeze) {
@@ -475,6 +521,10 @@ int main() try {
         retryStill(root,variant);
         interruptedPair(root,variant);
     }
+    repeatedDesktop(root);
+#ifdef LENS_OPTICAL
+    repeatedDesktop(root,true);
+#endif
     publications(root,false);
     publications(root,true);
     pausedLoop(root,false,1,0);

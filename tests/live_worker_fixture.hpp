@@ -22,6 +22,7 @@ constexpr unsigned testWidth=128,testHeight=96;
 constexpr auto testFormat=DXGI_FORMAT_R8G8B8A8_UNORM;
 std::atomic<bool> duplicate;
 std::atomic<int> color;
+std::atomic<unsigned> modelCapacityWidth;
 using Pixels=std::vector<uint8_t>;
 std::atomic<std::shared_ptr<const Pixels>> displayed;
 std::atomic<int> allowed{1}, engines{0}, restarts{0};
@@ -29,7 +30,7 @@ std::atomic<int> depthFrames{0}, submissions{0};
 std::atomic<int> started{0}, permitted{0};
 std::atomic<bool> controlled{false};
 std::atomic<int> failAt{0}, period{166667};
-std::atomic<bool> pairedStamps{false};
+std::atomic<bool> pairedStamps{false}, panFixture{false}, repeatedPixels{false};
 std::atomic<int> emptyReads{}, rejectedFlips{}, flipCalls{}, acceptedFlips{}, intermediateCount{};
 std::atomic<int> holdAt{};
 std::atomic<bool> inHold{};
@@ -72,7 +73,9 @@ struct ProbeInput {
 #ifdef LENS_DLSSG
         gpu.upload(t.Get(),fixture(number));
 #else
-        const unsigned value=controlled ? 63+number : number==1 ? 64 : 192;
+        // Adjacent steps above the rapid threshold but below the cut threshold.
+        const unsigned value=repeatedPixels ? 64+(number-1)/2 :
+                             panFixture ? 64+20*(number%2) : controlled ? 63+number : number==1 ? 64 : 192;
         gpu.upload(t.Get(),std::vector<uint8_t>(4*testWidth*testHeight,uint8_t(value)));
 #endif
         return true;
@@ -85,6 +88,7 @@ struct ProbeInput {
     }
     uint64_t dropped(){return 0;}
     bool directGpu(){return false;}
+    bool desktopDuplication() const { return false; }
     void waitForFrame(DWORD ms){Sleep(ms);}
     bool framePending(){return number<allowed;}
     void refreshPending(){}
@@ -109,6 +113,7 @@ struct ProbeEngine {
     }
     void resize(unsigned w,unsigned h){ resizeWithin(w,h,w,h); }
     void resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capacityH){
+        modelCapacityWidth=capacityW;
         if ((w==64 && h==64) || (capacityW==64 && capacityH==64))
             throw std::runtime_error("Worker submitted quarantined NR dimensions");
         if (!prior || prior->GetDesc().Width!=w || prior->GetDesc().Height!=h)

@@ -2,6 +2,412 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="version-1-7"></a>
+## Version 1.7 pour Windows x64 · 30 décembre 2026
+
+La [distribution 1.7](https://github.com/therealshulgin/dlss5it/releases/tag/v1.7) associe l’application, son adaptateur, l’exemple de partage de textures et l’extension ReShade issus de la même compilation Release x64. Leurs ressources Windows indiquent 1.7. FSR, DLSS-G, Optical Flow et la prise en charge Vulkan de l’extension sont compilés. `BUILD_TESTING` et `LENS_LOCAL_FG` sont désactivés dans les binaires livrés.
+
+- Les 19 fichiers extraits correspondent aux originaux octet par octet. La liste autorisée comprend le runtime AMD vérifié et sa licence. Elle exclut le modèle NR, les DLL NVIDIA optionnelles, les profils et les journaux.
+- Le [test FSR](../tests/fsr_fg_tests.cpp) a chargé la bibliothèque du ZIP dans un dossier vierge. Les mires ont produit 15 intermédiaires sur 15 en 720p et 15 sur 15 en 1080p. L’écart de position maximal est nul et les 222 pixels témoins du viseur ont été restaurés.
+- Les [sept scénarios de démarrage](../tests/startup_dlls.ps1) sur l’exécutable extrait ont réussi, y compris l’absence des deux DLL requises, la nouvelle tentative, l’adaptateur invalide et l’adaptateur incompatible. Le test utilise un modèle inerte. Le modèle privé ne fait jamais partie de l’archive.
+- La compilation séparée de test de la 1.7 passe les 29 tests CTest. Les [essais en jeu](#finals-hud) sont réalisés avec l’instrumentation de développement et les composants NVIDIA fournis séparément sur la machine de test.
+
+<a id="finals-hud"></a>
+## 30 décembre 2026 · THE FINALS, viseur et reconstruction
+
+Essais locaux sur le terrain d’entraînement individuel, au même point de départ. RTX 4090, pilote 621.01, bureau et sortie 3 840 × 2 160 à 60 Hz. Le jeu garde le clavier et la souris. Capture du moniteur par duplication DXGI, sans partage de texture avec le jeu. Une passe NR découplée à 1 920 × 1 080, calibration et cadence adaptative, HUD automatique seul, stabilisation à 0,60 et vecteurs standards. Les réglages du jeu restent inchangés. Le banc vérifie le focus, les dimensions, le chemin de capture et la présence de mouvement. Une perte de focus avant la mesure a invalidé la tentative `live-fsr`.
+
+Après la chauffe et cinq secondes immobiles, la phase mesurée dure 15 s, avec des sauts répétés sur place. L’activité des pixels doit dépasser celle de la phase immobile. Le mouvement est reproductible dans son principe, mais le jeu, les intervalles entre captures et la position des sauts dans la fenêtre de mesure varient. Il reste à couvrir les rotations brusques, les tirs et les combats.
+
+Les délais commencent à la fin de l’acquisition dans Direct et se terminent juste avant l’appel à `Present` de l’image réelle. Ils incluent l’attente de son intermédiaire éventuel. L’âge de la correction mesure l’écart entre l’horodatage de la capture courante et celui de la source du calcul réutilisé. Aucun de ces délais ne mesure le temps entre la souris et les photons.
+
+Le [banc plein écran](../tests/native_fg_focus.cpp) accepte `--external PID HWND game --corrections --dxgi --cadence --calibrate --half-scale --passes 1 --seconds 15 --auto-hud --stabilize --csv essai.csv`. Ajouter `--fsr-2x` ou `--2x --parallel`, éventuellement `--dlss-sr`. Les fichiers de mesure restent dans `build/Validation/FinalsHUD/`. Le verdict de génération exige des intermédiaires distincts. Un passage entièrement à 1× échoue à ce contrôle et reste exploitable pour mesurer les images réelles.
+
+L’option de test `--sample-30` espace les lectures DXGI sur le bureau 60 Hz. Elle ignore la mise à jour intermédiaire pour la préemption et soustrait au plus une perte attendue de l’estimation de cadence FSR. Les horodatages et les pertes du CSV restent ceux de la capture. Ce mode peut recevoir moins de 30 entrées/s et ne reproduit pas toutes les caractéristiques d’un jeu natif à 30 i/s. Il n’existe pas dans le panneau.
+
+### Cadence et latence en mouvement
+
+Les lignes suivantes utilisent le même exécutable de test (`v3` dans le dossier des traces). Chaque ligne couvre une seule séquence, sans lecture du masque HUD. « Fraîches » compte les captures à horodatage distinct présentées en réel, « NR » les chaînes terminées, « FG » les intermédiaires acceptées, « Envois » tous les Present acceptés et « Pertes » le compteur de duplication, y compris les mises à jour volontairement sautées. Les quantiles en ms portent sur toutes les réelles fraîches, y compris les retours à 1×. Une représentation de la même capture explique l’envoi supplémentaire du témoin avec SR.
+
+| Entrée et traitement | Fraîches | NR | FG | Envois | Pertes | Paires consécutives | Délai p50 / p95 | Âge p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Libre, sans génération | 881 | 553 | 0 | 881 | 19 | s.o. | 4,45 / 9,02 | 35,60 |
+| Libre, FSR demandé, 1× effectif | 888 | 533 | 0 | 888 | 12 | s.o. | 4,28 / 7,96 | 35,05 |
+| Libre, NVIDIA 2× parallèle | 450 | 301 | 450 | 900 | 450 | 448 | 22,29 / 25,45 | 67,91 |
+| Entrée ralentie, sans génération | 388 | 388 | 0 | 388 | 125 | s.o. | 3,61 / 5,50 | 50,58 |
+| Entrée ralentie, FSR 2× | 449 | 305 | 441 | 890 | 447 | 431 | 20,55 / 22,58 | 68,40 |
+| Entrée ralentie, NVIDIA 2× parallèle | 391 | 281 | 391 | 782 | 122 | 273 | 14,17 / 17,27 | 83,48 |
+| Libre, SR seul en plus de NR | 667 | 360 | 0 | 668 | 233 | s.o. | 10,60 / 25,17 | 66,63 |
+| Entrée ralentie, SR et FSR 2× | 449 | 301 | 436 | 885 | 449 | 425 | 24,44 / 31,63 | 68,10 |
+| Libre, SR et NVIDIA 2× parallèle | 443 | 278 | 443 | 886 | 458 | 383 | 29,59 / 38,13 | 96,37 |
+
+Sur les phases avec génération, chaque intermédiaire acceptée diffère de ses deux voisines réelles sur un échantillon de 512 pixels au centre. Les paires consécutives exigent deux identifiants distincts associés sans conflit à deux rafraîchissements successifs par `GetFrameStatistics`. Les sondages peuvent manquer une présentation. La mesure ne prouve ni l’affichage physique ni la qualité du mouvement entre les échantillons.
+
+- **FSR** ne trouve aucun créneau quand l’entrée approche déjà 60 Hz. Avec l’entrée ralentie sans SR, 445 calculs FSR donnent 441 envois. Sur les seules paires interpolées, la médiane et le p95 du délai jusqu’à la réelle valent 20,55 et 22,51 ms. La médiane jusqu’à l’appel de présentation de l’intermédiaire vaut 11,32 ms. 148 des 431 paires consécutives atteignent la réelle en moins de 20 ms.
+- **NVIDIA** en 2× fixe sans SR prend de lui-même 30 entrées/s. La médiane jusqu’à l’intermédiaire est de 16,88 ms. Seules 13 des 448 paires consécutives atteignent la réelle en moins de 20 ms. Superposer la limitation du banc abaisse le p95, mais 117 intervalles entre entrées dépassent 40 ms et le débit des réelles tombe à 26,1/s. Ce résultat ne valide pas 60 i/s sous 20 ms.
+- **DLSS Super Resolution** est actif sur toutes les images des trois dernières lignes. Dans ces essais, le p95 est plus élevé pour les deux générateurs. Le mode de capture, le rythme d’entrée imposé à FSR et la concurrence entre le jeu et les files GPU empêchent de classer universellement les moteurs.
+
+Traces dans l’ordre du tableau, préfixe `final-` suivi de `off`, `full`, `nv`, `off30b`, `fsr`, `nv30`, `sr-off`, `sr-fsr`, `sr-nv-b`. Les tentatives interrompues à la perte de focus sont exclues. Les comparaisons portent sur une seule carte et une seule scène.
+
+### Protection du réticule
+
+La première version du détecteur préservait le RGB des pixels marqués mais ignorait presque tout le viseur épais. La nouvelle logique vérifie aussi la présence de traits clairs avec un double liseré et de points compacts. Aucun nom de jeu, emplacement de viseur ou réglage par jeu n’entre dans le shader.
+
+Quatre essais dédiés de 20 secondes en mouvement utilisent `--hud-probe`, avec des sauts espacés d’environ 1,28 s pour échantillonner plusieurs phases du mouvement. La [sonde](../src/hud_probe.hpp) relit au plus une fois par seconde la capture, la sortie réelle et le masque. Elle écrit trois carrés centraux de 192 × 192 dans un seul PNG du cache de test. Ces lectures synchrones perturbent la cadence. Aucune de leurs durées ne figure dans le tableau de latence.
+
+| Série | Images sondées | Pixels clairs protégés | Point central | Bord du viseur | Hors viseur marqué | Erreur RGB sur le cœur clair |
+|---|---:|---:|---:|---:|---:|---:|
+| Ancien filtre, sans FG | 19 | 27/5 599 (0,48 %) | 0,33 % | 2,03 % | 0,00015 % | 13,95 |
+| Nouveau filtre, sans FG | 20 | 4 118/5 638 (73,04 %) | 76,56 % | 34,42 % | 0,05844 % | 4,79 |
+| Nouveau filtre, FSR 2×, entrée ralentie | 19 | 4 277/6 530 (65,50 %) | 71,88 % | 30,87 % | 0,03574 % | 6,03 |
+| Nouveau filtre, NVIDIA 2× parallèle | 19 | 4 883/5 168 (94,49 %) | 73,19 % | 44,59 % | 0,05235 % | 0,85 |
+
+Le [rapport du viseur](../tools/report-reticle.py) utilise uniquement la capture source pour localiser les bras et le point. Lancer `python tools/report-reticle.py PID --dir DOSSIER/local/cache --csv ESSAI.csv --motion` sur les traces `hud-match`, `hud-final`, `hud-amd-b` et `hud-ngx`. Cette géométrie de mesure est propre au viseur blanc filmé en 4K. Dans chaque bras complet, elle teste un rectangle de 19 × 6 pixels. Le point est mesuré dans un disque de rayon 3 pixels. Seuls les pixels avec les trois canaux à 200 ou plus comptent dans le cœur clair. L’erreur est la moyenne des écarts absolus par canal sur 255. Les bras sortis du cadre ou tronqués sont exclus, avec leur couloir, du calcul du fond. Les deux séries sans FG contiennent chacune 44 bras complets.
+
+Les prises couvrent des instants différents. Les chiffres par générateur ne mesurent pas la supériorité d’un moteur pour le HUD. Les pixels marqués sur les réelles des trois nouvelles séries totalisent 2 061 334 observations, toutes identiques à leur source. La précision sur l’ensemble de la scène et la couverture des bords restent ouvertes. Les tests de mouvement ont confirmé l’envoi de 515 intermédiaires FSR et de 523 NVIDIA pendant les lectures. La vérification exacte du RGB du HUD des intermédiaires reste celle des [mires dédiées](#hud-auto).
+
+### Reconstruction et stabilité temporelle
+
+Les [tests de reconstruction](../tests/synthesis_tests.cpp) comparent la politique historique de Half Rate à celle du rendu découplé. Sur les pixels découverts par le panneau mobile (1 640 échantillons), l’erreur absolue moyenne RGB par canal sur 255 passe de 9,61 à 0,009. Sur les 1 296 pixels en bord de panoramique, elle passe de 48,00 à 0,009. À 1 920 × 1 080 de calcul pour une source 4K, les médianes de reprojection seule sont de 0,0215 et 0,0297 ms GPU.
+
+Les [tests du filtre temporel](../tests/stabilizer_tests.cpp) utilisent une ancienne compilation conservée avant modification (`--baseline`) et la nouvelle (`--timing`). Aux échelles 1 et 2, les résidus d’un bord découvert passent de 960/960 à 0/960. Les erreurs lors d’un déplacement fractionnaire passent de 7 424/7 424 à 0/7 424. Sur une variation lente de luminosité, l’écart moyen tombe de 3,75 à 0. La variation RGB après alignement reste proche de 2,26 niveaux contre 6 avant filtrage. À 1080p, la médiane du filtre seul passe de 0,045 à 0,052 ms GPU. Ces tests isolent des défauts de reconstruction sur des images connues. Ils ne mesurent pas le nombre de déformations visibles en combat.
+
+La compilation complète passe 29/29 tests et la variante sans FSR, DLSS-G ni Optical Flow 26/26. Le contrôle `gpu-adaptive-live` vérifie le blocage de la taille interne exacte 64 × 64 avec un modèle de substitution. Les mires du HUD couvrent la suppression immédiate, le changement de fond du point, les traits bordés et les témoins négatifs. Les tests de métriques écartent les associations contradictoires entre identifiants DXGI et rafraîchissements.
+
+<a id="hud-auto"></a>
+## Après la 1.6 · HUD, capture et cadence
+
+Essais du 29 décembre 2026 sur la RTX 4090, pilote 621.01. Les journaux sont conservés hors Git dans `build/Validation/NextLive/`. Ces tests utilisent des scènes contrôlées. Voir aussi les [essais ultérieurs en jeu](#finals-hud).
+
+CTest passe en compilation complète (29/29) et sans FSR, DLSS-G ni Optical Flow (26/26). Les scénarios `--profile-test` et `--design-test` confirment les commandes séparées du HUD en français et en anglais, la réinitialisation, la lecture des profils et la conservation des choix. Le test `interface-text` contrôle les README et les textes de l’interface. Les tests de migration du format 13 conservent les zones manuelles et laissent la détection automatique désactivée sur les profils plus anciens.
+
+### Détection et restauration
+
+Dans [Direct](STUDIO.md), la protection automatique est indépendante des quatre zones manuelles. Elle suit les pixels RVB8 immobiles sur des traits fins avec contraste local, entourés d’un fond dont la luminance varie. Trois observations favorables après la première capture sont nécessaires. La confiance repart de zéro quand la couleur change. L’historique R32_UINT coûte 4 octets par pixel, soit 7,91 Mio à 1080p. L’envoi NVIDIA parallèle conserve jusqu’à deux instantanés supplémentaires pour que chaque file lise le bon masque.
+
+| Vérification | Résultat |
+|---|---|
+| [Composition GPU](../tests/blend_tests.cpp) sur deux tailles | 780 observations protégées, aucune erreur sur les 701 988 observations de fond de cette mire. Gel de l’historique, changement de taille, coupe, arrêt et reprise vérifiés. |
+| [FSR 3.1 à 2×](../tests/fsr_fg_tests.cpp) | 222 vérifications de pixels du viseur réussies, aucune soumission GPU ajoutée. Sur le panneau mobile, 15/15 centres corrects en 720p et 15/15 en 1080p. |
+| [NVIDIA NGX à 2×](../tests/native_hud_tests.cpp) avec DLL signée | Le témoin à mouvement volontairement trompeur altère 183 pixels sur 185. Après restauration, zéro écart sur 185, aussi bien en direct que sur la seconde file. |
+| [Worker NVIDIA](../tests/native_worker_tests.cpp) | Activation, désactivation et réactivation sur chaque file. Les cinq images de chaque phase reçoivent le masque prévu ou aucune protection selon le réglage. |
+| Temps du dernier passage de composition, 1080p, 60 mesures par condition | Médiane GPU de 0,0195 ms sans détection et 0,0205 ms avec détection. La restauration après génération coûte séparément 0,0184 ms en médiane. Ces chiffres excluent les moteurs neuronal et d’interpolation. |
+
+Le nombre d’observations cumule les images de test. Une interface translucide ou mobile et un objet de décor fixe sur fond animé peuvent tromper ce détecteur. Les facteurs NVIDIA supérieurs à 2× sont à contrôler avec le même protocole.
+
+### Capture et surcharge
+
+- Sur un moniteur 4K, `capture-tests --duplication` a enregistré 5 instantanés complets et 120 mises à jour partielles. Les copies de l’instantané ont porté sur 85 609 465 pixels contre 1 036 800 000 avec une copie systématique, soit 91,7 % de moins pour ce poste. Les 55 changements attendus du cadrage sont exacts. La sortie exclue reste absente. La mire couvre également le dernier arrêt sur image, le retour au plein écran, la perte de la duplication et le repli WGC. Le test `--regions` couvre les déplacements, les chevauchements, le pixel isolé et les métadonnées inutilisables.
+- [Optical Flow](../tests/optical_tests.cpp) reconnaît deux répétitions successives et ignore le seul canal alpha. Les modes 4 × 4 et 1 × 1 conservent une variation d’un niveau au dernier pixel, en taille native et à un quart de la taille par axe. Le test du worker reçoit cinq publications dont trois distinctes, avec et sans mouvement matériel.
+- En [simulation de reprise](ADAPTATION.md), le délai maximal jusqu’à la première correction issue du mouvement passe de 6 à 4 périodes à cinq passes, et de 11 à 4 à dix passes. Le diagnostic de surcharge attend trois chaînes complètes consécutives refusées dès leur arrivée, avec un coût GPU d’au moins la moitié de leur âge. Un résultat utilisable, une coupe ou une discontinuité interrompt la série. La suggestion est indicative.
+
+### FSR sur le bureau en 1080p
+
+Mire GDI à 30 Hz, sortie 1 920 × 1 080, une passe à 960 × 540, FSR demandé à 2×. Chaque phase dure huit secondes après chauffe. Le délai va de la fin de l’acquisition au début du Present de la réelle. Les envois correspondent aux soumissions acceptées par DXGI. Le marqueur GDI démarre avant le dessin de la mire et inclut le délai en amont de la capture. Les tests ne mesurent ni la réponse des commandes ni le balayage de l’écran.
+
+| Scène et chemin | Version | Réelles + intermédiaires | Envois/s | Délai médian / p95 en ms | Marqueur GDI à Present, médiane en ms |
+|---|---|---:|---:|---:|---:|
+| WGC synchrone, motif, en charge | Avant | 205 + 164 | 46,13 | 23,45 / 28,75 | 45,16 |
+| WGC synchrone, motif, en charge | Locale | 229 + 144 | 46,63 | 22,40 / 26,19 | 42,59 |
+| DXGI synchrone, motif, en charge | Avant | 196 + 122 | 39,75 | 23,35 / 26,49 | 51,08 |
+| DXGI synchrone, motif, en charge | Locale | 200 + 110 | 38,75 | 21,92 / 25,14 | 48,52 |
+| DXGI adaptatif, rapide, en charge | Avant | 200 + 152 | 44,00 | 21,00 / 26,33 | 51,94 |
+| DXGI adaptatif, rapide, en charge | Locale | 201 + 162 | 45,38 | 20,50 / 26,10 | 54,89 |
+| DXGI adaptatif, rapide, charge réduite | Locale A | 239 + 231 | 58,75 | 18,25 / 18,86 | 50,25 |
+| DXGI adaptatif, rapide, charge réduite | Avant | 240 + 232 | 59,00 | 18,19 / 18,89 | 48,18 |
+| DXGI adaptatif, rapide, charge réduite | Locale B | 240 + 233 | 59,13 | 18,28 / 19,23 | 48,11 |
+
+Les fichiers `ab-before-*.log` et `ab-final-*.log` utilisent le binaire de référence conservé avant modification et la compilation locale avec copie anticipée de la réelle. Environ 3 200 Mio de VRAM étaient libres au lancement des essais chargés, contre environ 19 950 Mio lors des trois répétitions `free-*.log`. La charge externe variait. La médiane après acquisition ne suffit pas à conclure à un gain global. Le débit DXGI synchrone baisse d’un envoi par seconde dans cette comparaison et le délai médian depuis le marqueur augmente en adaptatif chargé.
+
+Avec DLSS SR, Optical Flow, protection automatique et FSR simultanés sur la mire rapide DXGI adaptative, `ab-final-full.log` donne 240 réelles et 235 intermédiaires pour 236 évaluations FSR. Délai de 20,90 / 22,27 ms après acquisition et âge médian de correction de 33,29 ms. La charge a changé pendant la campagne. Cette combinaison sert à vérifier la compatibilité des commandes.
+
+Pour rejouer, utiliser le [banc de bureau](../tests/adaptive_live_tests.cpp) avec les commandes FSR ci-dessous. Ajouter `--only-dxgi-auto --rapid --dlss-sr --optical --auto-hud` pour la combinaison complète et choisir `--seconds 8`. Les autres journaux sont `duplication.log`, `blend-timing-final.log`, `native-auto.log`, `native-worker-auto.log`, `fsr-auto.log`, `profile.log` et `design.log`.
+
+<a id="fsr-default"></a>
+## FSR par défaut pour la 1.7 · 29 décembre 2026
+
+Dans la compilation standard, [Direct](STUDIO.md#moteurs) offre Désactivée, AMD FSR 3.1 et NVIDIA DLSS-G. Le moteur local est réservé aux compilations de développement avec `-LocalFG`. Les résultats d’interpolation locale plus bas décrivent les bancs de test et la précédente interface.
+
+- Le [test du panneau](../tests/design_test.hpp) vérifie le premier démarrage, le retour aux réglages par défaut, le sélecteur français et anglais, l’absence du bouton GPU local, la sauvegarde de FSR puis de Désactivée et l’indépendance de DLSS SR. Trois configurations ont réussi. Bibliothèque AMD présente, bibliothèque absente, puis moteur désactivé à la compilation même si le fichier est présent.
+- Le [test des préférences](../tests/preferences_tests.cpp) vérifie le format 12 et les migrations 1 à 11. Le choix FSR survit à une indisponibilité temporaire et à une session NVIDIA. Les facteurs locaux hérités, Auto inclus, ne déclenchent plus l’interpolateur dans la compilation standard. Le test `--profile-test` rétablit les trois emplacements et les profils d’application sans ouvrir de sortie.
+- La compilation de diffusion locale `build/FG-Local` active FSR et désactive à la fois `BUILD_TESTING` et `LENS_LOCAL_FG`. La file d’affichage ignore alors les demandes locales résiduelles. Les tests de mouvement, de demi-cadence et de génération locale restent dans les compilations de test. L’archive publique 1.6 reste inchangée.
+
+<a id="fsr31"></a>
+## FSR 3.1 FG et interpolation GPU locale · 29 décembre 2026
+
+[Activer le moteur AMD](FSR-FG.md) · [Trajectoires locales](CADENCE.md#trajectoires) · [Estimation du mouvement](MOUVEMENT.md#recherche-large). Développement local après la 1.6. Une seule machine de mesure, GeForce RTX 4090, Windows 11, pilote 32.0.16.2101. Les chiffres ci-dessous portent sur des mires. Aucun jeu ni autre GPU n’a été mesuré pour ce changement. Les journaux, les DLL et le modèle privé restent hors Git.
+
+### Vérifications pixel par pixel
+
+- Le [test AMD](../tests/fsr_fg_tests.cpp) utilise la bibliothèque x64 signée de FidelityFX SDK 1.1.4 et fournit le mouvement et la profondeur. Sur les quinze intermédiaires mesurées à chaque taille, le centre du panneau mobile tombe au milieu avec une erreur maximale de 0 pixel et la zone HUD correspond à la réelle courante pixel par pixel. Temps GPU moyen à chaud de 0,302 ms à 1 280 × 720 et 0,347 ms à 1 920 × 1 080 avec mouvement et profondeur à 960 × 540. La capture, l’estimation des entrées et la présentation ne sont pas incluses.
+- Le [test local](../tests/synthesis_tests.cpp) déplace un objet de 4 × 4 pixels de 60 pixels derrière un trait fixe. Les vecteurs sont fournis. Sur 45 intermédiaires entre 2× et 6×, 664 des 684 pixels de premier plan attendus manquaient avant modification. Le nouveau shader conserve les 684. Les faux positifs passent de 288 à 0. Le HUD et le trait fixe sont intacts. Voir les [durées par phase](CADENCE.md#trajectoires), y compris le léger surcoût au p95 en 1080p.
+- Le [test de mouvement](../tests/motion_tests.cpp) part uniquement des images. Pour chaque translation de (12, 0), (−15, 13) et (14, −15) en pixels internes, la recherche élargie retrouve les 33 540 vecteurs intérieurs à pleine taille et les 3 201 à demi-échelle, contre zéro hors de l’ancienne plage. Les trois autres translations, la détection de coupure et le retour au calcul groupé passent aussi. Ces textures régulières dans le temps n’évaluent ni les particules ni la rotation d’une caméra de jeu.
+- La comparaison exacte détecte une variation d’un seul niveau sur le dernier pixel, invisible pour les 4 096 sondes d’activité. Elle n’ajoute aucune soumission GPU. Le [test du moteur Direct](../tests/live_worker_tests.cpp) conserve trois images réelles parmi cinq publications, puis applique la commande de désactivation. L’absence de FidelityFX conserve les réelles sans déclarer d’intermédiaire AMD.
+
+### Capture réelle du bureau en 1080p
+
+Mire GDI à 30 Hz, sortie SDR, une passe NR à 960 × 540, facteur demandé 2×. Chaque ligne couvre six secondes. Les colonnes de temps donnent la médiane et le p95 en ms. La première durée part du retour de la capture. La seconde débute au marquage de l’image, juste avant le dessin GDI. Toutes les deux s’arrêtent au début du `Present` de la réelle. Les intermédiaires indiquées ont été acceptées avec leur réelle. Le balayage de l’écran et les délais des commandes ne sont pas mesurés.
+
+| Capture et scène | Rendu | Générateur | Réelles | Intermédiaires | Capture → Present | Marqueur → Present |
+|---|---|---|---:|---:|---:|---:|
+| WGC, mouvement localisé | Synchrone | FSR | 180 | 154 | 20,82 / 21,80 | 29,76 / 46,83 |
+| DXGI, mouvement localisé | Synchrone | FSR | 181 | 84 | 4,00 / 21,14 | 28,10 / 45,26 |
+| DXGI, déplacement rapide | Synchrone | FSR | 179 | 96 | 20,64 / 21,45 | 34,33 / 49,68 |
+| DXGI, déplacement rapide | Synchrone | GPU local | 180 | 92 | 20,46 / 21,34 | 36,81 / 53,26 |
+| DXGI, mouvement localisé | Adaptatif + DLSS SR | FSR | 179 | 174 | 18,27 / 19,36 | 52,47 / 54,72 |
+| DXGI, déplacement rapide A | Adaptatif + DLSS SR | FSR | 179 | 177 | 18,67 / 19,52 | 43,43 / 45,45 |
+| DXGI, déplacement rapide | Adaptatif + DLSS SR | GPU local | 180 | 175 | 18,48 / 19,43 | 41,56 / 43,41 |
+| DXGI, déplacement rapide B | Adaptatif + DLSS SR | FSR | 180 | 178 | 18,53 / 19,29 | 43,14 / 44,69 |
+| DXGI, déplacement rapide | Adaptatif + bilinéaire | FSR | 179 | 167 | 18,32 / 18,80 | 50,71 / 52,91 |
+
+La dernière ligne utilise un répertoire isolé sans `nvngx_dlss.dll` ni `nvngx_dlssg.dll`, avec le modèle NR fourni séparément et la bibliothèque FidelityFX. Le journal `fsr-alone.log` compte 167 calculs AMD et 167 intermédiaires acceptées. L’application termine normalement. Les essais avec SR et les deux générateurs sont trop courts pour classer les moteurs.
+
+Dans le premier essai rapide, Windows publiait 300 dates pour 150 changements de la mire en cinq secondes. FSR n’avait aucun créneau. Après comparaison des pixels, le moteur a traité 179 réelles et ajouté 96 intermédiaires sur six secondes en synchrone. Les publications perdues à la capture continuent de réduire le nombre de créneaux par précaution. La médiane basse de 4 ms en DXGI synchrone sur mouvement localisé correspond à une majorité de réelles envoyées seules.
+
+En adaptatif, sur la mire à mouvement localisé, les 353 envois acceptés représentent 58,8 par seconde. L’évaluation FSR prend 1,108 / 1,181 ms sur le GPU. L’âge de la correction neuronale atteint 33,32 / 35,12 ms. Une présentation rapide de la réelle ne garantit donc pas la fraîcheur de sa correction. Le facteur 2× reste une limite haute.
+
+### Transitions, arrêt et reproduction
+
+Un essai rapide avec SR et FSR a terminé ses mesures puis quitté avec `0xC0000005`. Le défaut reproduit en fermant la sortie découplée est la perte de la session SR dès la première fermeture, avec `NGX DLSS SR release (0xBAD00004)`. Le journal indiquait aussi cette erreur avec le générateur local. Le moteur NR libérait le contexte du périphérique avant SR. Le correctif rejoint le producteur et transfère NR sur la file d’affichage avant de libérer SR. La session NR reste alors prête pour une reprise, comme en mode synchrone. Sans pile du premier plantage, le lien exact avec cette exception reste à confirmer.
+
+Le [test de transitions](../tests/adaptive_live_tests.cpp) passe avec DLSS SR, profondeur partagée, demi-cadence, stabilisation, HUD, comparaison, deux passes, taille refusée, désactivation et reprise asynchrone. Le statut confirme le passage de FSR au GPU local, puis à l’arrêt et de nouveau à FSR. Trois fermetures successives en mode découplé avec alternance AMD, local, AMD conservent SR dans le même processus. La quatrième ouverture génère de nouveau avec FSR et SR. Les mesures rapides en adaptatif du tableau ont été rejouées après correction.
+
+Les tests du panneau en français et anglais couvrent le composant AMD présent, absent et la compilation sans prise en charge AMD. Ils vérifient la conservation du profil local 6× et du choix de reconstruction. CTest passe en compilation complète (27/27) et sans les extensions facultatives (24/24).
+
+Dans `build/Validation/Fsr31/`, les journaux `fsr-gpu.log`, `wide-motion.log`, `fast-after.log`, `local-after.log`, `wgc-dxgi-after.log`, `sr-after.log`, `fsr-sr-rapid2.log`, `local-sr-rapid2.log`, `fsr-sr-rapid3.log` et `close-after.log` conservent les essais. Les comparaisons du shader local sont sous `build/Local-Synth/`. Les essais suivants supposent une compilation de test avec `BUILD_TESTING=ON`, `LENS_NGX=ON`, `LENS_STUDIO=ON`, `LENS_FSR=ON`, le modèle et les composants locaux préparés. Le banc de bureau occupe le premier plan. Pour les deux dernières commandes, installer aussi [DLSS SR](SUPER-RESOLUTION.md).
+
+```powershell
+$bin = Join-Path $PWD 'build/FG-Tests/Release'
+$model = (Resolve-Path 'local/model/nvngx_dlssnr.dll').Path
+& "$bin/fsr-fg-tests.exe" $PWD
+& "$bin/motion-tests.exe"
+& "$bin/synthesis-tests.exe" --timing
+$opts = @('--1080p', '--passes', '1', '--scale', '0.5', '--seconds', '6')
+& "$bin/adaptive-desktop-tests.exe" $model @opts --sync --require-dxgi --fsr-2x
+& "$bin/adaptive-desktop-tests.exe" $model @opts --sync --only-dxgi-auto --rapid --local-2x
+& "$bin/adaptive-desktop-tests.exe" $model @opts --only-dxgi-auto --rapid --dlss-sr --fsr-2x
+& "$bin/adaptive-desktop-tests.exe" $model @opts --sr-transitions --fsr-2x
+```
+
+<a id="dlss-sr"></a>
+## DLSS Super Resolution en capture externe · 29 décembre 2026
+
+[Activer la reconstruction](SUPER-RESOLUTION.md) · Compilation locale après la 1.6. Essais sur une GeForce RTX 4090, pilote 32.0.16.2101, `nvngx_dlss.dll` x64 310.9.16.0 signée, modèle NR privé. Les composants et traces de `build/Validation/SuperResolution/` sont exclus du dépôt. Aucune extrapolation à d’autres cartes.
+
+### La sortie de NGX est-elle utilisée ?
+
+Le [test de pixels D3D12](../tests/super_resolution_tests.cpp) déplace une mire, provoque deux réinitialisations et relit la sortie GPU. Le tableau donne l’écart maximal du centre du rectangle par rapport à la position attendue, la part minimale de pixels dont le RGB8 diffère du bilinéaire et le temps GPU moyen de SR sur huit images en mouvement.
+
+| Entrée → sortie | Erreur maximale | Pixels différents | GPU SR |
+| --- | ---: | ---: | ---: |
+| 960 × 540 → 1920 × 1080 | 0,114 px | 32,17 % | 0,386 ms |
+| 1280 × 720 → 1920 × 1080 | 0,014 px | 29,38 % | 0,367 ms |
+
+Ces différences établissent qu’un autre traitement a été exécuté. Elles ne mesurent pas la supériorité visuelle du filtre.
+
+### Direct avec capture réelle du bureau
+
+Le [banc de Direct](../tests/adaptive_live_tests.cpp) anime une source GDI dans un rectangle de moniteur de 1920 × 1080. Une passe NR en 960 × 540, capture DXGI confirmée, 5 s par ligne. Mesures en ms, médiane / p95. L’acquisition se termine lorsque DLSS5IT reçoit la capture. La mesure se termine à l’entrée dans `Present` de l’image réelle. Le chronomètre GPU SR isole l’évaluation de reconstruction. Le reste de la chaîne inclut notamment le calcul des entrées temporelles. Les deux dernières lignes utilisent un motif mobile à 30 Hz, les trois premières un panoramique rapide à 60 Hz.
+
+| Configuration | Réelles fraîches acceptées | Avec SR | Intermédiaires acceptées | GPU SR | Acquisition → Present |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bilinéaire, synchrone | 300 | 0 | 0 | — | 3,139 / 3,589 |
+| SR Performance, synchrone | 300 | 300 | 0 | 0,400 / 0,406 | 4,532 / 5,106 |
+| SR Performance, cadence adaptative et calibration | 300 | 300 | 0 | 0,402 / 0,406 | 1,964 / 2,497 |
+| SR Performance et GPU local 2× | 176 | 176 | 105 | 0,387 / 0,392 | 21,430 / 22,142 |
+| SR Performance et NVIDIA DLSS-G 2× | 150 | 150 | 150 | 0,388 / 0,391 | 24,422 / 25,439 |
+
+En synchrone, l’écart entre les deux médianes d’acquisition à présentation vaut **+1,393 ms** à échelle égale. La mémoire vidéo maximale rapportée passe de 538 à 696 Mio. En adaptatif, la correction est plus ancienne que la capture affichée, avec un âge médian de **16,687 ms**. Entre le marquage avant `SetDIBitsToDevice` et le début du `Present` réel, on relève 18,105 / 19,833 ms sur ce passage adaptatif. Le facteur sélectionné est un plafond. Une publication du bureau peut répéter le contenu de la source. Les envois acceptés par DXGI ne comptent ni les images distinctes vues à l’écran ni la latence physique.
+
+Après mutualisation de la profondeur, une nouvelle séquence DLSS-G 2× de 3 s a présenté 76 réelles sur 90 publications de la mire et 76 intermédiaires. Le temps médian de SR est resté à 0,386 ms, tandis que le délai acquisition → Present a atteint 28,429 / 32,783 ms. La mémoire vidéo globale occupée avoisinait 20 000 Mio pendant cette série. Ces passages confirment la coexistence des deux moteurs, avec une cadence variable. Ils ne garantissent pas 60 images visibles par seconde.
+
+Quatre phases de 3 s sur le même flux découplé ont aussi vérifié le changement WGC → DXGI → DXGI automatique → WGC automatique. SR a été actif sur respectivement 180/180, 181/181, 179/179 et 167/167 présentations fraîches. Les contrôles portent sur le chemin de capture réellement actif.
+
+### Contrôles automatisés
+
+Les suites CTest Release passent sur les deux configurations, **26/26** avec DLSS-G et Optical Flow et **24/24** sans ces options. Les contrôles incluent la migration des préférences et profils vers le format 11, les colonnes CSV, le repli sans la DLL et la protection 64 × 64 avec moteur de substitution. Un premier passage du test `gpu-live-worker` a manqué les créneaux d’interpolation pendant une compilation concurrente. Le test isolé puis les deux suites lancées en série sont passés sans modifier les seuils. Ce scénario dépend du temps réellement disponible entre deux images.
+
+En dehors de CTest, le banc [native-worker-tests](../tests/native_worker_tests.cpp) a détecté une image réelle manquante sur source lente avec DLSS-G découplé. Le cas ciblé `native-worker-tests.exe <racine> --redraw` demande un changement de gain pendant l’envoi de l’intermédiaire. Avant correction, cinq captures et un rafraîchissement donnent six présentations, intermédiaire comprise. Le rafraîchissement annulait la réelle en attente. Direct attend désormais la fin de la paire avant de recomposer la même capture. Une commande d’arrêt, de gel ou de changement de source peut toujours interrompre le traitement. Après correction, le banc complet passe. Le cas ciblé donne les **sept présentations** attendues, dont une intermédiaire. Sur la source lente, les 22 images réelles sont acceptées avec 19 intermédiaires, sans interpolation entre une image brute et une image corrigée.
+
+### Changements de réglages et replis
+
+- Le scénario `--sr-transitions` change de préréglage sans fermer la capture. Performance, Qualité avec profondeur partagée, Half Rate avec réutilisation, Équilibré avec stabilisation et HUD, Ultra perf. à deux passes, puis retour avec GPU asynchrone ont tous produit des images SR. Le changement de résolution interne avec DLSS-G découplé a également abouti.
+- La comparaison et l’effet coupé suspendent SR. Le mode natif reste en 1:1. L’entrée 240 × 135 vers 1080p a été refusée et la présentation a continué en bilinéaire. Dans un second dossier sans la DLL SR, le réglage demandé reste lisible et le traitement NR continue à 960 × 540 avec un temps SR nul.
+- Le test d’interface `--design-test` parcourt les boutons en anglais et en français avec les deux DLL facultatives, sans celles-ci, puis avec la compilation sans DLSS-G ni Optical Flow. La disponibilité SR est indépendante du générateur. Les captures anglaises du README proviennent de ce panneau.
+- Pour rejouer les essais, compiler `super-resolution-tests` et `adaptive-desktop-tests`. Lancer le premier avec la racine locale en argument. Lancer le second depuis une racine d’essai contenant les DLL facultatives, avec le chemin absolu du modèle NR et les options ci-dessous. Le banc de bureau occupe le premier plan.
+
+```text
+--1080p --seconds 5 --scale 0.5 --only-dxgi-auto --rapid --sync
+--1080p --seconds 5 --dlss-sr --only-dxgi-auto --rapid --sync
+--1080p --seconds 5 --dlss-sr --only-dxgi-auto --rapid
+--1080p --seconds 5 --dlss-sr --only-dxgi-auto --sync --local-2x
+--1080p --seconds 5 --dlss-sr --only-dxgi-auto --sync --native-2x
+--1080p --seconds 3 --dlss-sr --require-dxgi --rapid
+--1080p --sr-transitions --native-2x
+--1080p --sr-transitions
+```
+
+Restent à vérifier la qualité en jeu, les changements de caméra, les transparences et les désocclusions, le comportement sur d’autres GPU et la latence physique.
+
+<a id="panneau-direct"></a>
+## Direct · Moteur et résolution · 29 décembre 2026
+
+[Guide des commandes](STUDIO.md#moteurs) · Version locale après la 1.6. Fichiers d’essai sous `build/Validation/LivePanel/` hors Git. Les figures du README viennent des captures anglaises de l’interface de test.
+
+| Cas | Observation |
+| --- | --- |
+| [Panneau bilingue](../tests/design_test.hpp), DLL NVIDIA standard présente sur le PC de test | Le pilote propose 2×. Passage de GPU local 6× à NVIDIA 2×, puis retour au 6× local. Les options NVIDIA restent propres à la session. |
+| Même compilation sans `nvngx_dlssg.dll` | Le bouton NVIDIA reste désactivé et signale le problème de fichier ou de signature. Le choix local reste utilisable. |
+| Sélecteurs de Direct | Les clics à 50 % et 100 % préservent les passes et le moteur. Les clics Auto, 6× et Désactivée préservent l’échelle. À 50 %, une fenêtre de 640 × 640 donne un calcul de 320 × 320. |
+| [Interpolation locale](../tests/live_worker_tests.cpp) | Le facteur publié correspond aux intermédiaires acceptées plus la réelle. La désactivation rétablit 1×. Une nouvelle cible silencieuse ne conserve aucune image de panneau. |
+| [DLSS-G sur textures](../tests/native_worker_tests.cpp) | Les quatre essais en série et en parallèle, avec et sans changement de budget, rapportent NVIDIA 2× au dernier envoi. Chaque essai compte cinq entrées et six envois acceptés dont une intermédiaire. Les contrôles du HUD passent. |
+| Mire de 400 × 400 | Source sans effet identique en RGB, comparaison figée de la première et de la dixième passe conforme aux sorties de référence, passage à demi-résolution puis arrêt d’un calcul long. |
+
+Les suites CTest passent avec les modules NVIDIA (25/25) et sans DLSS-G ni Optical Flow (23/23). Le test d’interface passe également dans les deux compilations. Le [test de visibilité](../tests/free_visibility.hpp) vérifie la fenêtre flottante, son redimensionnement, le verrouillage, le passage en plein écran 3 840 × 2 160 et le rétablissement du panneau. En [suivi de fenêtre](../tests/peer_smoke.hpp), la mire D3D11 conserve le pixel RGB de référence aux deux positions en 560 × 320 puis en 513 × 333. Le traitement multipasse passe sur cette mire.
+
+Le [modèle](../src/nr.cpp) travaille à taille constante. Le [filtre de sortie](../src/blend.cpp) adapte ensuite l’image aux dimensions de la fenêtre. Ces essais du panneau précèdent l’intégration de DLSS Super Resolution.
+
+La compilation utilisateur `BUILD_TESTING=OFF` exclut les lectures de pixels réservées aux mires. La commande d’export PNG reste explicite. Le test d’interface lit le panneau pour ses captures et les tests RGB peuvent lire une mire au plus égale à 640 × 420. Ces opérations de test sont distinctes de l’ancienne lecture périodique de la sortie. La suppression de cette lecture et de la texture D3D11 correspondante a été vérifiée dans le code. Aucun gain chiffré de débit ou de latence n’a été mesuré par comparaison directe.
+
+<a id="fraicheur-mouvement"></a>
+## Fraîcheur des corrections en mouvement · 29 décembre 2026
+
+[Réglages et compromis](ADAPTATION.md) · Travail local après la 1.6. La priorité au mouvement est facultative. Le nombre choisi dans Direct reste un maximum quand elle est active.
+
+### THE FINALS en entraînement
+
+Sur la machine de test, la priorité au mouvement réduit l’âge médian des corrections de **115,74 à 18,46 ms** pendant les séries de sauts avec cinq passes sélectionnées. La couverture passe de **66,5 % à 97,6 %**. Cette amélioration coûte une réduction temporaire à **1,18 passe par chaîne en moyenne**. Une nouvelle série en conservant exactement cinq passes donne un âge médian de 115,05 ms. Le changement de cadence seul n’apporte donc pas de gain comparable sur cette charge.
+
+Windows 11 x64, GeForce RTX 4090, pilote 621.01, DLL de rendu 310.8.0.0. Jeu en plein écran sans bordure sur le moniteur local 3 840 × 2 160 à 60 Hz. Capture **DXGI Desktop Duplication** confirmée sur toutes les entrées, calcul **1 920 × 1 080** à échelle maximale 50 %, rendu découplé, cadence adaptative et calibration à 60 i/s. La sortie reste au-dessus du jeu, le jeu conserve le clavier. Aucun ajout dans le jeu. Les mesures portent sur le point de départ du terrain d’entraînement, face à la cour. Elles ne couvrent ni combat en ligne, ni rotation continue à la souris, ni diffusion du bureau.
+
+Le [banc externe](../tests/native_fg_focus.cpp) attend la fin de la calibration et au moins deux secondes de chauffe, puis mesure cinq secondes sans toucher la caméra et vingt secondes avec 18 impulsions de saut à environ une seconde d’intervalle. Le p95 du changement d’image doit dépasser celui au repos. Deux séries par version pour la comparaison principale, dans l’ordre témoin, priorité, priorité, témoin. Les autres configurations ont une série chacune. Les deux séries de chaque version utilisent le même code de capture hors génération. La correction propre à la file NVIDIA a été apportée ensuite. Les valeurs regroupées sont calculées sur les lignes CSV, sans moyenner les percentiles.
+
+- **Entrées/s** compte les captures fraîches présentées. **Couverture** est la proportion d’entre elles affichant une correction valide, récente ou reprojetée. Les entrées affichées brutes comptent dans le dénominateur.
+- **Âge** indique, pour les entrées corrigées, l’écart entre l’horodatage de la capture courante et celui de l’entrée ayant alimenté le modèle. La limite existante de 150 ms s’applique. Il faut donc lire les percentiles et la couverture ensemble.
+- **Après acquisition** va du retour de la capture recadrée au début de Present de l’image réelle, en incluant la présentation d’éventuels intermédiaires avant cette image. Le délai exclut le temps de capture préalable, le retour de Present et l’écran. Il ne mesure pas la latence des commandes.
+- **Passes** donne la moyenne des passes réellement terminées par chaîne pendant la séquence. Les intervalles indiquent médiane et p95 en millisecondes.
+
+| Configuration | Entrées/s | Corrigées / entrées | Couverture | Passes | Âge p50 / p95 | Après acquisition p50 / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Témoin local avant modification, 5 fixes | 49,20 | 1 309 / 1 968 | 66,51 % | 5,00 | 115,74 / 148,58 | 10,61 / 19,93 |
+| Nouvelle cadence, 5 fixes | 46,95 | 670 / 939 | 71,35 % | 5,00 | 115,05 / 148,69 | 11,69 / 20,91 |
+| Priorité active, maximum 5 | 56,63 | 2 211 / 2 265 | 97,62 % | 1,18 | 18,46 / 114,98 | 6,56 / 16,29 |
+| 1 passe sans génération | 59,35 | 1 187 / 1 187 | 100 % | 1,00 | 17,81 / 35,13 | 5,08 / 8,30 |
+| Priorité active, maximum 10 | 55,15 | 986 / 1 103 | 89,39 % | 1,15 | 18,34 / 48,95 | 7,98 / 14,85 |
+| NVIDIA 2×, 1 passe | 29,95 | 599 / 599 | 100 % | 1,00 | 33,88 / 68,48 | 23,49 / 28,41 |
+| NVIDIA 2×, priorité active, maximum 5 | 30,65 | 563 / 613 | 91,84 % | 1,17 | 67,94 / 102,62 | 38,63 / 40,67 |
+
+**Mouvements les plus rapides.** Avec le même seuil de changement ≥ 0,040 ou d’activité ≥ 0,085, le témoin a corrigé 30 des 77 entrées rapides, avec un âge médian de 133,45 ms. La priorité en a corrigé 17 sur 18 à 48,77 ms de médiane. Le p95 de ce petit sous-ensemble reste élevé, 149,53 puis 148,56 ms. Le nombre d’entrées classées rapides varie avec l’écart de temps entre les captures. Ces deux sous-ensembles ne constituent pas une comparaison image par image. Au cours des deux séries complètes, le nombre de mises à jour du bureau ignorées signalé par DXGI passe de 431 à 135.
+
+**Génération NVIDIA.** NGX sur textures, DLL signée locale, facteur fixe 2×, génération sur file séparée, sans SM86. Le premier essai à cinq passes a révélé neuf présentations interrompues dans les 25 secondes enregistrées. Les neuf précédaient une transition entre image brute et corrigée. Le moteur laisse maintenant la file terminer la réelle précédente et commence une nouvelle paire sur la suivante. Après correction, zéro interruption sur les deux scénarios. En vingt secondes à cinq passes maximum, 613 réelles et 587 intermédiaires donnent 1 200 envois DXGI acceptés. À une passe, 599 réelles et 599 intermédiaires donnent 1 198 envois. Les sondes de pixels distinguent tous les intermédiaires testés des réelles, sans prouver leur affichage physique ni leur qualité visuelle.
+
+**Ajustement en jeu.** La première variante relançait souvent une longue chaîne dès le sommet d’un saut. Elle couvrait 79,76 % des entrées à cinq passes maximum, avec un âge médian de 97,94 ms et un p95 de 145,27 ms. Les résultats du tableau utilisent un maintien de 600 ms après la détection. La priorité fait varier le rendu. Le contrôle visuel des transitions, en particulier le premier mouvement après une pause, reste à approfondir.
+
+**Choix pratique.** À une passe sans génération, les 1 187 entrées sont corrigées. Le p95 après acquisition atteint 8,30 ms et l’âge au p95 35,13 ms. C’est le réglage de départ pour ce poste. Avec un maximum de dix, la couverture diminue, et l’âge des seules entrées corrigées ne reflète pas les 117 entrées brutes. Les résultats d’un seul PC ne prédisent pas le comportement des autres RTX.
+
+**Caméra immobile à dix passes.** Pendant les cinq secondes initiales de cet essai, le jeu continuait de produire des images. Le modèle a terminé 28 chaînes complètes, avec en moyenne 174,72 ms entre les lignes signalant une fin de chaîne. Aucune des 298 entrées fraîches n’a reçu de correction valide. Le moteur conserve la limite de 150 ms et présente alors l’image brute. La cadence des fins de calcul ne donne pas directement l’âge d’une correction. Avec une source qui cesse réellement d’émettre, la dernière image conserve son horodatage et peut encore recevoir le calcul complet. Ce second cas est couvert par le test automatisé d’arrêt sur image.
+
+### Reproduire sur le terrain d’entraînement
+
+Le banc attend un jeu en plein écran sans bordure, avec le focus dans le jeu. Utiliser une compilation Release avec tests, NGX, Studio et DLSS-G. Dans un dossier de test privé, placer `native-fg-focus.exe`, le `lens-nvngx.dll` correspondant, le modèle sous `local/model/` et la DLL de génération signée sous `local/streamline-2.14.16/bin/x64/` pour le test 2×. La commande échoue si DXGI se replie sur WGC. Le joueur reste dans le terrain d’entraînement pendant l’essai. Rester immobile pour `motion=BASELINE` puis sauter environ une fois par seconde à partir de `motion=START`.
+
+```powershell
+$jeu = Get-Process -Name Discovery-d | Where-Object { $_.MainWindowHandle -ne 0 }
+$csv = "motion-$([guid]::NewGuid().ToString('N')).csv"
+& .\native-fg-focus.exe --external $jeu.Id $jeu.MainWindowHandle game --corrections `
+    --dxgi --cadence --calibrate --half-scale --passes 5 --motion-priority --seconds 20 --csv $csv
+```
+
+Omettre `--motion-priority` pour garder cinq passes constantes. Ajouter `--2x --parallel` pour la génération NVIDIA en parallèle. Le banc compte les interventions du modèle, la couverture et les images intermédiaires indépendamment. Les mesures locales et les essais exploratoires restent dans `build/Validation/Freshness/` hors Git.
+
+### Panoramiques sur mire
+
+Le [banc de bureau](../tests/adaptive_live_tests.cpp) déplace une texture GDI de 1 920 × 1 080 à 60 images/s. Le déplacement continu vaut 20 pixels par image. En alternance, il vaut un pixel pendant deux secondes, puis 20 pendant quatre secondes, puis un pendant deux secondes. Un déplacement lent peut encore déclencher la priorité si la texture est contrastée. La source ne s’arrête pas pendant cette séquence.
+
+Une série de huit secondes par variante après au moins deux secondes de chauffe et la fin de la calibration. Même machine, capture DXGI, calcul à 960 × 540 et génération désactivée. Le témoin utilise la version locale avec calibration et cadence adaptative, instrumentée avant le changement de politique. Chaque paire de valeurs donne le témoin puis la version finale avec priorité active. L’âge porte sur les entrées classées rapides et corrigées. Les passes moyennes et le p95 du marqueur GDI au début de Present portent sur toute la série. La capture et la composition Windows peuvent varier entre les exécutions.
+
+| Scène et maximum | Rapides corrigées / rapides | Âge rapide p50 (ms) | Âge rapide p95 (ms) | Passes | GDI à Present p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Continu, 5 | 334/334 → 480/480 | 31,30 → 16,82 | 49,18 → 32,72 | 5 → 4,39 | 27,62 → 17,37 |
+| Continu, 10 | 481/481 → 476/476 | 58,79 → 16,93 | 80,72 → 33,25 | 10 → 4,45 | 24,42 → 12,28 |
+| Alterné, 5 | 230/233 → 240/240 | 31,24 → 16,87 | 49,87 → 33,20 | 5 → 4,51 | 29,42 → 14,14 |
+| Alterné, 10 | 241/241 → 240/240 | 59,45 → 16,86 | 82,12 → 33,35 | 10 → 4,41 | 26,92 → 14,15 |
+
+Sur les quatre séries finales, toutes les entrées fraîches présentées ont reçu une correction. Le p95 de 12,28 ms inclut le trajet du marqueur GDI à la présentation logicielle d’une entrée qui peut réutiliser une correction antérieure. Il ne faut pas le comparer directement à l’âge de cette correction ni l’extrapoler au jeu.
+
+Deux variantes à dix passes fixes ont été écartées sur le panoramique continu. Réduire le calcul à 720 × 405 donne un âge rapide au p95 de 82,12 ms. Préparer l’entrée suivante pendant le calcul relève le débit de 22,12 à 26,25 chaînes/s, avec un âge rapide au p95 de 83,31 ms.
+
+```powershell
+.\adaptive-desktop-tests.exe $modele --1080p --passes 10 --seconds 8 --rapid --only-dxgi-auto --scale 1 --motion-priority
+```
+
+Remplacer `--rapid` par `--bursts` pour l’alternance. Supprimer `--motion-priority` pour vérifier les passes fixes sur le code actuel. La comparaison historique exige aussi le moteur témoin. Le banc utilise une mire visible sur l’écran local pendant le test. Les journaux ne contiennent pas d’image du bureau.
+
+### Contrôles de non-régression
+
+Les deux compilations Release passent leurs suites CTest, 25/25 avec DLSS-G et Optical Flow et 23/23 sans ces modules. Le test `gpu-adaptive-live` étendu a ensuite été rejoué dans les deux configurations. Sur une source contrôlée de 48 images, avec un coût de modèle simulé, il observe 44 chaînes réduites, puis une dernière correction exacte à cinq ou dix passes selon la consigne. Il vérifie également le retour aux passes fixes à la désactivation. Ce test contrôle le moteur et ses compteurs, sans évaluer la qualité du modèle.
+
+L’interface compacte, le chargement des anciennes préférences et les six cas de démarrage passent. Le test NVIDIA de la file parallèle avec une source lente enregistre 22 entrées et 19 intermédiaires. Les traces restent locales.
+
+<a id="adaptation-locale"></a>
+## Capture et adaptation au matériel · 29 décembre 2026
+
+[Mode d’emploi et algorithme](ADAPTATION.md) · Code local après la 1.6. Aucune publication.
+
+### Ce que montrent les mesures
+
+Avec **dix passes**, la médiane des p95 passe de **23,82 ms** en WGC manuel à **18,88 ms** en DXGI avec les deux automatismes. Ce dernier parcours traite **960 × 540** pixels et présente en **1 920 × 1 080**. Les trois p95 valent 18,82, 18,88 et 20,41 ms. Le seuil de 20 ms reste à confirmer dans un jeu et sur d’autres machines. Les 60 entrées/s coexistent avec environ 15 chaînes neuronales/s et un âge de correction proche de 100 ms au p95.
+
+Avec **cinq passes**, l’intervalle demandé atteint 1/3 sans réduction finale de définition. En DXGI, le débit du modèle descend de 29,88 à 17,50 chaînes/s. L’âge de correction au p95 monte de 52 à 84 ms. Avec **une passe**, toutes les configurations restent en 1/1. Pour ces deux séries uniques, le nombre de marqueurs lus varie. Les résultats ne permettent pas de classer les captures sur toutes les charges.
+
+### Protocole et résultats
+
+Windows 11 x64, GeForce RTX 4090, pilote 621.01, modèle local 310.8.0.0, moniteur SDR 3 840 × 2 160 à 60 Hz, échelle Windows 250 %. [Mire GDI](../tests/adaptive_live_tests.cpp) à 60 Hz au centre de l’écran, zone de capture 1 920 × 1 080. Sortie exclue de la capture. Rendu découplé dans les quatre conditions, génération, Optical Flow matériel et stabilisation désactivés. **Auto** combine cadence neuronale et calibration matérielle avec cible détectée à 60 i/s. La colonne calcul indique la dernière taille interne de la phase.
+
+Le banc relève un horodatage juste avant `SetDIBitsToDevice` et identifie le marqueur de la source dans la capture. Le délai s’arrête au **début de Present**. Il inclut la mise à jour GDI, la composition et la capture. Il exclut l’attente dans Present, le balayage, la diffusion et la latence des commandes. Le marqueur identifie l’entrée courante même quand sa correction est plus ancienne. Seules les entrées présentées dont le marqueur change et dont l’horodatage est connu contribuent aux percentiles. Les horodatages internes WGC et DXGI ne sont pas interchangeables. Le délai après acquisition démarre au retour du recadrage par `poll()` et omet une éventuelle attente en amont.
+
+Chaque phase comprend au moins deux secondes de chauffe après la première correction, la fin de la calibration si active, puis huit secondes chronométrées. Une série à une passe, une à cinq passes, **trois séries à dix passes**. Les cellules à dix passes donnent la médiane de chaque métrique par phase, avec l’étendue des comptes de marqueurs. Les colonnes de temps sont en millisecondes. L’âge concerne les entrées corrigées. Les entrées/s comptent les captures à horodatage distinct, les chaînes/s les calculs complets terminés. Les deux débits peuvent différer du nombre d’images visibles.
+
+| Passes | Capture active | Auto | Calcul final | Marqueurs | Entrées/s | Chaînes/s | Délai p50 | Délai p95 | Âge p95 |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | WGC | Non | 1920 × 1080 | 474 | 59,88 | 59,75 | 9,64 | 15,23 | 16,67 |
+| 1 | DXGI | Non | 1920 × 1080 | 478 | 60,00 | 60,00 | 8,13 | 12,24 | 21,28 |
+| 1 | DXGI | Oui | 1920 × 1080 | 471 | 59,62 | 59,62 | 8,49 | 13,15 | 21,84 |
+| 1 | WGC | Oui | 1920 × 1080 | 471 | 59,50 | 59,50 | 10,07 | 15,58 | 16,67 |
+| 5 | WGC | Non | 1920 × 1080 | 385 | 56,38 | 29,75 | 24,32 | 30,58 | 50,01 |
+| 5 | DXGI | Non | 1920 × 1080 | 308 | 54,12 | 29,88 | 21,37 | 26,62 | 52,01 |
+| 5 | DXGI | Oui | 1920 × 1080 | 287 | 52,00 | 17,50 | 18,98 | 26,02 | 84,20 |
+| 5 | WGC | Oui | 1920 × 1080 | 326 | 52,12 | 17,50 | 17,40 | 30,55 | 83,34 |
+| 10 | WGC | Non | 1920 × 1080 | 479–481 | 60,00 | 16,00 | 18,14 | 23,82 | 116,67 |
+| 10 | DXGI | Non | 1920 × 1080 | 479–480 | 60,00 | 17,38 | 16,28 | 21,02 | 112,70 |
+| 10 | DXGI | Oui | 960 × 540 | 480 | 60,00 | 15,00 | 14,51 | 18,88 | 99,70 |
+| 10 | WGC | Oui | 960 × 540 | 479–480 | 59,88 | 14,88 | 16,62 | 21,47 | 100,00 |
+
+L’ordre des phases est fixe. Le bureau et les files du GPU peuvent varier entre les essais. Sur les trois phases DXGI automatiques à dix passes, 476, 477 puis 477 entrées sur 480 ont une correction utilisable. Aucune limite de mémoire détectée sur cette machine. La pression mémoire est couverte par simulation. Aucune mesure de jeu, de qualité visuelle ou de latence physique dans cette série.
+
+### Contrôles de régression
+
+- Deux configurations MSVC x64 Release passent CTest. Avec DLSS-G et Optical Flow, **25/25** dont 12 tests GPU. Sans les deux, **23/23** dont 11 GPU. Le test d’interface compact couvre les commandes de capture et les deux automatismes, le chargement du profil et le retour aux réglages manuels.
+- Sur la compilation Release sans sondes, six [tests de démarrage](../tests/startup_dlls.ps1) passent avec modèle absent, adaptateur absent, les deux absents, nouvelle tentative, adaptateur invalide et fichiers présents. Le contrôle utilise un fichier inerte pour le modèle et ferme ses propres fenêtres.
+- Les [tests de politique](../tests/performance_tests.cpp) simulent 30, 60, 90 et 120 Hz, les limites de fréquence et des budgets inconnus ou de 2, 4, 8 et 24 Gio. Ils vérifient l’hystérésis, la reprise après mouvement et le respect du plafond manuel.
+- Avec 12 ms de coût neuronal injecté à cible 120, les 120 entrées sont présentées et le pas atteint 1/3. Le dernier arrêt sur image reçoit sa correction exacte. Les cas à cadence seule, calibration seule et combinés incluent demi-cadence, comparaison, gel et boucle. Une source simulée à 12 i/s termine 16 chaînes sur 16 et calibre malgré des fins de calcul entre les entrées. Le plafond mémoire forcé reste à 65 pixels de large pendant le gel et la comparaison. L’interdiction 64 × 64 est exercée avec un substitut.
+- Le [test de génération NVIDIA](../tests/native_worker_tests.cpp) utilise la DLL locale signée à 2×, des textures de test et un substitut de rendu neuronal. À 15 i/s simulées, 22 entrées et 19 intermédiaires, calibration achevée. Les cas de changement de réglage, de reprise après retard et de boucle en pause passent aussi.
+- [Capture du bureau](../tests/capture_tests.cpp) à 250 %. Le témoin visible donne 1 536 pixels. Après exclusion, zéro pixel témoin et zéro écart maximal par canal pour les deux captures, y compris déplacement d’un pixel et redimensionnement. DXGI couvre aussi le retour d’une capture plein moniteur à une zone, puis une perte de session simulée. La texture est invalidée et WGC prend le relais.
+
+### Reproduire sur un écran local
+
+Ces sondes facultatives affichent une mire temporaire. Utiliser une compilation Release avec `BUILD_TESTING=ON` et le modèle local. Le dernier argument impose un vrai passage par DXGI et fait échouer le banc en cas de repli. L’omettre pour étudier un écran incompatible. Les résultats chiffrés sont conservés localement dans `build/Validation/Adaptive/` sur le PC de validation.
+
+```powershell
+$bin = ".\build\FG-Tests\Release"
+$modele = (Resolve-Path ".\local\model\nvngx_dlssnr.dll").Path
+& "$bin\capture-tests.exe"
+& "$bin\capture-tests.exe" --duplication
+foreach ($passes in 1, 5, 10, 10, 10) {
+    & "$bin\adaptive-desktop-tests.exe" $modele --1080p --passes $passes --seconds 8 --require-dxgi
+}
+```
+
 <a id="version-1-6"></a>
 ## Version 1.6 pour Windows x64 · 29 décembre 2026
 

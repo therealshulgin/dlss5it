@@ -128,6 +128,95 @@ void trial(Gpu& gpu,Gpu& output,TextureFg& fg,unsigned factor,int step,Path path
     require(checked==14*(factor-1) && frames==12*(factor-1),"Incomplete intermediate coverage");
     require(!protect || !errors,"Generated frame lost protected pixels");
 }
+
+// Keep the same real endpoints even in the control. Deliberately give the
+// reticle incorrect motion to expose NGX interpolation over stationary UI.
+void automaticHud(Gpu& gpu,Gpu& output,TextureFg& fg,unsigned factor,Path path) {
+    const bool staged=path==Path::deferred;
+    Gpu& queue=staged ? output : gpu;
+    constexpr auto rgba=DXGI_FORMAT_R8G8B8A8_UNORM;
+    auto src=gpu.make(width,height,rgba), processed=gpu.make(width,height,rgba);
+    auto real=gpu.make(width,height,rgba,true);
+    auto vectors=gpu.make(width,height,DXGI_FORMAT_R16G16_FLOAT);
+    auto depth=gpu.make(width,height,DXGI_FORMAT_R32_FLOAT);
+    Texture snapshot;
+    if (staged) snapshot=gpu.make(width,height,DXGI_FORMAT_R32_UINT);
+    Blend mixer(gpu);
+    std::vector<uint16_t> mv(size_t(width)*height*2);
+    std::vector<float> z(size_t(width)*height,.75f);
+    for (size_t j=0;j<mv.size();j+=2) mv[j]=0xca00; // -12 pixels in FP16
+    gpu.upload(vectors.Get(),{reinterpret_cast<const uint8_t*>(mv.data()),mv.size()*2});
+    gpu.upload(depth.Get(),{reinterpret_cast<const uint8_t*>(z.data()),z.size()*4});
+    fg.configure(width,height,width,height);
+    std::vector<unsigned> ink;
+    for (int k=-9;k<=9;++k) {
+        ink.push_back(4*((3*height/4)*width+3*width/4+k));
+        if (k) ink.push_back(4*((3*height/4+k)*width+3*width/4));
+    }
+    Pixels input(size_t(width)*height*4);
+    unsigned errors=0,checked=0;
+    for (unsigned i=0;i<15;++i) {
+        const bool seed=i==0 || i==10;
+        const bool confirmed=i==3 || i==4 || i==9 || i>=13;
+        const auto mode=i==5 ? AutoHud::Off : seed ? AutoHud::Reset : AutoHud::Update;
+        std::fill(input.begin(),input.end(),uint8_t(i&1 ? 108 : 20));
+        gpu.upload(processed.Get(),input);
+        for (auto p:ink) {
+            input[p]=i<5 ? 211 : 254;
+            input[p+1]=240;
+            input[p+2]=197;
+        }
+        // A manual rectangle outside the reticle must survive both passes.
+        const auto anchor=4*(width*y0+x0);
+        input[anchor]=uint8_t(137+i);
+        gpu.upload(src.Get(),input);
+        auto* list=gpu.begin();
+        mixer.recordShow(list,src.Get(),processed.Get(),real.Get(),1.f,0.f,0,{&box,1},{},nullptr,mode);
+        auto* mask=mixer.autoHudState();
+        require(bool(mask)==(mode!=AutoHud::Off),"Automatic mask did not follow its switch");
+        if (staged && mask) {
+            constexpr auto idle=D3D12_RESOURCE_STATE_COMMON;
+            transition(list,mask,idle,D3D12_RESOURCE_STATE_COPY_SOURCE);
+            transition(list,snapshot.Get(),idle,D3D12_RESOURCE_STATE_COPY_DEST);
+            list->CopyResource(snapshot.Get(),mask);
+            transition(list,snapshot.Get(),D3D12_RESOURCE_STATE_COPY_DEST,idle);
+            transition(list,mask,D3D12_RESOURCE_STATE_COPY_SOURCE,idle);
+            mask=snapshot.Get();
+        }
+        gpu.finish();
+        // Lose the producer's state before one confirmed endpoint is
+        // consumed. The staged SRV must remain complete and independent.
+        if (staged && i==4) mixer.clearAutoHud();
+        const auto endpoint=gpu.read(real.Get());
+        for (auto p:ink)
+            require((delta(endpoint,input,p)==0)==confirmed,"Wrong HUD confidence on real capture");
+        for (unsigned k=1;k<factor;++k) {
+            const auto before=queue.submissions();
+            ID3D12GraphicsCommandList* batch=nullptr;
+            auto* image=fg.interpolate(real.Get(),vectors.Get(),depth.Get(),factor,k,seed,
+                staged ? &output : nullptr, staged && !seed ? &batch : nullptr,{&box,1},
+                path==Path::control ? nullptr : mask);
+            if (staged && !seed) {
+                require(batch,"Missing deferred command list for automatic HUD");
+                output.finish();
+            }
+            require(queue.submissions()==before+1,"Automatic HUD submitted another command list");
+            if (seed) continue;
+            const auto pixels=queue.read(image);
+            require(!delta(pixels,input,anchor),"Automatic HUD changed manual rectangle");
+            if (confirmed) for (auto p:ink) {
+                errors+=delta(pixels,endpoint,p)!=0;
+                ++checked;
+            }
+        }
+    }
+    fg.clear();
+    std::cout<<"automatic_hud factor="<<factor<<" restore="<<(path!=Path::control)
+             <<" deferred="<<staged<<" checked_px="<<checked<<" mismatch_px="<<errors
+             <<" extra_submissions=0\n";
+    require(checked==185*(factor-1),"Incomplete automatic HUD coverage");
+    require(path==Path::control || !errors,"Generated frame lost automatic HUD pixels");
+}
 }
 
 int wmain(int argc,wchar_t** argv) try {
@@ -146,9 +235,13 @@ int wmain(int argc,wchar_t** argv) try {
     std::cout<<std::unitbuf<<"960x540 roi=480x135 threshold=8 max="<<fg.maximum()
              <<" community="<<NativeFg::communityLoaded()<<'\n';
     require(fg.maximum()>=2,"NGX unavailable");
-    for (unsigned n:{2u,6u}) if (n<=fg.maximum())
-        for (int step:{0,16,-12})
+    const bool autoOnly=argc==3 && std::wstring_view(argv[2])==L"--automatic";
+    for (unsigned n:{2u,6u}) if (n<=fg.maximum()) {
+        if (!autoOnly) for (int step:{0,16,-12})
             for (auto mode:{Path::control,Path::direct,Path::deferred})
                 trial(gpu,output,fg,n,step,mode);
+        for (auto mode:{Path::control,Path::direct,Path::deferred})
+            automaticHud(gpu,output,fg,n,mode);
+    }
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

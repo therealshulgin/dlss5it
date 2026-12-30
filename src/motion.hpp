@@ -13,6 +13,8 @@ struct MotionResult {
     // Mean absolute change of the strongest RGB channel per tap, [0,1].
     // Unlike the cut score, opposite changes inside a patch cannot cancel.
     float activity = 0;
+    // True only after an opt-in comparison of every raw RGB pixel.
+    bool unchanged = false;
 };
 
 class Motion {
@@ -24,8 +26,10 @@ public:
     ~Motion();
     // Pass consecutive raw captures only, never the processed overlay or a
     // second pass of the same capture. reset seeds a new shot from raw.
+    // Wide adds a verified outer search for local frame generation.
+    // Sequential history, cut detection and the batched path are unchanged.
     MotionResult analyze(ID3D12Resource* raw, unsigned width, unsigned height,
-                         bool reset, bool estimate);
+                         bool reset, bool estimate, bool wide = false, bool compareExact = false);
     // Explicit, potentially non-adjacent captures. Neither endpoint is
     // retained. Returning to sequential analysis requires a fresh seed.
     MotionResult analyzePair(ID3D12Resource* anchor, ID3D12Resource* raw,

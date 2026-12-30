@@ -18,6 +18,46 @@ inline double percentile(const std::vector<double>& sorted,size_t p) {
     return sorted.empty() ? -1. : sorted[(sorted.size()*p-1)/100];
 }
 
+// Gather all polls in one measurement interval before claiming any pair.
+// Later polls can fill a gap or invalidate an earlier observation. Even an
+// unambiguous DXGI association is not a measurement of physical scanout.
+class RefreshEvidence {
+    std::unordered_set<uint32_t> observed,used;
+    std::unordered_map<uint32_t,uint32_t> refreshById,idByRefresh;
+    void observe(uint32_t id,uint32_t refresh) {
+        if (!id) return;
+        observed.insert(id);
+        if (!refresh) return;
+        // A conflict stays invalid even if a later poll repeats one side.
+        auto [byId,newId]=refreshById.emplace(id,refresh);
+        if (!newId && byId->second!=refresh) byId->second=0;
+        auto [byRefresh,newRefresh]=idByRefresh.emplace(refresh,id);
+        if (!newRefresh && byRefresh->second!=id) byRefresh->second=0;
+    }
+    uint32_t refreshOf(uint32_t id) const {
+        const auto it=refreshById.find(id);
+        if (it==refreshById.end() || !it->second || idByRefresh.at(it->second)!=id) return 0;
+        return it->second;
+    }
+public:
+    void observe(const FrameSample& f) {
+        observe(f.nativeObservedStart,f.nativeRefreshStart);
+        observe(f.nativeObservedBeforeMid,f.nativeRefreshBeforeMid);
+        observe(f.nativeObservedBeforeReal,f.nativeRefreshBeforeReal);
+    }
+    size_t count() const { return observed.size(); }
+    bool contains(uint32_t id) const { return observed.contains(id); }
+    bool claimAdjacent(const FrameSample& f) {
+        const auto mid=f.nativeMidId,real=f.nativeRealId;
+        if (!mid || real<=mid || used.contains(mid) || used.contains(real)) return false;
+        const auto a=refreshOf(mid),b=refreshOf(real);
+        if (!a || b<=a || b-a!=1) return false;
+        used.insert(mid);
+        used.insert(real);
+        return true;
+    }
+};
+
 // Only completed real frames belong in the latency distribution. For texture
 // generation, afterAcquireMs includes the earlier intermediate presentations.
 struct Metrics {
@@ -37,19 +77,7 @@ struct Metrics {
     Metrics(const std::vector<FrameSample>& samples,uint64_t from,uint64_t to,unsigned factor,int passes,
             bool measurePairs,DWORD hz) : halfRefreshMs(hz>1 ? 500./hz : -1.) {
         std::vector<const FrameSample*> pairs;
-        std::unordered_set<uint32_t> observed;
-        std::unordered_map<uint32_t,uint32_t> refreshById,idByRefresh;
-        auto observe=[&](uint32_t id,uint32_t refresh) {
-            if (!id) return;
-            observed.insert(id);
-            if (!refresh) return;
-            // Repeated polls are common. Keep conflicting associations invalid
-            // throughout this interval, even if a later poll repeats one of them.
-            auto [byId,newId]=refreshById.emplace(id,refresh);
-            if (!newId && byId->second!=refresh) byId->second=0;
-            auto [byRefresh,newRefresh]=idByRefresh.emplace(refresh,id);
-            if (!newRefresh && byRefresh->second!=id) byRefresh->second=0;
-        };
+        RefreshEvidence observed;
         uint64_t last=from;
         for (const auto& f:samples) {
             if (f.frame<=from || f.frame>to || !f.fresh || !f.presented ||
@@ -61,11 +89,7 @@ struct Metrics {
                     "Missing acquisition-to-Present timing");
             // A re-prime at 1x can still observe both IDs of the preceding
             // pair, or contradict an earlier poll. Count only 2x pairs below.
-            if (measurePairs) {
-                observe(f.nativeObservedStart,f.nativeRefreshStart);
-                observe(f.nativeObservedBeforeMid,f.nativeRefreshBeforeMid);
-                observe(f.nativeObservedBeforeReal,f.nativeRefreshBeforeReal);
-            }
+            if (measurePairs) observed.observe(f);
             if (measurePairs && f.generated==1) {
                 // Both intervals end at the start of an accepted Present.
                 // With exactly one intermediate they partition afterAcquireMs.
@@ -155,14 +179,9 @@ struct Metrics {
         }
         // A later poll in this interval can observe an earlier Present ID.
         // Statistics can miss refreshes. Neither matches nor gaps prove scanout.
-        x2ObservedIds=observed.size();
+        x2ObservedIds=observed.count();
         if (!pairs.empty()) {
-            std::unordered_set<uint32_t> mids,reals,used;
-            auto refreshOf=[&](uint32_t id)->uint32_t {
-                const auto it=refreshById.find(id);
-                if (it==refreshById.end() || !it->second || idByRefresh.at(it->second)!=id) return 0;
-                return it->second;
-            };
+            std::unordered_set<uint32_t> mids,reals;
             for (const auto* pair:pairs) {
                 const bool mid=observed.contains(pair->nativeMidId);
                 const bool real=observed.contains(pair->nativeRealId);
@@ -171,11 +190,7 @@ struct Metrics {
                 if (mid && real && pair->nativeMidId!=pair->nativeRealId) {
                     ++x2ObservedPairs;
                     x2ObservedDistinctUnder20+=pair->afterAcquireMs<20. && pair->fgMinDifference>0;
-                    const auto a=refreshOf(pair->nativeMidId),b=refreshOf(pair->nativeRealId);
-                    if (!a || b<=a || b-a!=1 || pair->nativeMidId>pair->nativeRealId ||
-                        used.contains(pair->nativeMidId) || used.contains(pair->nativeRealId)) continue;
-                    used.insert(pair->nativeMidId);
-                    used.insert(pair->nativeRealId);
+                    if (!observed.claimAdjacent(*pair)) continue;
                     ++x2Adjacent;
                     if (pair->fgMinDifference>0) {
                         x2AdjacentDistinctUnder20+=pair->afterAcquireMs<20.;

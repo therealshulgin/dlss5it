@@ -50,7 +50,8 @@ struct TestFg {
     bool overload=false;
     ID3D12Resource* interpolate(ID3D12Resource*,ID3D12Resource*,ID3D12Resource*,
                                unsigned,unsigned index,bool seed,TestGpu* gpu,
-                               ID3D12GraphicsCommandList**,std::span<const HudRegion> hud) {
+                               ID3D12GraphicsCommandList**,std::span<const HudRegion> hud,ID3D12Resource* autoHud) {
+        if (autoHud) throw std::runtime_error("Unexpected automatic HUD");
         if (hud.size()!=1 || hud.front()!=mask) throw std::runtime_error("HUD snapshot changed");
         if (seed) { ++seeds; return nullptr; }
         if (index==failAt) throw NativeFg::Error("injected");

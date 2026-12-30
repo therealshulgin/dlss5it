@@ -46,11 +46,12 @@ public:
     }
     // Read after the existing submission fence. Even the nearest pair of
     // lines must differ by this many RGB code values per channel on average.
-    double minimumDifference(unsigned factor,bool seed) {
+    double minimumDifference(unsigned factor,bool seed,bool bothEndpoints=false) {
         void* data=nullptr;
-        const D3D12_RANGE read{pitch,(factor+1)*pitch},written{};
+        const unsigned first=bothEndpoints ? 0u : (seed ? factor : 1u);
+        const D3D12_RANGE read{first*pitch,(factor+1)*pitch},written{};
         if (FAILED(buffer->Map(0,&read,&data))) throw std::runtime_error("Cannot read FG samples");
-        for (unsigned i=seed?factor:1;i<=factor;i++)
+        for (unsigned i=first;i<=factor;i++)
             std::memcpy(lines[i].data(),static_cast<uint8_t*>(data)+i*pitch,pitch);
         buffer->Unmap(0,&written);
         double minimum=255.;

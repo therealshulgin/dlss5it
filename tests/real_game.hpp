@@ -112,8 +112,9 @@ struct RealGame {
             frames.push_back(f);
             if (f.completedMs-frames.front().completedMs<seconds*1000.) continue;
             timing::Report stats(frames);
-            const auto post=stats.values[0];
-            if (!post.count || (passes && !stats.values[8].count)) throw std::runtime_error("No presented samples");
+            const auto& post=stats.metric(&FrameSample::afterAcquireMs);
+            if (!post.count || (passes && !stats.metric(&FrameSample::ms).count))
+                throw std::runtime_error("No presented samples");
             if (p.settings.decoupled && std::none_of(frames.begin(),frames.end(),[](const auto& frame){
                 return frame.corrected && frame.presented && frame.fresh;
             })) throw std::runtime_error("No corrected frames during measurement");
@@ -122,7 +123,7 @@ struct RealGame {
             const auto file=timing::save(p.root,frames);
             log<<std::format("mode={} render={}x{} n={} fps={:.2f} dropped={} gpu={:.3f} after={:.3f} p95={:.3f} under20={} file={}\n",
                 phases[phase],f.width,f.height,post.count,stats.sourceFps,stats.dropped,
-                stats.values[7].median,post.median,post.p95,post.below20,file.string());
+                stats.metric(&FrameSample::gpuMs).median,post.median,post.p95,post.below20,file.string());
             if (++phase==phases.size()) {
                 p.stopLens(false);
                 closing=true;

@@ -222,7 +222,7 @@ if (!run) {
     const m = frame.measures || {};
     for (const key of ["gpu", "source", "previous", "clipped"]) {
       const value = m[key];
-      id(key).textContent = !Number.isFinite(value) ? "—"
+      id(key).textContent = !Number.isFinite(value) ? "-"
         : key === "gpu" ? ms.format(value) + " ms" : pct.format(value);
     }
   }

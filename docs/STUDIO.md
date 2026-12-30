@@ -2,9 +2,54 @@
 
 [Accueil](../README.md) · [Dérive visuelle à 200 passes](DERIVES.md) · [Mouvement](MOUVEMENT.md) · [Jalons](../ROADMAP.md)
 
-## Nouveautés de la 1.6
+<a id="moteurs"></a>
+## Choisir la génération et la résolution de calcul
 
-La [génération NVIDIA DLSS-G](DLSS-G.md) est disponible en option dans **Direct**. Elle fonctionne sur les textures de sortie de DLSS5IT et laisse le jeu recevoir les entrées au clavier et à la souris. L’interpolation locale D3D12 reste disponible sans DLL de génération.
+Dans DLSS5IT 1.7, **Direct** (*Live*) regroupe ces deux réglages à gauche, quel que soit le mode de capture. Pour voir le résultat, regarder la fenêtre de sortie. Le panneau ne duplique plus l’image et ne demande plus de copie périodique des pixels au GPU.
+
+### Génération d’images
+
+À la première ouverture ou après **Réinitialiser les réglages**, Direct choisit **AMD FSR 3.1** à **2×** si le moteur est disponible. Sinon, la génération reste **Désactivée**. Le traitement neuronal doit être actif pour utiliser un générateur. Ces commandes s’appliquent aux trois modes de capture.
+
+| Choix | Facteur | Quand l’utiliser |
+| --- | --- | --- |
+| **Désactivée** (*Off*) | 1× | Mesurer le rendu seul ou limiter le délai en jeu. |
+| **NVIDIA DLSS-G** | De 2× au maximum détecté, jusqu’à 6× | Utiliser la [DLL de génération](#installer-dlss-g-en-option). La mention **SM86** identifie l’extension communautaire lorsqu’elle est chargée. Sélection à refaire après redémarrage. |
+| **AMD FSR 3.1** | 2× fixe | Calculer au plus une image au milieu de chaque paire avec [FidelityFX](FSR-FG.md). Le profil conserve ce choix. |
+
+Le choix exprime une demande. Vérifier aussi le moteur et le facteur du dernier envoi. À **1×**, seule l’image réelle a été envoyée. À **2×**, DXGI a accepté une intermédiaire et l’image réelle. Le moniteur peut en afficher moins. Le gel, la boucle et la comparaison suspendent la génération. Survoler un bouton grisé pour connaître la cause. Si FSR est indisponible, Direct conserve la préférence pour le prochain démarrage. Il faut toujours choisir NVIDIA manuellement.
+
+Les [profils](PROFILS.md) enregistrent **AMD FSR 3.1** ou **Désactivée**. Dans la version 1.7, les anciens réglages **GPU local → Auto** ou **2× à 6×** deviennent **AMD FSR 3.1 → 2×** si le moteur est disponible. Un choix explicite **Désactivée** est conservé. La sélection de **NVIDIA DLSS-G** vaut pour la session en cours.
+
+Pour [essayer AMD FSR 3.1](FSR-FG.md), choisir une sortie d’au moins 128 × 128, une passe et une échelle de 50 %. Comparer la même scène animée avec **Désactivée** puis **AMD FSR 3.1**. Le filtre de résolution reste indépendant. La génération AMD utilise le mouvement et la profondeur estimés de la capture. Elle fonctionne sans les DLL de DLSS-G ou de DLSS SR. Le traitement DLSS NR requiert toujours une carte NVIDIA compatible et le modèle de l’utilisateur.
+
+Dans **Rendu**, ajuster le **Budget MFG** pour [AMD](FSR-FG.md). Avec [NVIDIA](DLSS-G.md), **MFG adaptatif** permet de descendre sous le facteur choisi et donne accès au budget. **Génération découplée** peut fonctionner aussi avec un facteur NVIDIA fixe.
+
+### Résolution de calcul
+
+Le curseur règle la taille de l’image traitée par **DLSS NR**. Le modèle garde les mêmes dimensions en entrée et en sortie. Pour agrandir le résultat, choisir **Bilinéaire GPU** par défaut ou [**DLSS Super Resolution**](SUPER-RESOLUTION.md) avec `nvngx_dlss.dll`. Commencer par **Qualité**, puis lire le moteur actif sous les dimensions. Le choix reste indépendant de la génération d’images. La comparaison et la boucle suspendent DLSS SR.
+
+Pour une sortie 4K à **50 %**, lire **1 920 × 1 080 → 3 840 × 2 160**. Le calcul se fait en 1080p et la fenêtre reste en 4K. À **100 %**, si les dimensions sont identiques, la sortie est native **1:1**. Avec **Échelle auto** ou **Calibration matérielle** dans **Rendu**, le curseur indique le plafond. Suivre alors les dimensions effectives pendant la capture.
+
+Si vous utilisiez la version 1.6, le choix du moteur et le facteur ont quitté le menu **Rendu**. Le nouveau panneau de gauche remplace aussi le réglage **Échelle**. Vérifier le résultat dans la fenêtre de sortie.
+
+## Capture DXGI et adaptation à la charge
+
+Ces commandes sont désactivées par défaut.
+
+- Pour essayer **Priorité à la capture DXGI**, fermer la sortie puis désactiver **Bureau à distance** sur un écran local. Choisir la fenêtre flottante ou le plein écran. Vérifier la source affichée dans Direct. Garder **Bureau à distance** si l’on regarde la sortie en streaming, sinon elle peut disparaître du flux.
+- Dans **Direct → Rendu**, activer **Cadence neuronale adaptative** pour espacer les calculs, **Calibration matérielle** pour ajuster automatiquement la cible et l’échelle, ou les deux. Laisser tourner une scène animée. Une photo immobile ne suffit pas pour estimer la charge.
+- Pour retrouver les réglages manuels, décocher les deux automatismes. Voir le [guide de réglage et les limites](ADAPTATION.md).
+
+**Priorité au mouvement** apparaît sous **Cadence neuronale adaptative**. L’activer pour autoriser moins de passes pendant une action rapide. Si les calculs coûtent beaucoup de temps GPU, cette option raccourcit aussi les chaînes sur une scène calme qui continue de changer. **Correction 2/5** indique que l’effet visible provient de deux passes sur les cinq sélectionnées. Une image arrêtée retrouve toutes les passes. Pour les comparaisons à nombre de passes fixe, laisser cette option désactivée.
+
+**Trois corrections sont arrivées trop tard.** Ce message en rendu découplé indique que trois calculs complets consécutifs avaient déjà dépassé les 150 ms de validité à leur arrivée sur une source continue. Le temps GPU doit représenter au moins la moitié du retard observé. Direct suggère un nombre de passes plus faible, ou une échelle plus basse à une passe. Le message laisse vos réglages intacts.
+
+Le fichier `local/preferences-v13.txt` conserve ces choix. Les [profils](PROFILS.md) des versions précédentes restent lisibles.
+
+## Configuration de Direct
+
+La [génération NVIDIA DLSS-G](DLSS-G.md) est disponible en option dans **Direct**. Elle fonctionne sur les textures de sortie de DLSS5IT et laisse le jeu recevoir les entrées au clavier et à la souris. Dans le ZIP 1.7, [FSR 3.1](FSR-FG.md) remplace le générateur **GPU local** de la 1.6.
 
 DLSS5IT accepte les [modèles communautaires compatibles](#changer-de-modèle-communautaire) sans liste de versions autorisées. Le ZIP contient l’adaptateur. Le modèle reste à fournir séparément.
 
@@ -16,27 +61,27 @@ Ces réglages se trouvent dans **Direct** (*Live*) et fonctionnent en fenêtre f
 - **Profil par application** se trouve en bas du panneau de droite. Sélectionner une fenêtre et [lier les réglages](PROFILS.md) pour les rappeler à la prochaine sélection.
 - Les interrupteurs **GPU asynchrone** et [**Profondeur estimée**](PROFONDEUR.md) sont indépendants. Ils sont éteints à la première utilisation. Pour une comparaison, changer une seule option à la fois.
 - Dans **Rendu**, essayer **Rendu découplé** avec la génération coupée. Sur une scène en mouvement, comparer les i/s de la source, du modèle et des envois. **Source brute** indique une image sans correction utilisable. Le nombre de millisecondes après **Correction** indique l’écart entre les deux captures utilisées.
-- Pour utiliser l’interpolation locale, sélectionner **Auto** ou un maximum de **2× à 6×**, puis activer **Budget MFG**. La limite initiale de 20 ms se règle entre 8 et 100 ms. Les [deux options](CADENCE.md#rendu-decouple) fonctionnent dans les trois modes et sont désactivées par défaut.
-- Après [installation de la DLL NVIDIA](#installer-dlss-g-en-option), ouvrir la sortie puis choisir **NVIDIA DLSS-G 2×**. Revenir au jeu pour utiliser le clavier et la souris. Sous le sélecteur, le facteur indique les envois acceptés par Windows pour la dernière entrée. La sélection vaut pour cette session. Un facteur élevé peut augmenter le délai de réponse et déformer les contours pendant les mouvements rapides.
+- Pour comparer les temps de rendu et les envois de chaque moteur, consulter le [guide de cadence](CADENCE.md#rendu-decouple) et les [essais sur THE FINALS](VALIDATION.md#finals-hud).
+- Après [installation de la DLL NVIDIA](#installer-dlss-g-en-option), ouvrir la sortie puis choisir **NVIDIA DLSS-G** et **Facteur → 2×**. Revenir au jeu pour utiliser le clavier et la souris. Sous le sélecteur, le facteur indique les envois acceptés par Windows pour la dernière entrée. La sélection vaut pour cette session. Un facteur élevé peut augmenter le délai de réponse et déformer les contours pendant les mouvements rapides.
 - **MFG adaptatif** fait du facteur NVIDIA choisi un plafond. Le calcul tient compte de la fréquence de l’écran, du coût de rendu, du mouvement et du délai disponible. Pendant les mouvements rapides, il revient à 1× et envoie uniquement les images réelles. Deux captures calmes sont nécessaires avant de réamorcer l’interpolation. Si le jeu remplit déjà les créneaux de l’écran, 1× peut rester affiché. Le traitement DLSS5 continue. **Budget MFG** permet de choisir une limite de 8 à 100 ms. Laisser ce réglage désactivé pour utiliser le budget automatique. Un rendu lent peut dépasser la limite même sans intermédiaire. Après un ralentissement isolé, l’application réessaie automatiquement à 2× dès que la charge, le mouvement et la fréquence de l’écran le permettent. Changer le budget laisse finir la paire NVIDIA en cours.
 - **Génération découplée** permet de commencer la capture et le rendu suivants pendant que la génération NVIDIA prépare et présente les images précédentes. Elle fonctionne aussi à facteur fixe. **Rendu découplé** reste une option séparée qui déplace le calcul neuronal sur une autre file. Modifier le facteur ou ces options pendant une boucle en pause conserve sa progression. Les réglages NVIDIA prennent effet au retour au direct.
 - Pour essayer les réglages du [2× fixe en 1080p interne](VALIDATION.md#finals-x2) sur un bureau 4K à 60 Hz, choisir une passe à **50 %**, **SM86 DLSS-G 2×** ou **NVIDIA DLSS-G 2×**, **Génération découplée** activée et **MFG adaptatif** désactivé. Laisser la résolution dynamique, Half Rate, Optical Flow, la stabilisation, le rendu temporel et le rendu découplé désactivés pour cette comparaison. En 2× fixe, une image réelle est prévue tous les deux rafraîchissements. Le jeu reste libre de sa cadence. En cas de déformations sur les mouvements rapides, réactiver le mode adaptatif pour laisser passer les images réelles seules.
 
-La 1.6 lit d’abord `local/preferences-v8.txt`, puis les formats 7 à 1 si ce fichier manque. Elle écrit dans le format 8 et préserve les anciens fichiers. Les associations d’applications restent séparées dans `local/app-profiles/`.
+Les associations d’applications restent séparées dans `local/app-profiles/`.
 
-## Installer la version 1.6
+## Installer la version 1.7
 
-1. Télécharger [DLSS5IT-1.6-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.6/DLSS5IT-1.6-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
-2. Placer sa propre DLL x64 dans `local\model\nvngx_dlssnr.dll` à partir du dossier extrait. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`.
+1. Télécharger [DLSS5IT-1.7-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.7/DLSS5IT-1.7-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
+2. Placer sa propre DLL x64 dans `local\model\nvngx_dlssnr.dll` à partir du dossier extrait. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`. Le ZIP fournit aussi `local\fsr\amd_fidelityfx_dx12.dll` pour la génération AMD. Les DLL de [DLSS-G](#installer-dlss-g-en-option) et de [DLSS Super Resolution](SUPER-RESOLUTION.md) sont facultatives et à installer séparément.
 3. Ouvrir **DLSS5IT.exe**. Le [premier essai](#premier-essai-en-une-minute) fonctionne avec la capture Windows, sans modifier le jeu.
 
-**Mise à jour depuis la 1.4.1 ou une version antérieure.** Fermer DLSS5IT, conserver le dossier `local` avec le modèle, les préférences et les profils, puis extraire l’archive complète. Pour une installation séparée, recopier ce dossier au même emplacement. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.6.
+**Mise à jour depuis la 1.6 ou une version antérieure.** Fermer DLSS5IT et extraire l’archive complète dans un nouveau dossier. Recopier le modèle, les préférences, les profils et les éventuelles DLL NVIDIA depuis l’ancien dossier `local` sans remplacer le nouveau sous-dossier `local\fsr`. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.7.
 
 ### Installer DLSS-G en option
 
 1. Fermer DLSS5IT et télécharger `streamline-sdk-v2.14.16.zip` depuis la [publication officielle de NVIDIA](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16).
 2. Copier uniquement `bin\x64\nvngx_dlssg.dll` dans `local\streamline-2.14.16\bin\x64\` sous le dossier de DLSS5IT. Créer le dossier si nécessaire. Conserver `nvngx_dlssnr.dll` dans `local\model\` pour le rendu neuronal. Aucun fichier ne va dans le jeu.
-3. Relancer DLSS5IT, ouvrir la sortie puis choisir **Direct → Rendu → Génération d’images → NVIDIA DLSS-G 2×**. Les facteurs proposés dépendent du GPU et du moteur chargé. Si l’option manque, vérifier le chemin et la signature Authenticode de la DLL, puis consulter le [guide DLSS-G](DLSS-G.md).
+3. Relancer DLSS5IT, ouvrir la sortie puis choisir **Direct → Génération d’images → NVIDIA DLSS-G**, puis **Facteur → 2×**. Les facteurs proposés dépendent du GPU et du moteur chargé. Si l’option manque, vérifier le chemin et la signature Authenticode de la DLL, puis consulter le [guide DLSS-G](DLSS-G.md).
 
 ### Ouvrir la sortie
 
@@ -60,7 +105,7 @@ Avant d’ouvrir le panneau, DLSS5IT réunit dans une seule alerte les chemins c
 - **Adaptateur manquant**. Remettre `lens-nvngx.dll` à côté de `DLSS5IT.exe` depuis la même archive, puis cliquer sur **Réessayer**. Si le fichier est présent mais incompatible, fermer l’application et extraire à nouveau la paire.
 - **Modèle manquant**. Placer son propre `nvngx_dlssnr.dll` au chemin indiqué. Si seul le modèle manque, **OK** ouvre le panneau. Le modèle peut être ajouté avant le premier calcul, sans redémarrage.
 
-Le contrôle porte sur ces deux fichiers. Windows gère les bibliothèques Visual C++ avant le lancement. Les composants facultatifs pour DLSS-G, Optical Flow ou ReShade peuvent rester absents. La [génération d’images locale](CADENCE.md) fonctionne avec le traitement neuronal actif, sans DLL supplémentaire.
+Le contrôle porte sur ces deux fichiers. Windows gère les bibliothèques Visual C++ avant le lancement. Les composants facultatifs pour DLSS-G, FSR 3.1 FG, DLSS SR, Optical Flow ou ReShade peuvent rester absents. Si la DLL AMD manque, la génération reste désactivée. Pour la rétablir, extraire à nouveau le dossier `local\fsr` du ZIP 1.7. Survoler le bouton **AMD FSR 3.1** dans Direct pour lire le motif.
 
 ### Changer de modèle communautaire
 
@@ -70,11 +115,11 @@ Choisir une DLL x64 de confiance, car son code s’exécute dans l’application
 
 ### Régler la cadence
 
-Dans **Direct → Rendu**, les trois options sous l’échelle sont désactivées par défaut. Elles s’appliquent à la fenêtre flottante, au suivi et au plein écran.
+**Échelle auto** et **Demi-cadence** démarrent désactivées. Les réglages suivants s’appliquent à la fenêtre flottante, au suivi et au plein écran. **Échelle auto** et **Demi-cadence** se trouvent dans **Rendu**. Pour la génération, voir le [choix du moteur](#moteurs).
 
 - **Échelle auto** vise un budget GPU par capture pour 30, 60 ou 120 i/s. Régler le maximum à 100 % pour autoriser toute la plage de 50 à 100 %. Un maximum de 50 % ou moins conserve cette valeur fixe. La taille de la fenêtre reste identique.
 - **Demi-cadence** réduit les appels au modèle en réutilisant la correction précédente sur l’image courante. Sur les mouvements rapides, comparer le résultat avec et sans **NVIDIA Optical Flow**. Désactiver la demi-cadence si les détails scintillent.
-- **Génération d’images** propose pour le moteur local **Auto**, **Non** et **2× à 6×**. Commencer par **Auto** pour viser la fréquence du moniteur. À 30 captures/s sur un écran 60 Hz, essayer **2×**. Le calcul local ajoute du délai. En jeu compétitif, commencer sur **Non**.
+- Avec **Génération d’images → AMD FSR 3.1**, une source à 30 images/s sur un écran 60 Hz laisse de la place à une intermédiaire par paire. La génération peut augmenter le délai de réponse. En jeu compétitif, commencer avec **Désactivée** et vérifier le dernier envoi après chaque changement.
 
 Dans **Statistiques**, les i/s suivent les captures distinctes. **Modèle** compte les images traitées par le réseau par seconde, même si chacune demande plusieurs passes. **Envoi** compte les présentations acceptées par DXGI, images intermédiaires comprises. Les images effectivement visibles dépendent aussi du moniteur et de Windows. Le gel et la boucle suspendent ces automatismes. **Comparer** impose une évaluation complète sans interpolation. [Détails et protocole](CADENCE.md).
 
@@ -92,8 +137,8 @@ Dans la fenêtre source, **G** coupe et rétablit le partage. **Espace** suspend
 
 1. Lancer la capture d’une vidéo ou d’un jeu. Dans **Rendu**, régler **Passes** sur 10. Descendre jusqu’à **Affichage et boucle**, puis activer **Comparer** (*Compare*).
 2. Choisir la **Référence** (*Reference*). Avec 10 passes, **0** compare l’original à la sortie et **9** isole ce que change la dernière passe. Ce réglage apparaît à partir de deux passes. Sa valeur maximale correspond à la passe qui précède la dernière.
-3. Choisir **Rideau** (*Wipe*) et régler **Séparation** (*Split*). À 1×, on peut aussi faire glisser le séparateur dans l’aperçu. **Côte à côte** (*Side by side*) montre les deux images en entier. **Écarts** (*Difference*) affiche en noir les pixels identiques hors des zones protégées. Régler **Amplifier** (*Amplify*) de 1× à 16× pour repérer les petites variations.
-4. Monter le **Zoom** jusqu’à **16×** avec le curseur ou la molette sur l’aperçu. Cliquer pour centrer les deux vues sur le même détail ou maintenir le bouton droit enfoncé pour déplacer le cadrage. Cliquer sur **Image entière** (*Fit image*) pour revenir à **1×**.
+3. Choisir **Rideau** (*Wipe*) et régler **Séparation** (*Split*). **Côte à côte** (*Side by side*) montre les deux images en entier. **Écarts** (*Difference*) affiche en noir les pixels identiques hors des zones protégées. Régler **Amplifier** (*Amplify*) de 1× à 16× pour repérer les petites variations.
+4. Monter le **Zoom** jusqu’à **16×**, puis ajuster **Centre X** et **Centre Y** pour viser le même détail dans les deux vues. Vérifier le cadrage dans la sortie. Cliquer sur **Image entière** (*Fit image*) pour revenir à **1×**.
 
 ### Garder la même image pendant les réglages
 
@@ -111,7 +156,7 @@ L’interface s’ouvre en anglais par défaut. Choisir **FR** en haut à droite
 
 L’application s’ouvre sur **Live** (**Direct**) et restaure les réglages sans démarrer la capture.
 
-1. Ouvrir une photo bien détaillée. Dans **Direct → Fenêtre flottante**, choisir **1×** et une échelle de **100 %**.
+1. Ouvrir une photo bien détaillée. Dans **Direct → Fenêtre flottante**, régler **Passes** sur **1**, choisir **100 %** et laisser la génération désactivée.
 2. Cliquer sur **Ouvrir la fenêtre**. Le panneau reste ouvert. Faire glisser la barre de titre de la nouvelle fenêtre pour couvrir la moitié de la photo. Tirer sur un bord pour ajuster ses dimensions. Déplacer la photo. Seule la zone couverte par la lentille est retraitée.
 3. Appuyer sur **Ctrl + Alt + E** pour voir la source, puis une seconde fois pour réactiver l’effet. Essayer **Ctrl + Alt + Page haut**. En mode verrouillé, le nouveau nombre de passes s’affiche brièvement après le calcul.
 4. Appuyer sur **Ctrl + Alt + C** pour maintenir la photo pendant les réglages. Choisir dix passes. Activer **Comparer** et essayer le **Rideau**. Appuyer à nouveau sur **Ctrl + Alt + C** et déplacer la photo pour voir le résultat suivre le mouvement.
@@ -134,7 +179,7 @@ L’application s’ouvre sur **Live** (**Direct**) et restaure les réglages sa
 
 Pour traiter plusieurs applications et le fond du bureau ensemble sur un écran local, arrêter la capture puis désactiver **Bureau à distance**. En capture locale, Windows peut masquer entièrement DLSS5IT dans une retransmission. **Ctrl + Alt + X** arrête la capture et rétablit le panneau.
 
-**Transparence de la fenêtre flottante.** Lors de l’ouverture à distance, la fenêtre se place à côté du panneau si sa position enregistrée le recouvre et si la place suffit. Le curseur **Opacité** se trouve à droite des dimensions. À 100 %, elle affiche les pixels traités de la zone située dessous. À 50 %, Windows les mélange avec le fond. À 0 %, l’intérieur est transparent et la barre reste accessible. Ce réglage revient à 100 % au démarrage. L’aperçu montre le résultat avant ce mélange. Pour suspendre aussi le calcul, utiliser **Ctrl + Alt + E**.
+**Transparence de la fenêtre flottante.** Lors de l’ouverture à distance, la fenêtre se place à côté du panneau si sa position enregistrée le recouvre et si la place suffit. Le curseur **Opacité** se trouve à droite des dimensions. À 100 %, elle affiche les pixels traités de la zone située dessous. À 50 %, Windows les mélange avec le fond. À 0 %, l’intérieur est transparent et la barre reste accessible. Ce réglage revient à 100 % au démarrage. Le PNG conserve le rendu avant ce mélange. Pour suspendre aussi le calcul, utiliser **Ctrl + Alt + E**.
 
 Quand on déplace ou redimensionne la fenêtre flottante elle-même, l’image traitée s’efface puis revient à la nouvelle position. La croix de la barre de titre arrête la capture sans fermer le panneau. **Ctrl + Alt + L** déverrouille la fenêtre si la barre a été masquée.
 
@@ -164,7 +209,7 @@ Sous **Indicateurs à l’écran**, deux options indépendantes sont désactivé
 - **Témoin DLSS5 ON** apparaît en suivi ou en plein écran après la première image traitée. En rendu découplé, il reste éteint pendant le démarrage et chaque fois que la sortie revient à la source brute. Il disparaît aussi en cas de présentation refusée, à la désactivation, à la suspension ou à l’arrêt. La fenêtre flottante ne l’affiche jamais.
 - **FPS et temps GPU** fonctionne aussi dans la fenêtre flottante et lorsque l’effet est coupé. Les FPS correspondent aux images source distinctes présentées par DLSS5IT. Les ms GPU mesurent le travail de rendu de DLSS5IT. Le temps de capture, d’affichage ou de transport à distance reste hors de ce chiffre. Un tiret indique une valeur indisponible, par exemple la cadence d’une image figée.
 
-L’indicateur laisse passer les clics et reste en dehors des exports PNG. Le compteur du panneau **Statistiques** est indépendant. Réduire manuellement le panneau suspend le rafraîchissement de sa miniature, tout en laissant le traitement et les indicateurs actifs.
+L’indicateur laisse passer les clics et reste en dehors des exports PNG. Le compteur du panneau **Statistiques** est indépendant. Le traitement et les indicateurs restent actifs quand le panneau est réduit.
 
 Si le présentateur refuse une image sans signaler de panne, le panneau indique **En attente d’affichage** et suspend l’export PNG. Sur une source fixe, DLSS5IT tente jusqu’à trois nouveaux envois du résultat. La reprise de l’affichage réactive l’export.
 
@@ -172,21 +217,26 @@ Si le présentateur refuse une image sans signaler de panne, le panneau indique 
 
 ## Régler le mouvement et protéger le HUD
 
-Dans **Direct → Rendu**, les trois interrupteurs fonctionnent en fenêtre flottante, en suivi de fenêtre et en plein écran. Ils sont éteints à la première utilisation. On peut les combiner pendant le traitement. **Ctrl + Alt + L** rappelle le panneau. Le raccourci de l’effet (**Ctrl + Alt + E** par défaut) coupe tout le traitement et le rétablit avec les réglages choisis.
+Dans **Direct → Mouvement et interface**, les quatre interrupteurs fonctionnent en fenêtre flottante, en suivi de fenêtre et en plein écran. Ils sont éteints à la première utilisation. On peut les combiner pendant le traitement. **Ctrl + Alt + L** rappelle le panneau. Le raccourci de l’effet (**Ctrl + Alt + E** par défaut) coupe tout le traitement et le rétablit avec les réglages choisis.
 
 | Interrupteur | Premier essai | Ce qu’il faut surveiller |
 |---|---|---|
 | **NVIDIA Optical Flow** | Choisir **Équilibré** sur un panoramique. Passer à **Détaillé** pour examiner une petite zone. | Le mouvement matériel guide la première passe avec son propre historique. En 1080p, le calcul du mouvement seul a pris environ 1,5 ms en équilibré et 11,6 ms en détaillé. [Profils et limites](OPTICAL-FLOW.md). |
 | **Stabilisation temporelle** | Commencer à **0,60**. Baisser la valeur en présence de traînées. | Le filtre aligne et mélange les résultats de deux captures après la dernière passe. Quand Optical Flow est éteint, il utilise le mouvement estimé par blocs. Le réglage **Historique temporel** du modèle reste indépendant. |
-| **Protection du HUD** | Tracer un rectangle autour de la barre de vie, d’un compteur ou de sous-titres. | Les pixels d’origine remplacent la sortie traitée dans les zones désignées. Avec la génération NVIDIA sur textures, chaque intermédiaire reprend ces zones de la dernière image réelle. Les bords sont nets. Le décor qui passe dans une zone reste lui aussi intact. |
+| **Protection auto du HUD** | Viser un fond qui défile. Comparer les contours et le point du viseur, puis sauter ou changer de cible. | Le masque expérimental prend effet au plus tôt à la quatrième capture. Il recherche aussi les traits clairs bordés de sombre et les petits points lumineux. Il tolère certaines variations d’opacité. Il peut retenir un détail du décor ou perdre les bras d’un viseur qui s’écarte. Les zones manuelles restent indépendantes. |
+| **Zones HUD manuelles** | Tracer un rectangle autour de la barre de vie, d’un compteur ou de sous-titres. | Les pixels d’origine remplacent la sortie traitée dans les zones désignées. Avec FSR et la génération NVIDIA sur textures, chaque intermédiaire reprend ces zones de la dernière image réelle. Les bords sont nets. Le décor qui passe dans une zone reste lui aussi intact. |
+
+La détection automatique utilise les pixels de la capture. Elle se met en pause en mode comparaison, gel ou boucle. Elle protège les images réelles et restaure les détails détectés après interpolation FSR ou NVIDIA, y compris sur la file NVIDIA parallèle. Les rectangles manuels restent utiles pour les éléments translucides, les grands aplats, les menus et le texte qui change. Voir les [contrôles sur mire](VALIDATION.md#hud-auto) et les [essais en jeu](VALIDATION.md#finals-hud).
+
+Sur un écran 60 Hz, si Direct reçoit déjà 60 images réelles par seconde, FSR peut rester à 1×. Il privilégie la prochaine image réelle quand il n’y a pas de place pour intercaler la sienne. Pour savoir si la génération travaille, vérifier le moteur actif et le nombre d’intermédiaires. Le facteur choisi seul ne suffit pas.
 
 ### Tracer les zones
 
-1. Activer **Protection du HUD**. La première zone couvre les 12 % supérieurs de l’image. Sélectionner son numéro et glisser sur l’aperçu pour la remplacer. Les boutons **Haut**, **Bas**, **Gauche** et **Droite** proposent des positions de départ.
+1. Activer **Zones HUD manuelles** (**Protection du HUD** en version 1.6). La première zone couvre les 12 % supérieurs de l’image. Sélectionner son numéro et faire glisser le pointeur sur la grille à gauche pour la remplacer. Dans la 1.6 publiée, tracer sur l’aperçu. Les boutons **Haut**, **Bas**, **Gauche** et **Droite** proposent des positions de départ.
 2. Cliquer sur **+** pour ajouter une zone, jusqu’à quatre. Sélectionner un numéro puis **Retirer** pour l’enlever. Pour suspendre toutes les zones, éteindre l’interrupteur.
 3. Choisir **Terminer le tracé**. **Modifier les zones** rouvre l’éditeur sans perdre les coordonnées.
 
-Une fois la capture lancée, régler les zones sur l’aperçu réel. Les rectangles suivent les proportions de la zone traitée, quelle que soit l’échelle de calcul. Si un jeu déplace ses éléments d’interface, ajuster les rectangles manuellement. Les zones protégées conservent les pixels de la source dans les deux vues, quelle que soit la passe de référence. Le tracé suspend l’affichage de la comparaison jusqu’à **Terminer le tracé**.
+La grille locale représente le cadrage sans afficher les pixels du jeu. Contrôler le résultat dans la sortie et ajuster les rectangles sur la grille. Les rectangles suivent les proportions de la zone traitée, quelle que soit l’échelle de calcul. Les zones protégées conservent les pixels de la source dans les deux vues, quelle que soit la passe de référence. Le tracé suspend l’affichage de la comparaison jusqu’à **Terminer le tracé**.
 
 ## Régler le direct
 
@@ -196,17 +246,17 @@ Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures d
 
 **Réinjection** (*Pass feedback*). Le curseur apparaît à partir de deux passes. Après la première passe, **0** renvoie la source au modèle et **1** transmet la totalité de la sortie précédente. À **0,5**, l’entrée combine les deux à parts égales en lumière linéaire. Ce réglage est indépendant de la **Boucle en direct** entre deux images.
 
-**Échelle.** La fenêtre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes.
+**[Résolution de calcul](#moteurs).** La fenêtre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes.
 
 **Modèle → Historique.** Sans Optical Flow et à une passe, cocher l’historique temporel pour garder l’état entre les captures. **Estimation standard** ajoute un guidage calculé sur les images brutes. Tester sur un panoramique lent. Désactiver l’historique en présence de traînées. À partir de deux passes par image, hors boucle et sans Optical Flow, **Historique entre les passes** agit au sein de chaque série. La capture suivante repart avec un historique vierge.
 
 **Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinit.**. Une coupe détectée réamorce le calcul depuis la scène courante. **Figer l’image** immobilise la source. La boucle peut continuer sur cet original. Pour examiner une passe précise, désactiver la boucle et choisir le nombre de passes.
 
-**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v6.txt` en 1.3 et dans `local/preferences-v8.txt` depuis la 1.4. Si le fichier manque, DLSS5IT recherche les formats antérieurs du plus récent au plus ancien, sans les écraser. Les profils incluent les réglages de cadence, les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
+**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v13.txt` pour la version 1.7. La version 1.3 utilisait `local/preferences-v6.txt` et les versions 1.4 à 1.6 utilisaient `local/preferences-v8.txt`. Si le fichier manque, DLSS5IT recherche les formats antérieurs du plus récent au plus ancien, sans les écraser. Les profils incluent les réglages de cadence, le choix [FSR ou Désactivée](PROFILS.md), le filtre de reconstruction, les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
 
-**Réinitialiser les réglages** (*Reset settings*) rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La capture en cours continue. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
+**Réinitialiser les réglages** (*Reset settings*) rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La génération revient à **AMD FSR 3.1** si disponible et à **Désactivée** sinon. La capture en cours continue. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
 
-**Statistiques.** Le panneau donne le débit de captures WGC distinctes, les trames écartées à la lecture, les temps GPU et la mémoire du processus. Le temps GPU affiché inclut la génération et les copies de sortie, même si elles s’exécutent sur une file séparée. Le p95 porte sur les 240 dernières images réelles acceptées au maximum. Le travail de rendu neuronal découplé est relevé séparément. Ces durées GPU peuvent se chevaucher. **NR total** additionne les évaluations de la dernière image complète. **Après capture** mesure le temps entre acquisition de l’image et appel de présentation. Survoler les deux lignes pour lire les temps du mouvement et de la stabilisation ainsi que l’écart signé à l’horodatage WGC. Le [délai entre applications](LATENCE.md) exige une source instrumentée. Le débit du jeu peut être différent.
+**Statistiques.** Le panneau donne le débit de captures distinctes, les trames écartées à la lecture, les temps GPU et la mémoire du processus. Le temps GPU affiché inclut la génération et les copies de sortie, même si elles s’exécutent sur une file séparée. Le p95 porte sur les 240 dernières images réelles acceptées au maximum. Le travail de rendu neuronal découplé est relevé séparément. Ces durées GPU peuvent se chevaucher. **NR total** additionne les évaluations de la dernière image complète. **Après capture** mesure le temps entre acquisition de l’image et appel de présentation. Survoler les deux lignes pour lire les temps du mouvement et de la stabilisation ainsi que l’écart signé à l’horodatage WGC. Le [délai entre applications](LATENCE.md) exige une source instrumentée. Le débit du jeu peut être différent.
 
 ## Trois expériences à comparer
 
@@ -248,6 +298,10 @@ Utiliser la [configuration MSVC du banc](BANC.md#compiler-et-tester) et le kit C
 .\tools\build.ps1 -Studio -DlssG -Optical -Config Release -GpuTests
 .\build\Release-ON\Release\DLSS5IT.exe
 ```
+
+La commande `.\tools\build.ps1 -Studio` active **AMD FSR 3.1** par défaut. Le [script de préparation](../tools/get-fsr.ps1) récupère et vérifie les en-têtes, la licence et la DLL x64 signée du SDK FidelityFX 1.1.4 sous `local\fsr\`. Ajouter `-Fsr:$false` pour compiler sans FSR. En cas de bouton grisé, vérifier la présence de `local\fsr\amd_fidelityfx_dx12.dll` puis relancer DLSS5IT. Voir le [guide FSR](FSR-FG.md) pour les vérifications hors ligne.
+
+Le générateur **GPU local** est conservé pour les comparaisons internes. Seule une compilation dédiée avec `.\tools\build.ps1 -Studio -LocalFG` rétablit son sélecteur dans cette branche.
 
 Le build interactif utilise Dear ImGui 1.91.9b. Le script vérifie le SHA-256 de l’archive et conserve ses sources sous `local/`. Pour le modèle, [l’empreinte et le statut Authenticode](TECHNIQUE.md#inventaire) servent uniquement au diagnostic. Les scripts ne téléchargent pas le modèle et n’installent rien dans le jeu. Les tests CTest du build ne chargent pas cette DLL.
 

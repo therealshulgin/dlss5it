@@ -71,7 +71,7 @@ def series(folder, config):
                 require(all(0 <= f.before_copy_ms <= f.age_ms - f.acquire_ms + .01 and f.flip_ms >= 0
                             for f in sample), "horodatage DXGI incohérent")
         except ValueError as exc:
-            raise ValueError(f"essai {key[1]} — {exc}") from exc
+            raise ValueError(f"essai {key[1]} · {exc}") from exc
         groups.append((sample, resources))
 
     note = check_log(folder, config, groups)
@@ -111,7 +111,7 @@ def main():
         try:
             parts.append(series(folder, config))
         except (OSError, ValueError, OverflowError, csv.Error) as exc:
-            parser.error(f"{folder} — {exc}")
+            parser.error(f"{folder} · {exc}")
     text = "\n\n".join(parts) + "\n"
     if args.output:
         args.output.write_text(text, encoding="utf-8")

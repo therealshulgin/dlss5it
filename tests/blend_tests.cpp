@@ -1,12 +1,14 @@
 #include "blend.hpp"
 #include "frames.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -361,10 +363,230 @@ void protectHud(Gpu& gpu, Blend& blend) {
             reject([&] { show(std::array{r}); });
     }
 }
+
+void automaticHud(Gpu& gpu, Blend& blend) {
+    // Thin opaque HI and a reticle over a changing background. The left band
+    // contains identical-looking static scenery. A bright line moves on the right.
+    constexpr std::array manual{HudRegion{0,0,.125f,.125f}};
+    unsigned strokes = 0, background = 0;
+    for (const auto& [w,h] : {std::pair{137u,93u}, {181u,109u}}) {
+        auto raw = gpu.make(w,h,DXGI_FORMAT_B8G8R8A8_UNORM);
+        auto model = gpu.make(w/2,h/2,rgba);
+        auto real = gpu.make(w,h,rgba,true);
+        auto midpoint = gpu.make(w,h,rgba,true);
+        std::vector<uint8_t> pixels(4*w*h);
+        const std::vector<uint8_t> blank(4*w*h,0);
+        gpu.upload(model.Get(),std::vector<uint8_t>(4*(w/2)*(h/2),24));
+        auto mark = [&](unsigned x,unsigned y) {
+            const bool cross = (x==w/2 && y>=h/2-9 && y<=h/2+9) ||
+                               (y==h/2 && x>=w/2-9 && x<=w/2+9);
+            const bool letterH = y>=20 && y<=26 && x>=30 && x<=34 && (x==30 || x==34 || y==23);
+            const bool letterI = y>=20 && y<=26 && x>=38 && x<=40 && (x==39 || y==20 || y==26);
+            return cross || letterH || letterI;
+        };
+        auto frame = [&](unsigned t, AutoHud mode, bool confirmed, bool visible = true) {
+            for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
+                const auto p=4*(y*w+x);
+                const bool scenery = x==9 && y>=25 && y<=45;
+                const bool bright = scenery || x==w-22+t || (visible && mark(x,y));
+                const uint8_t level = x<20 ? 0 : (t%2 ? 128 : 40);
+                pixels[p]   = bright ? 233 : level;
+                pixels[p+1] = bright ? 252 : level;
+                pixels[p+2] = bright ? 194 : level;
+                pixels[p+3] = uint8_t(t); // capture alpha must not influence detection
+            }
+            gpu.upload(raw.Get(),pixels);
+            gpu.upload(midpoint.Get(),blank);
+            auto* list=gpu.begin();
+            blend.recordShow(list,raw.Get(),model.Get(),real.Get(),1.f,0.f,0,manual,{},nullptr,mode);
+            Blend::restoreHud(list,real.Get(),midpoint.Get(),manual);
+            blend.recordAutoHud(list,real.Get(),midpoint.Get());
+            gpu.finish();
+            auto actual=gpu.read(real.Get()), generated=gpu.read(midpoint.Get());
+            for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
+                const auto p=4*(y*w+x);
+                const bool fixed = x<(w+4)/8 && y<(h+4)/8;
+                const bool detected = confirmed && mark(x,y);
+                if (detected) ++strokes;
+                if (!fixed && !detected) ++background;
+                for (unsigned c=0;c<4;++c) {
+                    const auto expected = c==3 ? 255 : (fixed || detected ? pixels[p+2-c] : 24);
+                    require(actual[p+c]==expected,"Automatic HUD miss, false positive or stale mask");
+                    require(generated[p+c]==(fixed || detected ? expected : 0),"Automatic post-FG copy escaped mask");
+                }
+            }
+        };
+        // A new size seeds even with Update. Repaints and identical captures
+        // cannot earn extra confidence. Three surrounding changes confirm.
+        frame(0,AutoHud::Update,false);
+        frame(1,AutoHud::Update,false);
+        frame(2,AutoHud::Update,false);
+        frame(2,AutoHud::Hold,false);
+        frame(2,AutoHud::Update,false);
+        frame(3,AutoHud::Update,true);
+        frame(3,AutoHud::Hold,true);
+        frame(3,AutoHud::Update,true);
+        frame(4,AutoHud::Update,false,false);  // disappeared on this very frame
+        frame(5,AutoHud::Update,false);
+        frame(6,AutoHud::Update,false);
+        frame(7,AutoHud::Update,false);
+        frame(8,AutoHud::Update,true);
+        frame(9,AutoHud::Reset,false);         // cut with a matching centre colour
+        frame(10,AutoHud::Update,false);
+        frame(11,AutoHud::Update,false);
+        frame(12,AutoHud::Update,true);
+        frame(13,AutoHud::Off,false);
+        frame(14,AutoHud::Update,false);
+        frame(15,AutoHud::Update,false);
+        frame(16,AutoHud::Update,false);
+        frame(17,AutoHud::Update,true);
+    }
+    blend.clearAutoHud();
+    std::cout<<"Automatic HUD: protected="<<strokes<<" background="<<background
+             <<" false positives=0 real and interpolated, hold, cut, resize, off OK\n";
+}
+
+void outlinedHud(Gpu& gpu,Blend& blend) {
+    // Two off-centre strokes with antialiased edges over an almost still
+    // scene. An unoutlined white stripe on a dark wall is a negative control.
+    constexpr unsigned w=151,h=105;
+    constexpr std::array<int,10> profile{53,122,230,245,245,245,245,230,122,53};
+    auto raw=gpu.make(w,h,rgba), model=gpu.make(w,h,rgba), real=gpu.make(w,h,rgba,true);
+    std::vector<uint8_t> rgb(4*w*h,17);
+    gpu.upload(model.Get(),rgb);
+    unsigned protectedPixels=0;
+    for (unsigned i=0;i<6;++i) {
+        std::vector<uint8_t> expected(4*w*h,17);
+        for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
+            const auto p=4*(y*w+x);
+            const bool vertical=x>=24 && x<34 && y>=20 && y<44;
+            const bool horizontal=x>=60 && x<84 && y>=65 && y<75;
+            const bool ink=(vertical || horizontal) && i<5;
+            int level=x<44 && y>51 ? 24 : 189;
+            if (x>=19 && x<25 && y>=64 && y<88) level=245;
+            if (ink) level=profile[vertical ? x-24 : y-65]+int(i%3)-1;
+            for (unsigned k=0;k<3;++k) rgb[p+k]=uint8_t(level);
+            rgb[p+3]=expected[p+3]=255;
+            if (ink && i>=3) {
+                for (unsigned k=0;k<3;++k) expected[p+k]=rgb[p+k];
+                ++protectedPixels;
+            }
+        }
+        gpu.upload(raw.Get(),rgb);
+        blend.recordShow(gpu.begin(),raw.Get(),model.Get(),real.Get(),1.f,0.f,0,{},{},nullptr,
+                         i ? AutoHud::Update : AutoHud::Reset);
+        gpu.finish();
+        require(gpu.read(real.Get())==expected,"Outlined HUD missed, escaped or persisted after removal");
+    }
+    blend.clearAutoHud();
+    std::cout<<"Outlined HUD: protected="<<protectedPixels<<" false positives=0, removal OK\n";
+}
+
+void compactHud(Gpu& gpu,Blend& blend) {
+    constexpr int w=155,h=103;
+    auto raw=gpu.make(w,h,rgba), model=gpu.make(w,h,rgba), real=gpu.make(w,h,rgba,true);
+    std::vector<uint8_t> rgb(4*w*h,17);
+    gpu.upload(model.Get(),rgb);
+    unsigned confirmed=0,negative=0;
+    auto distance=[](int x,int y){return x*x+y*y;};
+    for (int i=0;i<8;++i) {
+        for (int y=0;y<h;++y) for (int x=0;x<w;++x) {
+            const auto p=4*(y*w+x);
+            int level=26;
+            // A plain spot, a spot between narrow dark rails (only one
+            // outlined axis), a moving spot and a clipped corner.
+            if (y>=64 && x>=66 && x<=108 && std::abs(x-85)>5) level=164;
+            if (distance(x-32,y-80)<=10 || distance(x-85,y-80)<=10 ||
+                distance(x-65-10*i,y-28)<=10 || distance(x,y)<=10) level=246;
+            // Off-centre ink. Three changes around the stationary core,
+            // followed by a strong darkening, a still interval and removal.
+            if (x>=12 && x<51 && y>=11 && y<50) {
+                level=i<4 ? 61+29*i : 35;
+                const int r2=distance(x-31,y-30);
+                if (i<7 && r2<=16) level=i<4 ? 94 : 42;
+                if (i<7 && r2<=12) level=i<4 ? 189 : 163;
+                if (i<7 && r2<=8) level=i<4 ? 241-i : 219+i%2;
+            }
+            for (int k=0;k<3;++k) rgb[p+k]=uint8_t(level);
+            rgb[p+3]=255;
+        }
+        gpu.upload(raw.Get(),rgb);
+        blend.recordShow(gpu.begin(),raw.Get(),model.Get(),real.Get(),1.f,0.f,0,{},{},nullptr,
+                         i ? AutoHud::Update : AutoHud::Reset);
+        gpu.finish();
+        const auto frame=gpu.read(real.Get());
+        for (int y=0;y<h;++y) for (int x=0;x<w;++x) {
+            const auto p=4*(y*w+x);
+            const int r2=distance(x-31,y-30);
+            if (r2<=2 && i>=3 && i<7) {
+                require(frame[p]==rgb[p],"Stationary compact HUD core lost on a darker background");
+                ++confirmed;
+            }
+            if (r2>16 || i<3 || i==7) {
+                require(frame[p]==17,"Compact HUD escaped, persisted or protected a control spot");
+                ++negative;
+            }
+        }
+    }
+    blend.clearAutoHud();
+    std::cout<<"Compact HUD: core="<<confirmed<<" controls="<<negative
+             <<" false positives=0, dark transition and removal OK\n";
+}
+
+// Optional microbenchmark. Keep uploads, pipeline setup and GPU readback
+// outside the timed interval. The post-FG pass excludes interpolation itself.
+void hudTiming(Gpu& gpu, Blend& blend) {
+    constexpr unsigned w=1920,h=1080;
+    Texture sources[2];
+    std::vector<uint8_t> rgb(4*w*h);
+    for (unsigned phase=0;phase<2;++phase) {
+        sources[phase]=gpu.make(w,h,DXGI_FORMAT_B8G8R8A8_UNORM);
+        for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
+            const auto p=4*(y*w+x);
+            const bool cross=(x==w/2 && y>=h/2-9 && y<=h/2+9) ||
+                             (y==h/2 && x>=w/2-9 && x<=w/2+9);
+            const auto offset=x<w/4 ? 0u : phase*7;
+            const auto value=uint8_t(28+8*((x+y+offset)%14));
+            rgb[p]=rgb[p+1]=rgb[p+2]=cross ? 255 : value;
+            rgb[p+3]=255;
+        }
+        gpu.upload(sources[phase].Get(),rgb);
+    }
+    auto model=gpu.make(w,h,rgba), real=gpu.make(w,h,rgba,true), midpoint=gpu.make(w,h,rgba,true);
+    gpu.upload(model.Get(),rgb);
+    gpu.upload(midpoint.Get(),rgb);
+    std::vector<double> plain,automatic,restore;
+    for (int pass=0;pass<4;++pass) {
+        const bool detect=pass==1 || pass==2;
+        for (int i=0;i<36;++i) {
+            const auto mode=!detect ? AutoHud::Off : i==0 ? AutoHud::Reset : AutoHud::Update;
+            blend.recordShow(gpu.begin(),sources[i%2].Get(),model.Get(),real.Get(),
+                             1.f,0.f,0,{},{},nullptr,mode);
+            const double ms=gpu.finish();
+            if (i>=6) (detect ? automatic : plain).push_back(ms);
+            if (detect) {
+                blend.recordAutoHud(gpu.begin(),real.Get(),midpoint.Get());
+                const double copy=gpu.finish();
+                if (i>=6) restore.push_back(copy);
+            }
+        }
+    }
+    auto print=[](const char* name, std::vector<double>& values) {
+        std::sort(values.begin(),values.end());
+        auto percentile=[&](size_t p) { return values.at((values.size()*p+99)/100-1); };
+        std::cout<<"1920x1080 "<<name<<" n="<<values.size()<<" GPU_ms p50="<<percentile(50)
+                 <<" p95="<<percentile(95)<<'\n';
+    };
+    print("show",plain);
+    print("show_auto_hud",automatic);
+    print("restore_auto_hud",restore);
+}
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
+        const bool timing=argc==2 && std::string_view(argv[1])=="--timing";
+        require(argc==1 || timing,"Usage: blend-tests [--timing]");
         lens::Gpu gpu(false);
         lens::Blend blend(gpu);
         identities(gpu, blend);
@@ -374,7 +596,11 @@ int main() {
         resizeAndSplit(gpu, blend);
         passBadge(gpu, blend);
         protectHud(gpu, blend);
+        automaticHud(gpu, blend);
+        outlinedHud(gpu, blend);
+        compactHud(gpu, blend);
         comparisons(gpu, blend);
+        if (timing) hudTiming(gpu,blend);
         std::cout << "Blend: exact endpoints, feedback 0/0.5/0.9/1, gain 0/1/2, BGRA, resize, split, badge, HUD, comparison OK\n";
         return 0;
     } catch (const std::exception& e) {

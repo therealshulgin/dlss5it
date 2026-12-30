@@ -14,7 +14,7 @@ constexpr auto write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 constexpr auto from = D3D12_RESOURCE_STATE_COPY_SOURCE;
 constexpr auto to = D3D12_RESOURCE_STATE_COPY_DEST;
 
-using Scores = float[2];
+using Scores = float[3];
 Texture scoreBuffer(ID3D12Device* device, bool cpu) {
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = cpu ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_DEFAULT;
@@ -53,8 +53,8 @@ struct OpticalFlow::Impl {
     std::unique_ptr<optical::Session> session;
     ComPtr<ID3D12DescriptorHeap> slots;
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> pack, detect, unpack;
-    Texture score, readback;
+    ComPtr<ID3D12PipelineState> pack, detect, compare, unpack;
+    Texture score, readback, lastRaw;
     D3D12_RESOURCE_DESC last{};
 
     explicit Impl(Gpu& g) : gpu(g), driver(g.device()->GetAdapterLuid()),
@@ -62,16 +62,17 @@ struct OpticalFlow::Impl {
         auto* device = gpu.device();
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heap.NumDescriptors = 4;
+        heap.NumDescriptors = 6;
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         check(device->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&slots)),"descriptor heap");
         const D3D12_DESCRIPTOR_RANGE ranges[] = {
             {D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,0,0,0},
-            {D3D12_DESCRIPTOR_RANGE_TYPE_UAV,1,0,0,1}
+            {D3D12_DESCRIPTOR_RANGE_TYPE_UAV,1,0,0,1},
+            {D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,3,0,2}
         };
         D3D12_ROOT_PARAMETER params[6]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        params[0].DescriptorTable = {2,ranges};
+        params[0].DescriptorTable = {3,ranges};
         for (UINT i=1; i<=4; ++i) {
             params[i].ParameterType = i<=2 ? D3D12_ROOT_PARAMETER_TYPE_SRV : D3D12_ROOT_PARAMETER_TYPE_UAV;
             params[i].Descriptor = {i<=2 ? i : i-2,0};
@@ -105,6 +106,7 @@ struct OpticalFlow::Impl {
         };
         compile("packFrame",pack.GetAddressOf());
         compile("detect",detect.GetAddressOf());
+        compile("comparePixels",compare.GetAddressOf());
         compile("unpackFlow",unpack.GetAddressOf());
     }
 
@@ -122,7 +124,7 @@ struct OpticalFlow::Impl {
     void bindFrame(ID3D12GraphicsCommandList* cmd, bool anchor) {
         auto& s = *session;
         auto table = slots->GetGPUDescriptorHandleForHeapStart();
-        if (anchor) table.ptr += 2 * gpu.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        if (anchor) table.ptr += 3 * gpu.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         const auto frame = anchor ? 1-s.current : s.current;
         cmd->SetComputeRootDescriptorTable(0,table);
         cmd->SetComputeRootShaderResourceView(1,s.frames[1-frame].buffer->GetGPUVirtualAddress());
@@ -144,7 +146,7 @@ struct OpticalFlow::Impl {
     }
 
     MotionResult analyze(ID3D12Resource* raw, unsigned w, unsigned h,
-                         bool reset, bool stabilize, bool quality, ID3D12Resource* anchor) {
+                         bool reset, bool stabilize, bool quality, ID3D12Resource* anchor, History history) {
         optical::Driver::ScopedContext scope(driver);
         const auto cell = quality ? 1u : 4u;
         if (!session || w!=session->w || h!=session->h || cell!=session->cell) {
@@ -155,6 +157,13 @@ struct OpticalFlow::Impl {
         auto& s = *session;
         const auto d = raw->GetDesc();
         if (!anchor) reset |= !s.valid || d.Width!=last.Width || d.Height!=last.Height || d.Format!=last.Format;
+        // Native-size packFrame already stores every byte in the two OF buffers.
+        // Only scaled motion with interpolation needs another full-size texture.
+        const bool scaled = d.Width!=w || d.Height!=h;
+        const bool compareExact = !reset && history==History::Compare && (!scaled || lastRaw);
+        if (!scaled || history==History::Off) lastRaw.Reset();
+        else if (!lastRaw || d.Width!=last.Width || d.Height!=last.Height || d.Format!=last.Format)
+            lastRaw=gpu.make(UINT(d.Width),d.Height,d.Format);
         auto* current = s.frames[s.current].buffer.Get();
         auto* previous = s.frames[1-s.current].buffer.Get();
         auto* device = gpu.device();
@@ -165,6 +174,8 @@ struct OpticalFlow::Impl {
             device->CreateShaderResourceView(tex,nullptr,slot);
             slot.ptr += stride;
             device->CreateUnorderedAccessView(s.vectors.Get(),nullptr,nullptr,slot);
+            slot.ptr += stride;
+            device->CreateShaderResourceView(lastRaw ? lastRaw.Get() : tex,nullptr,slot);
             slot.ptr += stride;
         }
 
@@ -183,7 +194,6 @@ struct OpticalFlow::Impl {
         transition(cmd,raw,idle,read);
         transition(cmd,current,idle,write);
         cmd->Dispatch((s.paddedW+15)/16,(s.paddedH+15)/16,1);
-        transition(cmd,raw,read,idle);
         if (!reset) {
             D3D12_RESOURCE_BARRIER written{};
             written.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
@@ -193,11 +203,26 @@ struct OpticalFlow::Impl {
             transition(cmd,score.Get(),idle,write);
             cmd->SetPipelineState(detect.Get());
             cmd->Dispatch(1,1,1);
+            if (compareExact) {
+                written.UAV.pResource=score.Get();
+                cmd->ResourceBarrier(1,&written);
+                if (lastRaw) transition(cmd,lastRaw.Get(),idle,read);
+                cmd->SetPipelineState(compare.Get());
+                cmd->Dispatch((UINT(d.Width)+15)/16,(d.Height+15)/16,1);
+                if (lastRaw) transition(cmd,lastRaw.Get(),read,idle);
+            }
             transition(cmd,previous,read,idle);
             transition(cmd,score.Get(),write,from);
             cmd->CopyBufferRegion(readback.Get(),0,score.Get(),0,sizeof(Scores));
             transition(cmd,score.Get(),from,idle);
         }
+        if (lastRaw) {
+            transition(cmd,raw,read,from);
+            transition(cmd,lastRaw.Get(),idle,to);
+            cmd->CopyResource(lastRaw.Get(),raw);
+            transition(cmd,lastRaw.Get(),to,idle);
+            transition(cmd,raw,from,idle);
+        } else transition(cmd,raw,read,idle);
         transition(cmd,current,write,idle);
         gpu.finish();
 
@@ -212,6 +237,10 @@ struct OpticalFlow::Impl {
             result.score = values[0];
             result.activity = values[1];
             result.cut = result.score >= 0.16f;
+            result.unchanged = compareExact && !values[1] && !values[2];
+            // The input slot was packed, but never transferred to CUDA. Keep
+            // the previous endpoint and the NVIDIA temporal hints in sync.
+            if (result.unchanged) return result;
         }
         if (anchor) {
             s.valid = false;
@@ -247,25 +276,25 @@ OpticalFlow::~OpticalFlow() = default;
 void OpticalFlow::clear() { impl_.reset(); }
 
 MotionResult OpticalFlow::analyze(ID3D12Resource* raw, unsigned width, unsigned height,
-                                  bool reset, bool stabilize, bool quality) {
-    return evaluate(raw,width,height,reset,stabilize,quality,nullptr);
+                                  bool reset, bool stabilize, bool quality, History history) {
+    return evaluate(raw,width,height,reset,stabilize,quality,nullptr,history);
 }
 
 MotionResult OpticalFlow::analyzePair(ID3D12Resource* anchor, ID3D12Resource* raw,
                                       unsigned width, unsigned height, bool quality) {
     validate(anchor,width,height);
-    return evaluate(raw,width,height,false,true,quality,anchor);
+    return evaluate(raw,width,height,false,true,quality,anchor,History::Off);
 }
 
 MotionResult OpticalFlow::evaluate(ID3D12Resource* raw, unsigned width, unsigned height,
-                                   bool reset, bool stabilize, bool quality, ID3D12Resource* anchor) {
+                                   bool reset, bool stabilize, bool quality, ID3D12Resource* anchor, History history) {
     validate(raw,width,height);
     if (anchor && (anchor->GetDesc().Width!=raw->GetDesc().Width || anchor->GetDesc().Height!=raw->GetDesc().Height))
         throw std::invalid_argument("Optical Flow · tailles d’images incompatibles.");
     const auto started = std::chrono::steady_clock::now();
     if (!impl_) impl_ = std::make_unique<Impl>(gpu_);
     try {
-        auto result = impl_->analyze(raw,width,height,reset,stabilize,quality,anchor);
+        auto result = impl_->analyze(raw,width,height,reset,stabilize,quality,anchor,history);
         result.ms = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
         return result;
     } catch (...) {

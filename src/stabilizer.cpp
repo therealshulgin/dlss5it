@@ -14,8 +14,8 @@ constexpr auto write=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 constexpr auto fp16=DXGI_FORMAT_R16G16B16A16_FLOAT;
 constexpr auto rgba=DXGI_FORMAT_R8G8B8A8_UNORM;
 
-// Process only the final NR output. Validate reprojected history against
-// unmodified captures, then clip to a local colour envelope to limit trails.
+// Validate the local shape in raw captures. Retain the previous correction
+// relative to its source, so a change in the source itself is not delayed.
 constexpr char shader[]=R"HLSL(
 Texture2D<float4> raw : register(t0);
 Texture2D<float4> current : register(t1);
@@ -27,6 +27,8 @@ RWTexture2D<float4> resolved : register(u1);
 SamplerState linearClamp : register(s0);
 cbuffer Parameters : register(b0) { float amount; };
 
+float largest(float3 v) { return max(max(v.x,v.y),v.z); }
+
 [numthreads(8,8,1)]
 void main(uint3 id : SV_DispatchThreadID) {
     uint2 size;
@@ -35,25 +37,48 @@ void main(uint3 id : SV_DispatchThreadID) {
     int2 p=id.xy;
     float2 uv=(p+.5)/size;
     float4 capture=raw.SampleLevel(linearClamp,uv,0);
+    // Match the UNORM8 history precision, otherwise quarter-levels from
+    // downsampling would accumulate as colour shifts on a static source.
+    capture.rgb=round(capture.rgb*255)/255;
     saveRaw[p]=capture;
     float4 fresh=current.Load(int3(p,0));
     float2 prev=float2(p)+motion.Load(int3(p,0));
-    [branch] if (amount==0 || any(prev<0) || any(prev>float2(size-1))) {
+    bool invalid=any((asuint(prev)&0x7f800000u)==0x7f800000u);
+    [branch] if (amount==0 || invalid || any(prev<0) || any(prev>float2(size-1))) {
         resolved[p]=fresh;
         return;
     }
     float2 at=(prev+.5)/size;
-    float3 delta=abs(oldRaw.SampleLevel(linearClamp,at,0).rgb-capture.rgb);
-    float confidence=1-smoothstep(0.008,0.07,max(delta.r,max(delta.g,delta.b)));
+    float3 previous=oldRaw.SampleLevel(linearClamp,at,0).rgb;
+    float3 delta=capture.rgb-previous;
+    float confidence=1-smoothstep(0.008,0.07,largest(abs(delta)));
     [branch] if (confidence==0) { resolved[p]=fresh; return; }
+    float3 prior=history.SampleLevel(linearClamp,at,0).rgb+delta;
+    // At a fractional displacement, opposing colours can average to a
+    // perfect raw match. Reject such a mixed sample only when the model
+    // correction also disagrees, retaining normal subpixel denoising.
+    float3 nearest=oldRaw.Load(int3(int2(prev+.5),0)).rgb;
+    confidence*=1-smoothstep(.04,.14,largest(abs(nearest-previous))) *
+                  smoothstep(.025,.06,largest(abs(prior-fresh.rgb)));
     float3 lo=fresh.rgb,hi=fresh.rgb;
+    float3 mismatch=0;
     const int2 neighbors[4]={int2(1,0),int2(-1,0),int2(0,1),int2(0,-1)};
     [unroll] for (int i=0;i<4;i++) {
-        float3 v=current.Load(int3(clamp(p+neighbors[i],int2(0,0),int2(size)-1),0)).rgb;
+        int2 q=p+neighbors[i];
+        float3 v=current.Load(int3(clamp(q,int2(0,0),int2(size)-1),0)).rgb;
         lo=min(lo,v);
         hi=max(hi,v);
+        // Compare both neighbourhoods with the centre's displacement.
+        // A newly exposed edge can share its centre colour with an old
+        // foreground object. A uniform change in brightness is harmless.
+        float2 r=prev+neighbors[i];
+        if (all(q>=0) && all(q<int2(size)) && all(r>=0) && all(r<=float2(size-1))) {
+            float3 a=raw.SampleLevel(linearClamp,(q+.5)/size,0).rgb;
+            float3 b=oldRaw.SampleLevel(linearClamp,(r+.5)/size,0).rgb;
+            mismatch=max(mismatch,abs((a-b)-delta));
+        }
     }
-    float3 prior=history.SampleLevel(linearClamp,at,0).rgb;
+    confidence*=1-smoothstep(.025,.105,largest(mismatch));
     float3 bounded=clamp(prior,max(lo-.018,fresh.rgb-.09),min(hi+.018,fresh.rgb+.09));
     resolved[p]=float4(lerp(fresh.rgb,bounded,confidence*amount*.8),fresh.a);
 }

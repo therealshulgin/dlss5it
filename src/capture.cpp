@@ -1,4 +1,5 @@
 #include "capture.hpp"
+#include "desktop_damage.hpp"
 #include "gpu_feed.hpp"
 #include "game_request.hpp"
 
@@ -155,6 +156,103 @@ std::runtime_error captureError(const winrt::hresult_error& e) {
     return std::runtime_error(std::format("Windows Graphics Capture (0x{:08X}): {}",
         static_cast<unsigned>(e.code().value), winrt::to_string(e.message())));
 }
+
+// LastPresentTime uses QPC ticks. Convert to the 100 ns units of WGC
+// without multiplying the entire machine uptime by ten million.
+constexpr int64_t qpc100ns(int64_t ticks,int64_t frequency) {
+    return ticks/frequency*10000000 + (ticks%frequency)*10000000/frequency;
+}
+static_assert(qpc100ns(12345678901234LL,10000000)==12345678901234LL);
+static_assert(qpc100ns(4500000,3000000)==15000000);
+
+// One duplication per selected output. Leave the last frame acquired
+// until just before the next request, so DXGI can coalesce desktop changes
+// while the model is busy. No published texture aliases this DXGI surface.
+struct DesktopStream {
+    ComPtr<IDXGIOutputDuplication> source;
+    ComPtr<ID3D11Texture2D> pending;
+    DXGI_OUTDUPL_FRAME_INFO info{};
+    DesktopDamage damage;
+    int64_t frequency=0, stamp=0, receivedUs=0, openedUs=0;
+    bool owned=false, lost=false, inspected=false;
+    UINT width=0, height=0;
+
+    bool open(ID3D11Device* device,HMONITOR wanted,RECT bounds) {
+        LARGE_INTEGER hz{};
+        if (!QueryPerformanceFrequency(&hz) || hz.QuadPart<=0) return false;
+        frequency=hz.QuadPart;
+        ComPtr<IDXGIDevice> dxgi;
+        ComPtr<IDXGIAdapter> adapter;
+        if (FAILED(device->QueryInterface(IID_PPV_ARGS(&dxgi))) ||
+            FAILED(dxgi->GetAdapter(&adapter))) return false;
+        // Never silently duplicate another output, including an internal
+        // panel wired to a laptop's integrated GPU.
+        for (UINT i=0;;++i) {
+            ComPtr<IDXGIOutput> output;
+            if (FAILED(adapter->EnumOutputs(i,&output))) return false;
+            DXGI_OUTPUT_DESC desc{};
+            if (FAILED(output->GetDesc(&desc)) || desc.Monitor!=wanted) continue;
+            if (!desc.AttachedToDesktop || !EqualRect(&desc.DesktopCoordinates,&bounds) ||
+                desc.Rotation!=DXGI_MODE_ROTATION_IDENTITY) return false;
+            ComPtr<IDXGIOutput6> advanced;
+            DXGI_OUTPUT_DESC1 color{};
+            if (SUCCEEDED(output.As(&advanced)) &&
+                (FAILED(advanced->GetDesc1(&color)) ||
+                 color.ColorSpace!=DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)) return false;
+            ComPtr<IDXGIOutput1> capable;
+            if (FAILED(output.As(&capable)) ||
+                FAILED(capable->DuplicateOutput(device,&source))) return false;
+            DXGI_OUTDUPL_DESC mode{};
+            source->GetDesc(&mode);
+            width=UINT(bounds.right-bounds.left);
+            height=UINT(bounds.bottom-bounds.top);
+            openedUs=steadyUs();
+            return mode.Rotation==DXGI_MODE_ROTATION_IDENTITY && mode.ModeDesc.Format==format &&
+                   mode.ModeDesc.Width==width && mode.ModeDesc.Height==height;
+        }
+    }
+
+    void release() {
+        pending.Reset();
+        if (std::exchange(owned,false) && FAILED(source->ReleaseFrame())) lost=true;
+    }
+    ~DesktopStream() { release(); }
+
+    // Both the scheduling probes and the worker wait can acquire a frame.
+    // Only poll() publishes, switches capture method or changes the crop.
+    bool receive(DWORD timeout,uint64_t& discarded) {
+        if (pending || lost) return true;
+        release();
+        if (lost) return true;
+        info={};
+        inspected=false;
+        ComPtr<IDXGIResource> frame;
+        const HRESULT hr=source->AcquireNextFrame(std::min<DWORD>(timeout,8),&info,&frame);
+        if (FAILED(hr) && hr!=DXGI_ERROR_WAIT_TIMEOUT) {
+            lost=true;
+            return true;
+        }
+        owned=SUCCEEDED(hr);
+        // Hardware cursor updates alone carry neither a desktop timestamp
+        // nor new pixels. An idle desktop after the first image is valid.
+        if (!owned || !info.LastPresentTime.QuadPart) {
+            lost=!stamp && steadyUs()-openedUs>1500000;
+            return lost;
+        }
+        if (!frame || FAILED(frame.As(&pending))) {
+            lost=true;
+            return true;
+        }
+        D3D11_TEXTURE2D_DESC desc{};
+        pending->GetDesc(&desc);
+        lost=desc.Width!=width || desc.Height!=height || desc.Format!=format;
+        if (lost) return true;
+        if (info.AccumulatedFrames>1) discarded+=info.AccumulatedFrames-1;
+        stamp=qpc100ns(info.LastPresentTime.QuadPart,frequency);
+        receivedUs=steadyUs();
+        return true;
+    }
+};
 } // namespace
 
 // Restrict the lifetime of WinRT factories to the worker's MTA. Reopening
@@ -224,23 +322,25 @@ struct CaptureContext::Shared {
               "shared fence");
         auto fenceHandle = share(sync12.Get());
         check(device->OpenSharedFence(fenceHandle.get(), IID_PPV_ARGS(&sync11)), "OpenSharedFence");
+    }
+
+    explicit Shared(Gpu& owner) : gpu(owner) { createDevice(); }
+
+    void ensureWindows() {
+        if (creator) return;
+        if (!wgc::GraphicsCaptureSession::IsSupported())
+            throw std::runtime_error("Windows Graphics Capture unavailable");
         ComPtr<IDXGIDevice> dxgi;
-        check(base.As(&dxgi), "IDXGIDevice");
+        check(device.As(&dxgi), "IDXGIDevice");
         winrt::com_ptr<::IInspectable> inspectable;
         check(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(), inspectable.put()), "WinRT D3D11 device");
         captureDevice = inspectable.as<dx::Direct3D11::IDirect3DDevice>();
-    }
-
-    explicit Shared(Gpu& owner) : gpu(owner) {
-        if (!wgc::GraphicsCaptureSession::IsSupported())
-            throw std::runtime_error("Windows Graphics Capture unavailable");
-        createDevice();
         factory=winrt::get_activation_factory<wgc::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
         creator=winrt::get_activation_factory<wgc::Direct3D11CaptureFramePool,wgc::IDirect3D11CaptureFramePoolStatics2>();
     }
     ~Shared() {
         clearScreen();
-        try { captureDevice.Close(); } catch (const winrt::hresult_error&) {}
+        if (captureDevice) try { captureDevice.Close(); } catch (const winrt::hresult_error&) {}
     }
 };
 
@@ -286,6 +386,10 @@ struct Capture::Impl {
     Resync cadence;
     winrt::event_token readyToken{};
     std::unique_ptr<feed::Consumer> reader;
+    std::unique_ptr<DesktopStream> duplication;
+#ifdef LENS_STUDIO_PROBES
+    DesktopStats desktopStats{};
+#endif
     feed::GameRequest gameRequest;
     bool preferDirect = false;
     int64_t nextProbe = 0;
@@ -296,12 +400,18 @@ struct Capture::Impl {
           desktop(screen ? bounds(screen) : RECT{}) {
         if (!monitor && !IsWindow(target)) throw std::invalid_argument("Invalid capture target");
     }
-    void start() {
+    void start(bool preferDuplication=false) {
+        if (preferDuplication && monitor) {
+            duplication=std::make_unique<DesktopStream>();
+            if (duplication->open(device.Get(),monitor,desktop)) return;
+            duplication.reset();
+        }
         if (preferDirect && feed::available(target)) return; // Verify crop before opening either source.
         startWindows();
     }
 
     void startWindows() {
+        link->ensureWindows();
         closed=std::make_shared<std::atomic_bool>(false);
         wake=std::make_shared<Arrival>();
         cadence={};
@@ -387,26 +497,59 @@ struct Capture::Impl {
         return src;
     }
 
-    void cache(const wgc::Direct3D11CaptureFrame& frame) {
-        auto src = source(frame);
-        D3D11_TEXTURE2D_DESC desc{};
-        src->GetDesc(&desc);
-        const auto size = frame.ContentSize();
-        if (size.Width != extent.Width || size.Height != extent.Height || UINT(size.Width) > desc.Width ||
-            UINT(size.Height) > desc.Height || desc.Format != format)
-            throw std::runtime_error("Capture surface changed, restart the capture session");
-        // WGC stops delivering frames on an idle source. Keep an owned GPU
+    void cacheDesktop(ID3D11Texture2D* src,const DesktopDamage* changes=nullptr) {
+        // Both backends can stop producing frames on an idle desktop. Keep an owned GPU
         // snapshot so moving the lens can still update the crop immediately.
+        const UINT w=UINT(desktop.right-desktop.left), h=UINT(desktop.bottom-desktop.top);
+        if (cached && changes && changes->count && changes->pixels<uint64_t(w)*h/2) {
+            for (const auto& r : changes->regions()) {
+                const D3D11_BOX box{UINT(r.left),UINT(r.top),0,UINT(r.right),UINT(r.bottom),1};
+                context->CopySubresourceRegion(cached.Get(),0,box.left,box.top,0,src,0,&box);
+            }
+#ifdef LENS_STUDIO_PROBES
+            ++desktopStats.partialCopies;
+            desktopStats.partialPixels+=changes->pixels;
+#endif
+            return;
+        }
         if (!cached) {
-            desc.Width = UINT(size.Width);
-            desc.Height = UINT(size.Height);
+            D3D11_TEXTURE2D_DESC desc{};
+            src->GetDesc(&desc);
+            desc.Width = w;
+            desc.Height = h;
             desc.Usage = D3D11_USAGE_DEFAULT;
             desc.BindFlags = desc.CPUAccessFlags = desc.MiscFlags = 0;
             check(device->CreateTexture2D(&desc, nullptr, &cached), "capture snapshot");
         }
-        const D3D11_BOX valid{0, 0, 0, UINT(size.Width), UINT(size.Height), 1};
-        context->CopySubresourceRegion(cached.Get(), 0, 0, 0, 0, src.Get(), 0, &valid);
-        timestamp = frame.SystemRelativeTime().count();
+        const D3D11_BOX valid{0, 0, 0, w, h, 1};
+        context->CopySubresourceRegion(cached.Get(), 0, 0, 0, 0, src, 0, &valid);
+#ifdef LENS_STUDIO_PROBES
+        if (duplication) ++desktopStats.fullCopies;
+#endif
+    }
+
+    // Called after acquisition by both the generation preemption probe
+    // and poll(). Never change the published texture, timestamp or serial
+    // here. After an off-crop edit a later recrop still needs its pixels,
+    // even if this was the last frame before the desktop went idle.
+    bool consumeOutside(RECT rect,const DesktopDamage*& changes) {
+        auto& stream=*duplication;
+        if (!stream.pending || stream.lost || !available || !cached || cached.Get()==crop11.Get() ||
+            !EqualRect(&rect,&last) || EqualRect(&rect,&desktop)) return false;
+        if (!stream.inspected) {
+            stream.inspected=true;
+            stream.lost=!stream.damage.read(*stream.source.Get(),stream.info,LONG(stream.width),LONG(stream.height));
+        }
+        if (stream.lost || !stream.damage.count) return false;
+        changes=&stream.damage;
+        if (changes->touches(lastBox)) return false;
+        cacheDesktop(stream.pending.Get(),changes);
+        context->Flush();
+        stream.pending.Reset();
+#ifdef LENS_STUDIO_PROBES
+        ++desktopStats.outside;
+#endif
+        return true;
     }
 
     wgc::Direct3D11CaptureFrame nextFrame(bool live=true) {
@@ -682,38 +825,77 @@ struct Capture::Impl {
         RECT clipped{};
         if (!IntersectRect(&clipped, &rect, &desktop) || !EqualRect(&rect, &clipped))
             throw std::invalid_argument("Capture rectangle must be inside one monitor");
-        auto latest = nextFrame();
-        if (!latest && !cached && crop11 && EqualRect(&last,&desktop) && !EqualRect(&last,&rect)) {
+        ComPtr<ID3D11Texture2D> pixels;
+        const DesktopDamage* changes=nullptr;
+        wgc::Direct3D11CaptureFrame frame{nullptr};
+        if (duplication) {
+            // A wait may have acquired a frame before a pause or a long
+            // presentation. Release it to catch up, preserving a snapshot
+            // in case this was the last frame before the desktop went idle.
+            if (!duplication->lost && duplication->pending && steadyUs()-duplication->receivedUs>4000) {
+                cacheDesktop(duplication->pending.Get());
+                context->Flush();
+                pixels=cached;
+                duplication->release();
+            }
+            duplication->receive(0,discarded);
+            // A held frame may have changed the crop. Never suppress its
+            // publication based solely on a replacement's metadata.
+            if (!pixels && consumeOutside(rect,changes)) return false;
+            if (duplication->lost) {
+                // Discard all stale pixels. Use WGC for the remainder of
+                // this session, avoiding repeated attempts on a busy output.
+                duplication.reset();
+                invalidate();
+                startWindows();
+                return false;
+            }
+            if (duplication->pending) {
+                if (pixels) ++discarded;
+                pixels=std::move(duplication->pending);
+            }
+        } else {
+            frame=nextFrame();
+            if (frame) {
+                pixels=source(frame);
+                D3D11_TEXTURE2D_DESC desc{};
+                pixels->GetDesc(&desc);
+                if (!fits(desktop,frame.ContentSize()) || UINT(extent.Width)>desc.Width ||
+                    UINT(extent.Height)>desc.Height || desc.Format!=format)
+                    throw std::runtime_error("Capture surface changed");
+                timestamp=frame.SystemRelativeTime().count();
+            }
+        }
+        if (!pixels && !cached && crop11 && EqualRect(&last,&desktop) && !EqualRect(&last,&rect)) {
             // The previous full-monitor crop is a complete snapshot. Retain
             // it until resize() gives us a separate destination, even when
-            // there is no new WGC event on an idle desktop.
+            // there is no new frame on an idle desktop.
             cached=crop11;
         }
-        if (!latest && (!cached || EqualRect(&rect, &last))) return false;
+        if (!pixels && (!cached || EqualRect(&rect, &last))) return false;
         OffsetRect(&clipped, -desktop.left, -desktop.top);
         // A full-monitor crop is already a persistent snapshot. Avoid the
         // separate 4K copy while preserving re-cropping on a static desktop.
-        if (latest && EqualRect(&rect,&desktop)) {
-            auto src = source(latest);
-            D3D11_TEXTURE2D_DESC desc{};
-            src->GetDesc(&desc);
-            if (!fits(desktop,latest.ContentSize()) || UINT(extent.Width)>desc.Width ||
-                UINT(extent.Height)>desc.Height || desc.Format!=format)
-                throw std::runtime_error("Capture surface changed");
-            publish(src.Get(),clipped);
-            timestamp=latest.SystemRelativeTime().count();
+        if (pixels && EqualRect(&rect,&desktop)) {
+            publish(pixels.Get(),clipped);
             cached.Reset();
         } else {
-            if (latest) cache(latest);
+            if (pixels && pixels.Get()!=cached.Get()) cacheDesktop(pixels.Get(),changes);
             publish(cached.Get(), clipped);
         }
-        if (latest) latest.Close();
+        pixels.Reset();
+        if (frame) frame.Close();
+        if (duplication) timestamp=duplication->stamp;
+        lastBox=clipped;
         last = rect;
         return true;
     }
 };
 
-Capture::Capture(CaptureContext& gpu, HMONITOR monitor) try : impl_(std::make_unique<Impl>(gpu, monitor, nullptr, false)) { impl_->start(); }
+Capture::Capture(CaptureContext& gpu, HMONITOR monitor, bool preferDuplication) try
+    : impl_(std::make_unique<Impl>(gpu, monitor, nullptr, false)) {
+    impl_->start(preferDuplication);
+}
 catch (const winrt::hresult_error& e) {
     throw captureError(e);
 }
@@ -730,6 +912,10 @@ Capture::~Capture() = default;
 
 bool Capture::framePending() try {
     if (impl_->reader) return impl_->reader->framePending();
+    if (impl_->duplication) {
+        const DesktopDamage* changes=nullptr;
+        return impl_->duplication->receive(0,impl_->discarded) && !impl_->consumeOutside(impl_->last,changes);
+    }
     if (impl_->closed->load()) return true;
     if (!impl_->pending && impl_->pool) impl_->pending=impl_->pool.TryGetNextFrame();
     return bool(impl_->pending);
@@ -757,9 +943,18 @@ int64_t Capture::time100ns() const { return impl_->available ? impl_->timestamp 
 uint64_t Capture::contentSerial() const { return impl_->contentSerial; }
 uint64_t Capture::dropped() const { return impl_->discarded+(impl_->reader ? impl_->reader->dropped() : 0); }
 bool Capture::directGpu() const { return bool(impl_->reader); }
+bool Capture::desktopDuplication() const { return bool(impl_->duplication); }
+#ifdef LENS_STUDIO_PROBES
+Capture::DesktopStats Capture::desktopStats() const { return impl_->desktopStats; }
+void Capture::simulateDuplicationLoss() {
+    if (!impl_->duplication) throw std::logic_error("No desktop duplication session");
+    impl_->duplication->lost=true;
+}
+#endif
 void Capture::waitForFrame(DWORD ms) const {
     if (impl_->pending) return; // A frame was already drained during the GPU submission.
     if (impl_->reader) impl_->reader->waitForFrame(ms);
+    else if (impl_->duplication) impl_->duplication->receive(ms,impl_->discarded);
     else WaitForSingleObject(impl_->wake->event.get(),ms);
 }
 

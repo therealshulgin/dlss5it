@@ -9,9 +9,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.6/DLSS5IT-1.6-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
+  <a href="https://github.com/therealshulgin/dlss5it/releases/download/v1.7/DLSS5IT-1.7-windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
   <a href="#get-started-on-windows">Get started</a> ·
+  <a href="#gpu-compatibility">GPU support</a> ·
   <a href="#live">Live</a> ·
+  <a href="#amd-fsr-31-frame-generation">AMD FG</a> ·
   <a href="#nvidia-frame-generation">NVIDIA FG</a> ·
   <a href="#build">Build</a> ·
   <a href="#add-your-own-dll">Bring your own DLL</a> ·
@@ -20,31 +22,61 @@
   <a href="docs/STUDIO.md">Guide en français</a>
 </p>
 
-[![DLSS5IT Live in English with Floating window selected, direct GPU input enabled and the Open window button](docs/images/live.png)](docs/images/live.png)
+[![DLSS5IT Live in English with Floating window and AMD FSR 3.1 frame generation selected at 2×](docs/images/live.png)](docs/images/live.png)
 
-**Neural rendering requires [your own compatible `nvngx_dlssnr.dll`](#add-your-own-dll).** The ZIP includes the adapter. DLSS5IT never bundles or downloads the model.
+**Neural rendering requires [your own compatible `nvngx_dlssnr.dll`](#add-your-own-dll).** The Windows ZIP includes the matching adapter and AMD frame generation runtime. You supply the model and any optional NVIDIA DLLs.
 
-## What's new in 1.6
+## What's new in 1.7
 
-**Keep the game in focus while NVIDIA generates frames.** Select [NVIDIA DLSS-G](#nvidia-frame-generation) in Live. DLSS5IT sends the frames to its own window while your game keeps the keyboard and mouse. The Windows capture path requires no changes to the game.
+- **[AMD FSR 3.1 frame generation](#amd-fsr-31-frame-generation)** is the default for fresh installs. Choose **Off**, **AMD FSR 3.1** or **[NVIDIA DLSS-G](#nvidia-frame-generation)** directly in Live. **Last submission** shows whether generation is active.
+- **[Processing resolution](#processing-resolution)** now separates the model's working size from the output size. Try experimental **DLSS Super Resolution** or keep the default GPU bilinear filter.
+- **[Auto HUD protection](#rendering-and-hud-protection)** can restore crosshairs and other fixed details while the background moves. Updated reconstruction and temporal stabilization reduce trails when objects uncover the background.
+- **[DXGI capture, adaptive neural cadence and hardware calibration](#capture-and-performance)** let you tune capture and rendering to your GPU and display. The panel no longer reads back a duplicate preview. View the result in the output window or save a PNG on demand.
 
-- **Adaptive MFG** uses the selected factor as a ceiling. It can drop to real frames during fast motion or heavy GPU load and resume interpolation as conditions improve.
-- **Decoupled generation** processes the next capture while the current pair is generated and sent. You can enable it independently of Adaptive MFG and decoupled neural rendering.
-- **HUD protection** restores up to four marked regions on NVIDIA-generated frames. **GPU time** now includes the output work.
+[Release notes](https://github.com/therealshulgin/dlss5it/releases/tag/v1.7) · [THE FINALS measurements](#example-timings-on-one-test-system) · [Roadmap](ROADMAP.md)
 
-[Release notes](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) · [Test results](docs/VALIDATION.md#version-1-6) · [Roadmap](ROADMAP.md#version-1-6)
+## Get started on Windows
 
-### How much time does 2× take?
+1. Download [**DLSS5IT-1.7-windows-x64.zip**](https://github.com/therealshulgin/dlss5it/releases/download/v1.7/DLSS5IT-1.7-windows-x64.zip) and extract it to a writable folder. The ZIP also includes Optical Flow support, a sample GPU source and an optional ReShade add-on.
+2. Place [your compatible model](#add-your-own-dll) at `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` beside `DLSS5IT.exe`.
+3. Run **DLSS5IT.exe**, choose **Live → Floating window → Open window** and drag the window over a photo or game. Press **Ctrl + Alt + E** to compare the original and the processed image. [First run](#first-run) covers passes, window locking and shortcuts.
 
-| THE FINALS training range | Median | p95 | Pairs accepted at 2× |
-|---|---:|---:|---:|
-| Courtyard jumps, earlier build `2cedbb7` | 37.33 ms | 40.40 ms | 897 / 897 |
-| Courtyard jumps, updated pacing | **16.85 ms** | **24.62 ms** | 898 / 898 |
-| Short runs and jumps, looking down | 15.41 ms | 16.16 ms | 900 / 900 |
+**Missing a DLL?** The startup dialog lists missing required files and their full paths. Restore `lens-nvngx.dll` from the matching ZIP and select **Retry**. If only the model is missing, choose **OK** to open the panel and add it before starting neural rendering. If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
-These development runs used an RTX 4090 with the **separate SM86 extension**, 4K Windows capture and output at 60 Hz, one neural pass at 1080p and fixed 2× with decoupled generation. The timer starts when capture finishes and stops at the start of the real frame’s `Present` call. It excludes game rendering, capture wait and display scanout. In the updated courtyard run, Windows reported both frames on consecutive refreshes for 836 of the 898 accepted pairs. The runs predate the final fixes.
+**Upgrading?** Close DLSS5IT and back up your `local` folder. Extract the entire new ZIP so the executable, adapter and AMD runtime match. Keep your model, preferences and profiles. Version 1.7 reads older settings and saves them in format 13. Profiles that used Local GPU or predate frame generation now request FSR 2×. An explicit **Off** stays off. NVIDIA generation is a per-session choice.
 
-[Full timing protocol and limitations](docs/VALIDATION.md#finals-x2) · [Earlier decoupled rendering benchmarks](docs/PIPELINE.md#orbit-decouple)
+## GPU compatibility
+
+DLSS5IT targets **Windows 11 x64 and GeForce RTX 40 Series or newer**, with experimental support for **GeForce RTX 30 Series**. The [automatic GPU selector](src/adapter_selection.hpp) recognizes desktop and laptop models and prefers RTX 40 Series and newer when multiple GPUs are present.
+
+| Feature | What matters on your PC |
+|---|---|
+| Neural rendering | Your [model](#add-your-own-dll) must support the selected GPU and driver. Start with one pass and generation off. |
+| [DLSS Super Resolution](#processing-resolution) | Optional. Requires a signed x64 `nvngx_dlss.dll` and a compatible GPU and driver. |
+| NVIDIA frame generation | Optional. Live shows the factors available with your GPU, driver and [generation runtime](#nvidia-frame-generation). |
+| [AMD FSR 3.1 frame generation](docs/FSR-FG.md) | Default in 1.7. Requires the included AMD runtime and an output of at least 128 × 128. Neural rendering still requires a compatible NVIDIA GPU and your NR model. |
+| Direct GPU input | A compatible source and DLSS5IT must share the same GPU. Try Windows capture if your game and DLSS5IT run on different GPUs. |
+
+**Tune for your display.** Start with Windows capture. Check source FPS and GPU time in Live. If the game slows down, reduce Scale or try Auto scale before adding frame generation. Compare the same scene after each change.
+
+**Test coverage.** The [1.7 validation runs](docs/VALIDATION.md#finals-hud) used an RTX 4090. An [earlier Streamline kit](docs/VALIDATION.md#r3-3080) ran on an RTX 3080 Laptop GPU. The current Live generation path still needs testing on that machine. Results on other cards are welcome, including working configurations. [Share a GPU report](https://github.com/therealshulgin/dlss5it/issues/new?template=gpu-report.md).
+
+### Example timings on one test system
+
+We repeated jumps in **THE FINALS** training range with the game in focus. Each row covers 15 seconds on an RTX 4090, with DXGI desktop capture and output at 4K 60 Hz, one decoupled neural pass at 1080p, Auto HUD protection and temporal stabilization. The test harness slowed capture for the FSR 2× rows to give interpolation room. The game settings stayed the same.
+
+| Frame generation | Capture input | DLSS SR | Fresh frames | Neural updates | Generated frames accepted | Median | p95 |
+|---|---|---|---:|---:|---:|---:|---:|
+| Off | Unrestricted | Off | 881 | 553 | 0 | 4.45 ms | 9.02 ms |
+| FSR requested, 1× effective | Unrestricted | Off | 888 | 533 | 0 | 4.28 ms | 7.96 ms |
+| FSR 2× | Slowed | Off | 449 | 305 | 441 | 20.55 ms | 22.58 ms |
+| NVIDIA 2× parallel | Unrestricted | Off | 450 | 301 | 450 | 22.29 ms | 25.45 ms |
+| FSR 2× | Slowed | On | 449 | 301 | 436 | 24.44 ms | 31.63 ms |
+| NVIDIA 2× parallel | Unrestricted | On | 443 | 278 | 443 | 29.59 ms | 38.13 ms |
+
+The timer starts when acquisition finishes and stops at the start of the real frame’s `Present` call. It includes any wait for an intermediate frame and excludes game rendering, capture wait and display scanout. The test recorded fresh captures and completed neural updates separately because the model runs on its own queue. With DLSS SR off, DXGI reported consecutive refreshes for 431 of the 441 FSR pairs and 448 of the 450 NVIDIA pairs. The counts measure submissions and refresh observations. Actual visibility and input latency require separate measurements.
+
+[Full results and limitations](docs/VALIDATION.md#finals-hud) · [Earlier decoupled rendering benchmarks](docs/PIPELINE.md#orbit-decouple)
 
 ## Live controls
 
@@ -52,55 +84,65 @@ These development runs used an RTX 4090 with the **separate SM86 extension**, 4K
 
 **See when the effect is active.** Under **On-screen indicators**, choose a top corner and enable **DLSS5 ON indicator** for tracking and full screen or **FPS and GPU time** in any mode. Both are optional and off by default.
 
-**Tune performance in Live → Rendering.** The options below are off by default. Decoupled rendering suspends Half Rate, and comparison, freeze and Live loop use synchronous rendering.
+**Tune performance in Live.** For a baseline, select **Off** under **Frame generation**. Auto scale, Half Rate and decoupled rendering start off. Decoupled rendering suspends Half Rate, and comparison, freeze and Live loop use synchronous rendering.
 
 | Control | What it changes |
 |---|---|
 | **Auto scale** | Adjusts internal resolution within the GPU budget for 30, 60 or 120 source FPS. The scale slider sets the ceiling. Window size and pass count stay fixed. |
 | **Half Rate** | Runs the model on alternating captures and carries the previous correction onto new pixels using motion. Scene cuts force a fresh evaluation. |
-| **Frame generation** | Choose **Auto** or **2×–6×** for local D3D12 interpolation with the [MFG-Unlocker](third_party/MFG-Unlocker) count controller, or select an available [NVIDIA DLSS-G](#nvidia-frame-generation) factor. |
+| **Frame generation** | Choose **Off**, [AMD FSR 3.1](docs/FSR-FG.md) at a fixed 2× or a supported [NVIDIA DLSS-G](#nvidia-frame-generation) factor. Only one generator can run at a time. |
 | **Decoupled rendering** | Applies the latest usable neural correction to a fresh capture while the model runs on a separate queue. The original image appears when a correction is too old or the scene changes. |
 
 Interpolation can add latency. The budget limits scheduling and cannot guarantee end-to-end latency. For fast games, try Half Rate alone first. **Statistics** distinguishes source FPS, neural processing rate and submissions to DXGI. A display can show fewer frames than the app submits. [Details and test protocol](docs/CADENCE.md).
 
 **Small windows.** A GPU hang occurred during a test at an internal resolution of 64 × 64. Live temporarily shows the original image if the scale ceiling would produce exactly that size. Increase **Scale** or enlarge the source to resume the effect. Auto scale avoids this size whenever the ceiling allows it. [Regression tests and remaining checks](docs/VALIDATION.md#stabilite).
 
+## AMD FSR 3.1 frame generation
+
+The Windows ZIP includes the verified x64 `local\fsr\amd_fidelityfx_dx12.dll` from [AMD FidelityFX SDK 1.1.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v1.1.4). Keep it in place. If the file is missing or incompatible, FSR becomes unavailable and Live keeps the preference for the next launch. Hover over the disabled button for details.
+
+Try **AMD FSR 3.1** with one neural pass at 50% scale and compare the same scene with **Off**. Check **Last submission** while running. At 1× only the real frame was submitted. At 2× DXGI accepted an intermediate frame and the real frame. FSR can stay at 1× if the input already fills the display's refresh rate. Adjust **Rendering → MFG budget** to limit the time available for interpolation. [How FSR works](docs/FSR-FG.md)
+
+## Processing resolution
+
+At 50% on a 4K output, the model works at 1920 × 1080. **GPU bilinear** scales the result to the output size by default. **Native** skips reconstruction.
+
+To try experimental **[DLSS Super Resolution](docs/SUPER-RESOLUTION.md)**, close the app and put your signed x64 `nvngx_dlss.dll` in `local\streamline-2.14.16\bin\x64\`. Keep the [NR model](#add-your-own-dll) in place. Restart, open **Live → Processing resolution**, choose **DLSS Super Resolution → Quality** and check the active method while running. DLSS5IT estimates motion and depth from captured pixels. Watch for ghosting on fast movement. Unsupported sizes fall back to bilinear. You can use either upscaler with frame generation off.
+
 ## NVIDIA frame generation
 
-**Experimental and off by default.** The standard ZIP supports two independent paths. Local interpolation works out of the box. To try NVIDIA DLSS-G, add the official frame generation DLL alongside your existing neural rendering setup.
+**NVIDIA DLSS-G is experimental and always opt-in.** To try it, add the official frame generation DLL alongside your existing neural rendering setup. The game keeps keyboard and mouse focus while DLSS5IT submits the frames to its own window.
 
 | File relative to `DLSS5IT.exe` | Purpose | Where to get it |
 |---|---|---|
 | `lens-nvngx.dll` | Adapter for neural rendering | Included in the DLSS5IT ZIP |
 | `local\model\nvngx_dlssnr.dll` | Neural rendering model | [Your compatible community build](#add-your-own-dll) |
 | `local\streamline-2.14.16\bin\x64\nvngx_dlssg.dll` | Optional NVIDIA frame generation | [NVIDIA Streamline SDK 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) |
+| `local\streamline-2.14.16\bin\x64\nvngx_dlss.dll` | Optional Super Resolution | Your signed x64 copy from the [NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS) |
 
 1. Close DLSS5IT. From `streamline-sdk-v2.14.16.zip`, copy only the signed `bin\x64\nvngx_dlssg.dll` into the folder shown above. Leave the game directory untouched.
-2. Restart DLSS5IT and open an output in Live. Under **Rendering → Frame generation**, choose **NVIDIA DLSS-G 2×**. Return focus to the game and compare with generation off.
-3. Try **Adaptive MFG** or **Decoupled generation** separately. NVIDIA settings apply to the current session. If **DLSS-G unavailable** appears, hover over it for details. You can still select local interpolation.
+2. Restart DLSS5IT and open an output in Live. Under **Frame generation**, select **NVIDIA DLSS-G** and **2×**. Return focus to the game and compare with generation off.
+3. Try **Adaptive MFG** to treat the factor as a ceiling. **Decoupled generation** lets the next capture overlap the current pair. Profiles keep your previous **AMD FSR 3.1** or **Off** setting. If **NVIDIA DLSS-G** is unavailable, hover over the disabled button for details.
 
-**Which factors work?** The official DLL offered **2× on our RTX 4090**. A [separate SM86 test](docs/VALIDATION.md#finals-ngx) reached 6× in THE FINALS, with higher latency and visible distortion on jumps. Available factors depend on the GPU, driver and runtime. You supply the model and any optional frame generation DLLs separately.
+**Which factors work?** Check the list on your system and try the lowest available factor first. In our tests, the official DLL offered **2× on an RTX 4090**. A [separate SM86 test](docs/VALIDATION.md#finals-ngx) reached 6× on the same card in THE FINALS, with higher latency and visible distortion on jumps. You supply the model and the NVIDIA generation DLL separately.
 
-**RTX 30 testing** remains experimental. An [RTX 3080 Laptop GPU passed fixed-factor tests](docs/VALIDATION.md#r3-3080) with a separate Streamline test kit. The Live path in 1.6 uses NGX textures and still needs verification on that machine. [Technical details](docs/DLSS-G.md).
+[GPU compatibility](#gpu-compatibility) · [Technical details and test coverage](docs/DLSS-G.md)
 
-## Capture and comparison
+## Capture and performance
+
+Three optional settings in **Rendering** adapt capture and processing to your system.
+
+- **Prefer DXGI capture** tries Desktop Duplication for a local floating window or full screen. Turn off **Remote desktop** before opening the output on a local monitor. Keep it on for Moonlight, Parsec or screen sharing. Check the active capture path in Live.
+- **Adaptive neural cadence** spaces out model updates under load while Live keeps processing new captures. Rapid motion and scene changes can request an earlier update.
+  - **Motion priority** can shorten a pass chain during fast movement or when the model struggles to keep up with a changing scene. Still images get the full pass count. Live shows how many passes produced the current correction. Leave this off for fixed-pass comparisons.
+- **Hardware calibration** uses display refresh, measured GPU time and the local video memory budget to adjust the working scale within your limit. It runs in the current session and leaves your manual settings intact.
+
+All three start off. See the [setup guide and measurements](docs/ADAPTATION.md) for the trade-off between update rate and correction age.
+
+### Direct input and comparison
 
 - **Direct GPU input** reads a shared texture from a compatible app or the optional [ReShade add-on for DirectX 11, DirectX 12 and Vulkan games](#game-capture). To try it without modifying a game, run **DLSS5IT-Source.exe**, choose **Track window → DLSS5IT Source** and start tracking. Press **G** in the source to switch sharing off and on. Watch the status bar switch between **Direct GPU** and **Windows capture**.
 - **Compare passes in Live.** Turn on **Compare** to see how the picture changes between passes. Try the split view on a moving scene or freeze a frame to inspect a small detail. The [same controls](docs/STUDIO.md#comparer) work in the floating window, tracked window and full screen.
-
-DLSS5IT opens directly in **Live**. Choose **Floating window → Open window**. A second window opens alongside the controls. Drag it over part of a game or video and compare the result with the original right next to it. Neural rendering runs in DLSS5IT. The default Windows capture path requires no changes to the game.
-
-On **Windows 11 x64**, DLSS5IT should work with **GeForce RTX 40 Series and newer** GPUs. **RTX 30 Series** cards are also likely to work with the same model. So far, we've [verified rendering on an RTX 4090](docs/COMPATIBILITE.md#gpu).
-
-## Get started on Windows
-
-1. Download **DLSS5IT-1.6-windows-x64.zip** from the [1.6 release](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) and extract it to a writable folder. The ZIP includes Optical Flow, a sample GPU source and an optional ReShade add-on.
-2. Place [your own compatible DLL](#add-your-own-dll) in `local\model\nvngx_dlssnr.dll` inside the extracted folder. Keep the included `lens-nvngx.dll` next to `DLSS5IT.exe`.
-3. Open **DLSS5IT.exe** and try the [floating window](#floating-window). If Windows reports a missing MSVCP140 or VCRUNTIME140 file, install the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-
-**Missing a DLL?** The startup dialog lists missing files and their full paths. Restore `lens-nvngx.dll` from the matching ZIP and select **Retry**. If only `nvngx_dlssnr.dll` is missing, select **OK** to open the panel. You can add your model before starting neural rendering. The built-in frame generator uses local D3D12 interpolation and needs no extra DLL. For optional [NVIDIA frame generation](#nvidia-frame-generation), follow the separate setup above.
-
-**Upgrading from 1.4.1 or earlier?** Close DLSS5IT and preserve the `local` folder, including your model, preferences and profiles. Extract the full ZIP so `DLSS5IT.exe` and `lens-nvngx.dll` come from the same build. For a separate install, copy your `local` folder to the new location. Version 1.6 keeps the 1.4 preferences format and reads earlier preferences.
 
 ## Live
 
@@ -116,9 +158,13 @@ To follow a moving or resizable game, select **Track window**, choose the **Sour
 
 In all three modes, you can adjust **Passes** from **1 to 100** while capture is running. By default, each extra pass feeds the result back through the model, which can invent details and reduce the frame rate. Open **Model** to adjust intensity, tone and structure.
 
-Toggle **NVIDIA Optical Flow**, **Temporal stabilization** and **HUD protection** independently. In the HUD editor, draw up to four regions to keep text, health bars or subtitles unchanged.
+Toggle **NVIDIA Optical Flow** and **Temporal stabilization** independently. Decoupled rendering checks newly exposed edges before reusing a correction from an earlier frame.
 
-[![Live HUD editor with a protected area in the lower left, Optical Flow and temporal stabilization enabled](docs/images/hud-editor.png)](docs/images/hud-editor.png)
+Try **Auto HUD protection** on a crosshair. It looks for fixed details against moving backgrounds, light strokes with dark outlines and small bright dots. This experimental option starts off. It can miss moving or translucent elements and preserve some background details. See the [training range tests](docs/VALIDATION.md#finals-hud).
+
+Use **Manual HUD regions** to draw up to four areas on the grid for text, health bars or subtitles. Check their position in the output window. Manual regions work with or without automatic detection.
+
+[![Live HUD editor with Auto HUD protection enabled and a manual region along the top edge](docs/images/hud-editor.png)](docs/images/hud-editor.png)
 
 ### Local and remote displays
 
@@ -128,7 +174,7 @@ For the whole desktop on a local monitor, stop capture and turn **Remote desktop
 
 ## Build
 
-The [Windows download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) includes the app and the optional game add-on. Follow the steps below if you want to compile them yourself.
+The [Windows download](https://github.com/therealshulgin/dlss5it/releases/tag/v1.7) includes the app and the optional game add-on. Follow the steps below if you want to compile them yourself.
 
 Use **PowerShell 7** with Git and **Visual Studio 2022** or its Build Tools. Install **Desktop development with C++**, the x64 MSVC toolchain, **C++ CMake tools for Windows** (CMake 3.24 or newer) and a Windows SDK that includes `fxc.exe`. The tested SDK is `10.0.26100.0`. CMake precompiles the [frame synthesis shader](src/synthesis.hlsl) and embeds it in the application. If the SDK is installed in a custom location, set `LENS_FXC` in the CMake cache to the full path of `fxc.exe`.
 
@@ -141,7 +187,11 @@ Set-Location dlss5it
 
 [The NGX setup script](tools/get-ngx.ps1) fetches pinned SDK headers and link libraries. [The build script](tools/build.ps1) prepares Dear ImGui, compiles the app and runs the CPU tests. These dependencies are verified locally under `local/`. You can build and run the tests without the model.
 
-The Windows ZIP includes **support for NVIDIA frame generation**. To compile this option yourself, add `-DlssG` to the build command. The script runs [get-streamline.ps1](tools/get-streamline.ps1) to download and verify the pinned SDK under `local/`. To match the features in the release build, use `.\tools\build.ps1 -Studio -DlssG -Optical -ReShade -Vulkan` with the CUDA Toolkit installed.
+**AMD FSR 3.1 Frame Generation** is included by default with `-Studio`. The build runs [get-fsr.ps1](tools/get-fsr.ps1) to fetch and verify the [FidelityFX SDK 1.1.4](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v1.1.4) headers, license and signed x64 runtime at `local\fsr\amd_fidelityfx_dx12.dll`. Add `-Fsr:$false` to build without FSR. The runtime is optional on disk. DLSS5IT downloads nothing at startup. See the [setup guide](docs/FSR-FG.md) for limitations and troubleshooting.
+
+**Internal testing only.** The previous Local GPU interpolator remains available for comparisons with `.\tools\build.ps1 -Studio -LocalFG`. The 1.7 ZIP omits this engine.
+
+To enable **NVIDIA frame generation** in a source build, use `.\tools\build.ps1 -Studio -DlssG`. This also keeps FSR available. The script runs [get-streamline.ps1](tools/get-streamline.ps1) to download and verify the pinned SDK under `local/`. For the 1.7 feature set, check out the `v1.7` tag and use `.\tools\build.ps1 -Studio -DlssG -Optical -ReShade -Vulkan` with the CUDA Toolkit installed.
 
 **Optional NVIDIA Optical Flow** requires the CUDA Toolkit. With the toolkit installed, use the following build command to enable hardware motion estimation and run the GPU tests. Temporal stabilization and HUD protection also work without Optical Flow.
 
@@ -177,9 +227,9 @@ For a controlled test, [set up Gate Run](docs/FLUX-GPU.md#gate-run) in a separat
 
 ## Add your own DLL
 
-DLSS5IT 1.6 accepts compatible community builds of `nvngx_dlssnr.dll`. The [Windows ZIP](https://github.com/therealshulgin/dlss5it/releases/download/v1.6/DLSS5IT-1.6-windows-x64.zip) includes everything else needed for neural rendering on a supported setup.
+DLSS5IT accepts compatible community builds of `nvngx_dlssnr.dll`. The [Windows ZIP](https://github.com/therealshulgin/dlss5it/releases/download/v1.7/DLSS5IT-1.7-windows-x64.zip) includes everything else needed for neural rendering on a supported setup.
 
-1. Close DLSS5IT. Open `local\model\` in the extracted folder. For a source build, create that directory at the repository root if needed.
+1. Close DLSS5IT. Open or create `local\model\` in the extracted folder. For a source build, create that directory at the repository root.
 2. Place your chosen x64 DLL there as **`nvngx_dlssnr.dll`**, replacing any previous copy. Keep the matching `lens-nvngx.dll` adapter beside `DLSS5IT.exe`.
 3. Reopen DLSS5IT and start neural rendering. The app loads the file automatically on first use. Switching models requires no rebuild or confirmation.
 
@@ -207,11 +257,11 @@ Open **DLSS5IT.exe** in the extracted folder. Opening the panel does not start d
 .\build\Release-ON\Release\DLSS5IT.exe
 ```
 
-1. **Open a photo or a windowed game.** Choose **Live → Floating window → Open window**. Start at **1×** and **100%** scale.
-2. **Compare the effect.** Center the floating window on the photo or game and press **Ctrl + Alt + E** to toggle processing. Try **3×** or **10×**. Each new frame starts a fresh sequence. **Live loop** carries feedback across frames.
+1. **Open a photo or a windowed game.** Choose **Live → Floating window → Open window**. Start with **1 pass** and **100%** scale. Select **Off** for a first comparison without generated frames.
+2. **Compare the effect.** Center the floating window on the photo or game and press **Ctrl + Alt + E** to toggle processing. Try **3** or **10** neural passes. Each new frame starts a fresh sequence. **Live loop** carries feedback across frames.
 3. **Return to your game.** Press **Ctrl + Alt + L** to lock the window. Press **Ctrl + Alt + X** when you want to stop capture.
 
-**EN / FR** switches languages immediately. **Reset settings** restores the rendering, model and display defaults. It keeps saved profiles, language and the active capture.
+**EN / FR** switches languages immediately. **Reset settings** restores the rendering, model and display defaults. It keeps saved profiles, language and the active capture. Resetting also restores **AMD FSR 3.1** when available, otherwise **Off**.
 
 ## Shortcuts
 
@@ -229,7 +279,7 @@ Open **DLSS5IT.exe** in the extracted folder. Opening the panel does not start d
 Open the floating window over a game, photo or video. You can also drop a PNG onto **DLSS5IT-Source.exe** and track its [window](docs/FLUX-GPU.md).
 
 1. In **Rendering**, set **Passes** to **10**. Scroll to **Display and loop** and turn on **Compare**. Set **Reference** to **0** for the original or **9** to see what the last pass changes. Protected HUD regions stay intact in both views. Editing those regions temporarily hides the comparison.
-2. Choose **Wipe** and adjust **Split**, or use **Side by side**. Switch to **Difference** and use **Amplify** to reveal subtle changes. Use the wheel over the preview to zoom up to **16×**. Click to center both views on the same detail or drag with the right mouse button to pan. **Fit image** restores the full frame.
+2. Choose **Wipe** and adjust **Split**, or use **Side by side**. Switch to **Difference** and use **Amplify** to reveal subtle changes. Set **Zoom** up to **16×** and use **Center X** and **Center Y** to align both views on the same detail. **Fit image** restores the full frame.
 3. Choose **Freeze frame** or press **Ctrl + Alt + C**. The panel and output window stay in place. Vary **Passes** from 1 to 100. From two passes onward, adjust **Pass feedback** from 0 to 1. At 1, each pass after the first uses the full output of the previous pass. Leave **Live loop** off to isolate each run. Its feedback acts between frames, even when the source is frozen.
 4. **Save PNG** in the header writes the rendered image, including the comparison if enabled. Choose **Resume** or press **Ctrl + Alt + C** again. Changing the source, capture area or capture mode also releases the frozen frame.
 
@@ -248,4 +298,4 @@ The engineering notes and measurement reports are in French.
 
 ## License
 
-DLSS5IT's original code is available under the [MIT License](LICENSE). The app includes [two MIT-licensed headers from MFG-Unlocker](third_party/MFG-Unlocker/README.md) by Michael Robles. Keep `LICENSE-MFG-Unlocker.txt` with the executable. Third-party SDKs, libraries and the user-supplied model remain subject to their own terms. This is an independent project with no NVIDIA affiliation.
+DLSS5IT's original code is available under the [MIT License](LICENSE). The app uses [two MIT-licensed headers from MFG-Unlocker](third_party/MFG-Unlocker/README.md) by Michael Robles. Keep `LICENSE-MFG-Unlocker.txt` with the executable and `LICENSE-AMD.txt` with the AMD FidelityFX runtime. Third-party SDKs, libraries and the user-supplied model remain subject to their own terms. This is an independent project with no NVIDIA affiliation.

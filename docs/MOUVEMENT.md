@@ -6,6 +6,20 @@
 
 Ces résultats concernent des séquences déterministes de dix images et le véritable DLSS-NR exécuté hors écran. Les déplacements de la scène et du texte sont connus. Les essais en jeu et le débit du direct nécessitent des mesures distinctes.
 
+<a id="recherche-large"></a>
+
+## GPU local en développement · Recherche élargie
+
+Dans les compilations de test `-LocalFG`, quand **Direct → Génération d’images → GPU local** utilise les vecteurs par blocs, la recherche couvre désormais **±15 pixels internes par axe** entre deux captures successives. À 50 % sur une sortie 1080p, cela représente jusqu’à 30 pixels de sortie par axe. Avec **NVIDIA Optical Flow**, le [moteur matériel](OPTICAL-FLOW.md) fournit le champ à la place de cette recherche.
+
+Le [shader](../src/motion.cpp) conserve les 64 mesures de luminance de la recherche habituelle sur ±7 pixels. Pour les déplacements plus grands, il examine 16 échantillons par candidat, puis vérifie la meilleure proposition sur l’ensemble des 256 pixels du bloc. Il ne retient cette proposition que si son coût est inférieur à 0,065 et qu’elle améliore de plus de 10 % le coût de la meilleure correspondance proche. Les contrôles de confiance et de bord continuent de s’appliquer. La comparaison élargie ajoute du travail GPU dans la même soumission.
+
+Le [test de mouvement](../tests/motion_tests.cpp) compare les deux recherches sur une mire texturée de 322 × 194, puis sur sa grille interne de 161 × 97. Il compte les vecteurs exacts en retirant 32 pixels internes sur chaque bord pour exclure les raccords du défilement cyclique. Les décalages testés en pixels internes sont (0, 0), (+3, −1), (−7, +7), (+12, 0), (−15, +13) et (+14, −15). Le test vérifie aussi la conservation de la capture précédente lors d’un changement de recherche, la remise à zéro sur une coupe et le retour à ±7 lors d’une analyse groupée.
+
+Sur les trois petits décalages, les deux recherches donnent le vecteur exact sur toute la zone intérieure. Pour chacun des trois décalages rapides, la recherche élargie retrouve **33 540 vecteurs exacts sur 33 540** à pleine échelle et **3 201 sur 3 201** à demi-échelle. La recherche standard en retrouve zéro, les déplacements imposés dépassant sa portée. Ces résultats sur texture synthétique sont consignés dans `build/Validation/Fsr31/wide-motion.log`.
+
+La [mire de traversée à 60 pixels](CADENCE.md#trajectoires) vérifie séparément l’interpolation à partir de vecteurs déjà connus. Sur une grille à demi-échelle, un déplacement horizontal de 60 pixels demande un vecteur de 30 pixels internes, hors de portée de la recherche élargie. La [reprojection en rendu découplé](CADENCE.md#rendu-decouple) garde sa propre comparaison entre la capture courante et celle qui a servi au dernier calcul neuronal.
+
 ## Mesures du 26 décembre 2026
 
 RTX 4090, pilote 621.01, Windows x64, build Release. Le test utilise la [DLL locale 310.8.0.0](TECHNIQUE.md#inventaire) identifiée par l’empreinte `8270b350…cc206`, avec état de signature `HashMismatch`. Entrée BGRA8 SDR, travail en RGBA16F à 512 × 384, profondeur 0,5, forces et masque à 1, style 0, une évaluation par capture. L’historique est conservé sauf pour le témoin sans historique, la première image et les coupes détectées.
@@ -35,11 +49,11 @@ Ces mesures courtes incluent la copie GPU de la source précédente et le transf
 
 ## Contrat et limites
 
-Le [shader HLSL](../src/motion.cpp) compare deux captures brutes. Il échantillonne les images aux centres des pixels de calcul et cherche, par bloc de 16 × 16, un déplacement entier de −7 à +7 sur chaque axe. Le coût repose sur 64 échantillons de luminance décalés en quinconce, avec une légère pénalité de distance. Le shader conserve un vecteur nul si le coût dépasse 0,08 ou si le gain face à l’hypothèse immobile ne dépasse pas 20 %. Les pixels qui sortiraient de la capture précédente reçoivent aussi zéro.
+Le [shader HLSL](../src/motion.cpp) compare deux captures brutes. En recherche standard, il échantillonne les images aux centres des pixels de calcul et cherche, par bloc de 16 × 16, un déplacement entier de −7 à +7 sur chaque axe. Le coût repose sur 64 échantillons de luminance décalés en quinconce, avec une légère pénalité de distance. Le shader conserve un vecteur nul si le coût dépasse 0,08 ou si le gain face à l’hypothèse immobile ne dépasse pas 20 %. Les pixels qui sortiraient de la capture précédente reçoivent aussi zéro.
 
 Le champ RG16F donne le décalage **du pixel courant vers son emplacement précédent**, en pixels de calcul. Le [moteur](../src/nr.cpp) le fournit dans `DLSSNR.MVec` avec `MVecScaleX` et `MVecScaleY` à 1. L’essai GPU a vérifié la direction et l’unité sur des translations (0, 0), (+1, −2), (+7, −7) et (−10, +6) à demi-échelle pour ce dernier cas, avec bandeau immobile. À demi-échelle, le dernier mouvement produit (+5, −3). Les zones intérieures testées concordent au pixel près. Le champ est ignoré lors des remises à zéro. Les passes suivantes d’une même capture restent à mouvement nul.
 
-La détection de coupe compare 256 zones avec 16 lectures bilinéaires par zone. Elle moyenne les différences RGB signées dans chaque zone, retient la plus grande différence absolue entre canaux, puis moyenne sur les zones. Un score d’au moins 0,16 déclenche la remise à zéro avant l’évaluation. Seul le score de quatre octets revient au CPU. Un flash peut déclencher une fausse coupe et deux plans aux couleurs proches peuvent se confondre. Les déplacements rapides, les occultations, les répétitions de motifs et les mouvements différents dans un même bloc restent difficiles. La profondeur reste constante. L’estimation ne dépend d’aucune donnée interne au jeu.
+La détection de coupe compare 256 zones avec 16 lectures bilinéaires par zone. Elle moyenne les différences RGB signées dans chaque zone, retient la plus grande différence absolue entre canaux, puis moyenne sur les zones. Un score d’au moins 0,16 déclenche la remise à zéro avant l’évaluation. Le CPU reçoit les indicateurs calculés, dont le score et l’activité de la scène. Les vecteurs restent sur le GPU. Un flash peut déclencher une fausse coupe et deux plans aux couleurs proches peuvent se confondre. Les mouvements au-delà du rayon de recherche, les occultations, les répétitions de motifs et les mouvements différents dans un même bloc restent difficiles. La profondeur était constante dans les mesures du 26 décembre. L’estimation du mouvement ne dépend d’aucune donnée interne au jeu.
 
 Le [test](../tests/motion_tests.cpp) vérifie également la réinjection depuis deux captures BGRA8 différentes à résolution de calcul divisée par deux. Pour β = 0, 0,5 et 1, le résultat FP16 correspond bit à bit à celui obtenu en préparant explicitement le mélange à l’entrée du modèle.
 

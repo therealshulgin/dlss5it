@@ -13,9 +13,10 @@ class AdaptiveScale {
 
     void clearWindow() { n_ = 0; ms_ = elapsed_ = 0; }
 public:
-    void reset(float ceiling, int target) {
+    void reset(float ceiling, int target, float initial=1.f) {
         *this = {};
-        scale_ = ceiling_ = ceiling;
+        ceiling_ = ceiling;
+        scale_ = std::clamp(initial,std::min(.5f,ceiling),ceiling);
         // Leave headroom for capture, presentation and other GPU users.
         budget_ = 800. / std::clamp(target,30,120);
     }

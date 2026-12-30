@@ -1,16 +1,36 @@
-# DLSS5IT 1.6 · Compatibilité des trois modes
+# DLSS5IT 1.7 · Compatibilité des trois modes
 
 [Guide](STUDIO.md) · [Validation](VALIDATION.md) · [Performances](PERFORMANCES.md) · [Sources](SOURCES.md)
+
+**Nouveautés de la 1.7.** La [capture DXGI](ADAPTATION.md) est une option pour un moniteur SDR local, non pivoté et relié au GPU de rendu. Le suivi et la diffusion conservent leurs chemins de fenêtre. La cadence neuronale et la calibration utilisent les mesures de la session sur tous les chemins. Les [résultats locaux](VALIDATION.md#adaptation-locale) couvrent un seul PC physique. Les budgets et fréquences simulés ne valident pas d’autres cartes.
+
+**[DLSS Super Resolution](SUPER-RESOLUTION.md) en option.** DLSS5IT contrôle `nvngx_dlss.dll`, sa signature Authenticode, la capacité NGX de la carte choisie et les dimensions à reconstruire. Le test ne dépend ni du nom commercial de la carte ni du support de DLSS-G. Le bilinéaire reste disponible. La reconstruction utilise le même chemin après capture pour les trois modes. Les [essais sur mires](VALIDATION.md#dlss-sr) ne qualifient pas encore chaque jeu, chaque mode ni chaque famille de GPU.
 
 <a id="gpu"></a>
 
 ## Cartes graphiques
 
-Sous Windows 11 x64, DLSS5IT 1.6 vise les **GeForce RTX série 40 et les générations suivantes**. Le [sélecteur GPU](../src/adapter_selection.hpp) accepte aussi les GeForce RTX série 30, dont une [RTX 3080 Laptop testée avec le kit R3](VALIDATION.md#r3-3080). La **GeForce RTX 4090** reste la carte de référence des essais de la 1.6.
+Sous Windows 11 x64, le [sélecteur de la 1.7](../src/adapter_selection.hpp) privilégie les **GeForce RTX série 40 et suivantes** et accepte les **GeForce RTX série 30** à titre expérimental. Il reconnaît les variantes de bureau et portables. Les autres familles de GPU sont exclues par le sélecteur actuel, même avec la génération AMD.
 
-La compatibilité dépend aussi du pilote et de la [DLL communautaire choisie](STUDIO.md#changer-de-modèle-communautaire). La version 1.6 accepte les modèles x64 qui prennent en charge la fonctionnalité 18 de NGX sous D3D12. L’empreinte du fichier sert à identifier le modèle dans les journaux.
+| Niveau de vérification | Ce qu'on sait |
+|---|---|
+| Détection logicielle | Les [tests du sélecteur](../tests/bench_tests.cpp) couvrent notamment les noms RTX 3060 Ti, 3080 Laptop, 4070 Ti SUPER et 5070 Laptop. Ils vérifient la sélection à partir des noms fournis par Windows. |
+| Matériel testé pour la 1.7 | [RTX 4090](VALIDATION.md#finals-hud) en entraînement sur THE FINALS avec FSR, DLSS-G, DLSS SR, capture DXGI et protection du HUD. |
+| Matériel testé avec la 1.6 | [RTX 4090](VALIDATION.md#version-1-6) pour la compilation de référence et les essais de génération sur textures. |
+| Autre chemin testé | [RTX 3080 Laptop](VALIDATION.md#r3-3080) avec le kit R3 Streamline. Une validation de la voie NGX de Direct reste à faire sur ce matériel. |
+| Retours recherchés | [Signaler une configuration](../.github/ISSUE_TEMPLATE/gpu-report.md), fonctionnelle ou non. Indiquer le GPU, la mémoire vidéo, le pilote, l'écran, la version du modèle si connue et la voie de capture effectivement affichée. |
 
-La [génération NVIDIA](DLSS-G.md) est une option expérimentale. La RTX 4090 a produit du 2× avec la DLL officielle. Les essais jusqu’à 6× sur cette carte ont utilisé l’extension communautaire SM86, absente de l’archive. Les résultats du kit R3 sur portable concernent la voie Streamline. La génération sur textures de la 1.6 reste à vérifier sur la RTX 3080 Laptop.
+**Pour choisir un réglage**, démarrer en capture Windows à une passe, sans génération, dans une scène reproductible. Réduire l'échelle si le jeu ralentit ou essayer l'échelle auto. Comparer ensuite la génération AMD et les options NVIDIA disponibles sur cette machine. Sur un portable hybride, noter le GPU qui pilote l'écran et celui qui effectue le rendu. Le partage direct suppose que DLSS5IT et la source utilisent le même adaptateur.
+
+La compatibilité dépend aussi du pilote et de la [DLL communautaire choisie](STUDIO.md#changer-de-modèle-communautaire). La version 1.7 accepte les modèles x64 qui prennent en charge la fonctionnalité 18 de NGX sous D3D12. L’empreinte du fichier sert à identifier le modèle dans les journaux.
+
+La [génération NVIDIA](DLSS-G.md) est expérimentale. Le choix du facteur dépend de la carte, du pilote et du moteur chargé. Sur le PC de test, la DLL officielle a proposé 2×. Les essais jusqu’à 6× sur cette même carte ont utilisé l’extension communautaire SM86, absente de l’archive.
+
+## Génération AMD dans la version 1.7
+
+La version 1.7 inclut la bibliothèque FidelityFX D3D12 vérifiée et sélectionne FSR par défaut. Elle désactive le [générateur local](CADENCE.md#trajectoires), qui reste disponible sur les bancs de développement. Le mode [AMD FSR 3.1 FG](FSR-FG.md) nécessite `LENS_FSR` et la bibliothèque FidelityFX D3D12 vérifiée. FSR peut être combiné avec DLSS SR. Il ne nécessite ni DLSS-G ni Lossless Scaling. Le rendu neuronal de DLSS5IT conserve ses propres prérequis NVIDIA. En l’absence du composant AMD, la réelle reste disponible et le panneau indique la cause.
+
+Les [essais sur mire WGC et DXGI](VALIDATION.md#fsr31) et les [mesures dans THE FINALS](VALIDATION.md#finals-hud) concernent la machine de test. Ils n’établissent ni une liste exclusive de cartes compatibles ni un résultat sur une autre famille de GPU.
 
 ## Capture Windows et GPU direct
 

@@ -9,7 +9,7 @@
 
 namespace lens::fg {
 
-enum class Issue { none, gpu, scheduler, driver, windows, runtime, configuration, other };
+enum class Issue { none, gpu, scheduler, driver, windows, runtime, configuration, other, library };
 
 // Stock Streamline and a community installation must both pass the same
 // per-device support query. A config file alone never enables a multiplier.
@@ -81,6 +81,8 @@ inline const char* explanation(Issue issue,bool english) {
                                        : "Streamline demande un pilote NVIDIA plus récent.";
     case Issue::windows: return english ? "Streamline requires a newer version of Windows."
                                         : "Streamline demande une version plus récente de Windows.";
+    case Issue::library: return english ? "nvngx_dlssg.dll is missing or its signature is invalid."
+                                        : "nvngx_dlssg.dll absente ou signature invalide.";
     case Issue::runtime: return english ? "Check the Streamline files in the local folder."
                                         : "Vérifier les fichiers Streamline dans le dossier local.";
     case Issue::configuration: return english ? "SM86 needs Engine=DLSS and MaxGeneratedFrames from 1 to 5."
