@@ -2,6 +2,7 @@
 // endpoints in place of Windows capture, the NR effect and the swap chain.
 #include "texture_fg.hpp"
 #include "native_fg.hpp"
+#include <atomic>
 
 namespace lens {
 // Keep the real NGX calls up to the selected index. The test stops just
@@ -9,11 +10,21 @@ namespace lens {
 struct ProbeTextures : TextureFg {
     using TextureFg::TextureFg;
     inline static unsigned failAtIndex=0;
+    inline static std::atomic<unsigned> directMasks{}, stagedMasks{}, noMasks{};
     ID3D12Resource* interpolate(ID3D12Resource* color,ID3D12Resource* vectors,ID3D12Resource* depth,
                                unsigned factor,unsigned index,bool seed,Gpu* context,
-                               ID3D12GraphicsCommandList** deferred,std::span<const HudRegion> regions) {
+                               ID3D12GraphicsCommandList** deferred,std::span<const HudRegion> regions,
+                               ID3D12Resource* autoHud) {
         if (!seed && index==failAtIndex) throw NativeFg::Error("Injected evaluation error");
-        return TextureFg::interpolate(color,vectors,depth,factor,index,seed,context,deferred,regions);
+        if (autoHud) {
+            const auto d=autoHud->GetDesc(), view=color->GetDesc();
+            const bool writable=(d.Flags&D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)!=0;
+            if (d.Format!=DXGI_FORMAT_R32_UINT || d.Width!=view.Width || d.Height!=view.Height ||
+                writable==bool(context))
+                throw NativeFg::Error("Wrong automatic HUD surface or borrowed producer UAV");
+            if (!seed) ++(context ? stagedMasks : directMasks);
+        } else if (!seed) ++noMasks;
+        return TextureFg::interpolate(color,vectors,depth,factor,index,seed,context,deferred,regions,autoHud);
     }
 };
 }
@@ -21,7 +32,85 @@ struct ProbeTextures : TextureFg {
 #include "live_worker_fixture.hpp"
 #undef TextureFg
 namespace {
-void finishPair(const fs::path& root,bool parallel,bool change) {
+// Wait for one real endpoint after each switch before measuring a stable
+// interval. The output worker must never see a mask from a recycled slot.
+void automaticHud(const fs::path& root,bool parallel) {
+    allowed=holdAt=spikeMs=flipCalls=0;
+    period=333333;
+    Settings c;
+    c.nativeMultiplier=2;
+    c.nativeParallel=parallel;
+    c.autoHud=true;
+    Studio studio(root,{});
+    const auto view=viewport();
+    studio.update(c,view);
+    studio.send(Task::Live);
+    auto advance=[&](int n) {
+        const auto expected=fixture(n);
+        allowed=n;
+        auto result=wait(studio,[&](const Status& s) {
+            const auto screen=displayed.load();
+            return !s.nativeError.empty() ||
+                   (s.distinct>=uint64_t(n) && screen && *screen==expected);
+        });
+        require(result.nativeError.empty(),"Native automatic HUD failed");
+    };
+    int number=0;
+    for (bool enabled:{true,false,true}) {
+        c.autoHud=enabled;
+        studio.update(c,view);
+        advance(number+=2);
+        auto& masked=parallel ? ProbeTextures::stagedMasks : ProbeTextures::directMasks;
+        const auto before=masked.load(), unmasked=ProbeTextures::noMasks.load();
+        advance(number+=5);
+        const auto active=masked.load()-before, inactive=ProbeTextures::noMasks.load()-unmasked;
+        std::cout<<"worker_auto_hud parallel="<<parallel<<" enabled="<<enabled
+                 <<" masked="<<active<<" unmasked="<<inactive<<'\n';
+        require(enabled ? active>0 && !inactive : inactive>0 && !active,
+                "Missing, stale or misrouted automatic HUD mask");
+    }
+}
+
+// At 15 Hz a neural result may arrive between captures. An early redraw
+// must not reset the generator before the next pair can be presented.
+void slowAdaptive(const fs::path& root) {
+    Settings c;
+    c.adaptiveCadence=c.autoCalibrate=true;
+    c.nativeMultiplier=2;
+    c.nativeParallel=true;
+    c.protectHud=true;
+    allowed=1;
+    holdAt=spikeMs=0;
+    period=666667;
+    Studio studio(root,{});
+    studio.update(c,viewport());
+    studio.send(Task::Live);
+    for (int i=1;i<=22;i++) {
+        allowed=i;
+        auto frame=wait(studio,[&](auto s){return s.distinct==uint64_t(i) || !s.nativeError.empty();});
+        require(frame.nativeError.empty(),"Native generation unavailable");
+        Sleep(60);
+    }
+    const auto last=wait(studio,[](auto s){return s.corrected && !s.reused && !s.calibrating;});
+    std::cout<<"slow_adaptive_inputs="<<last.distinct<<" generated="<<last.generated
+             <<" calibrated_fps="<<last.calibratedFps<<'\n';
+    require(last.distinct==22 && last.generated>=12 && last.calibratedFps>0,
+            "Slow adaptive input repeatedly reset native interpolation");
+    bool prior=false;
+    int transitions=0,real=0;
+    for (const auto& f:studio.takeMeasurements()) {
+        require(!f.interrupted && f.presented,"Lost a real frame on the output queue");
+        if (!f.fresh) continue;
+        if (real && prior!=f.corrected) {
+            require(!f.generated,"Interpolated between raw and corrected frames");
+            ++transitions;
+        }
+        prior=f.corrected;
+        ++real;
+    }
+    require(real==22 && transitions,"Incomplete raw-to-corrected sequence");
+}
+void finishPair(const fs::path& root,bool parallel,bool change,bool redraw=false) {
     allowed=5;
     period=333333;
     flipCalls=spikeMs=emptyReads=0;
@@ -43,13 +132,30 @@ void finishPair(const fs::path& root,bool parallel,bool change) {
     wait(s,[](auto x){return inHold.load() || !x.nativeError.empty();});
     require(inHold,"NGX unavailable");
     if (change) c.generationBudgetMs=20;
+    if (redraw) c.gain=.8f;
     s.update(c,v);
     const auto start=emptyReads.load();
+    // While an intermediate owns the output queue, request a repaint of
+    // the same capture. It must not cancel the original real endpoint.
+    if (redraw) {
+        wait(s,[&](auto){return emptyReads>start;});
+        Sleep(100);
+    }
     holdAt=0;
     const auto last=wait(s,[&](auto){return emptyReads>=start+45;});
+    if (redraw) {
+        const auto rows=s.takeMeasurements();
+        std::cout<<"redraw samples="<<rows.size()<<" flips="<<flipCalls<<" generated="<<last.generated<<'\n';
+        require(rows.size()==6 && rows[4].presented && !rows[4].interrupted && rows[4].generated==1 &&
+                rows[5].presented && !rows[5].fresh && !rows[5].generated && flipCalls==7,
+                "Repaint cancelled the real frame of an in-flight pair");
+        return;
+    }
     const auto real=fixture(5);
     require(!last.cuts && last.distinct==5 && last.inferences==5 && last.generated==1 &&
             flipCalls==6 && *displayed.load()==real,"Lost real endpoint or repeated inference");
+    require(last.activeGenerator==FrameGenerator::Nvidia && last.activeMultiplier==2,
+            "Last DLSS-G group not reported as NVIDIA 2x");
     const auto mid=fifth.load();
     require(bool(mid),"No intermediate");
     for (unsigned y=testHeight/4;y<testHeight/2;y++)
@@ -205,16 +311,27 @@ void loop(const fs::path& root) {
 } // namespace
 int wmain(int argc,wchar_t** argv) try {
     SetErrorMode(SEM_NOGPFAULTERRORBOX|SEM_FAILCRITICALERRORS);
-    require(argc==2 || (argc==3 && std::wstring_view(argv[2])==L"--failures"),
-            "pass root with local/streamline-2.14.16 [--failures]");
+    require(argc==2 || (argc==3 && (std::wstring_view(argv[2])==L"--failures" ||
+            std::wstring_view(argv[2])==L"--redraw" || std::wstring_view(argv[2])==L"--automatic")),
+            "pass root with local/streamline-2.14.16 [--failures|--redraw|--automatic]");
     std::cout<<std::unitbuf;
+    if (argc==3 && std::wstring_view(argv[2])==L"--redraw") {
+        finishPair(argv[1],true,false,true);
+        return 0;
+    }
+    if (argc==3 && std::wstring_view(argv[2])==L"--automatic") {
+        for (bool parallel:{false,true}) automaticHud(argv[1],parallel);
+        return 0;
+    }
     if (argc==3) {
         for (bool parallel:{false,true}) partial(argv[1],parallel);
         return 0;
     }
     for (bool parallel:{false,true})
         for (bool change:{false,true}) finishPair(argv[1],parallel,change);
+    finishPair(argv[1],true,false,true);
     for (int stall:{0,80}) recovery(argv[1],stall);
     loop(argv[1]);
+    slowAdaptive(argv[1]);
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

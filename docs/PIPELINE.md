@@ -1,8 +1,16 @@
 # Durées par image et GPU asynchrone · DLSS5IT 1.4
 
+Depuis la version 1.7, le panneau ne relit plus la sortie pour construire un aperçu. La colonne `preview_ms` disparaît des nouveaux exports. Pour comparer des fichiers issus des deux versions, repérer les colonnes par leur nom.
+
+Les nouveaux CSV ajoutent trois colonnes pour [DLSS Super Resolution](SUPER-RESOLUTION.md). `sr_requested` vaut 1 lorsque le profil demande DLSS SR, `sr_active` vaut 1 si la composition utilise une image reconstruite. Filtrer aussi sur `presented` pour compter les envois acceptés. `sr_gpu_ms` mesure l’évaluation sur la file d’affichage. La cellule reste vide si le moteur ne tourne pas ou si une image déjà reconstruite est simplement réaffichée. L’analyse du mouvement, l’estimation de profondeur et les attentes de synchronisation sont à considérer séparément. Éviter d’additionner ce temps au total GPU, qui l’inclut déjà.
+
 [Guide de Direct](STUDIO.md) · [Feuille de route](../ROADMAP.md#version-1-4) · [Mesures sur Gate Run](LATENCE.md) · [Tests](VALIDATION.md#version-1-4)
 
 **Le délai entre l’acquisition et `Present` mesure la partie de la chaîne que contrôle DLSS5IT.** Une texture peut déjà avoir plusieurs millisecondes lorsqu’elle arrive. L’écran et la diffusion à distance ajoutent encore leur propre délai. L’essai ci-dessous montre l’importance de choisir le même point de départ pour comparer deux configurations.
+
+Pour [AMD FSR 3.1 FG](FSR-FG.md), `fsr_requested` indique la demande transmise au moteur après vérification de sa disponibilité au lancement et `fsr_evaluated` le calcul effectif d’une intermédiaire. `fsr_gpu_ms` reste vide en l’absence de mesure. Cette durée inclut l’amorçage éventuel du moteur et la remise en place du HUD. Elle fait partie de `synthesis_ms` et du total GPU. Une échéance dépassée peut encore annuler la présentation. Compter les intermédiaires acceptées avec `generated` sur les lignes FSR, puis compter séparément les réelles avec `presented`.
+
+En génération locale ou FSR sans Optical Flow NVIDIA, deux publications horodatées différemment peuvent contenir exactement les mêmes pixels. Quand la paire est stable, le comparateur GPU écarte les doublons RVB avant l’inférence. Ces répétitions ne produisent pas de ligne. Les statistiques de cadence indiquent donc les images sources conservées. Les compteurs de pertes du système de capture restent indépendants.
 
 ## Lire le panneau
 
@@ -35,7 +43,6 @@ Si une paire interrompue appartient déjà à une série antérieure de la même
 | `capture_ms` | Du début du cycle de lecture à l’acquisition. Exclut l’attente du réveil Windows en amont et le temps déjà passé dans la source. |
 | `prepare_ms`, `final_batch_ms` | De l’acquisition à l’envoi du lot final, puis de cet envoi au début de `Present`. La préparation peut inclure plusieurs passes ou l’envoi d’intermédiaires. |
 | `after_acquire_ms`, `present_ms`, `iteration_ms` | Somme des deux phases précédentes, durée du dernier appel, puis total du cycle incluant la lecture et ce dernier appel. |
-| `preview_ms` | Lecture de l’aperçu après présentation, hors du cycle chronométré. La vue ne calcule ses percentiles que sur les lectures effectuées. |
 | `gpu_ms`, `nr_ms`, `motion_ms`, `depth_ms`, `stability_ms`, `synthesis_ms` | Durée GPU sur la file d’affichage et sous-étapes. En découplé, le modèle et la profondeur appartiennent à la file neuronale et concernent la capture précédente traitée. Les deux files peuvent se recouvrir. Ne pas additionner ces durées pour déduire une latence. Les percentiles neuronaux excluent les cycles sans résultat. |
 | `cpu_fence_ms`, `cpu_in_flight_ms` | Attente CPU des clôtures GPU et travail CPU tenté pendant la soumission différée. Ces intervalles recouvrent le travail GPU. |
 | `shared_age_at_acquire_ms`, `shared_age_before_present_ms` | Depuis l’horodatage du producteur compatible. Cellules vides pour Windows et les horodatages absents, invalides ou incohérents. |

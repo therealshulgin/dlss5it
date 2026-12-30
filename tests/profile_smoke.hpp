@@ -37,6 +37,7 @@ struct ProfileSmoke {
             s.halfRate=i==2;
             s.targetFps=std::array{30,60,120}[i];
             s.mfg=std::array{0,1,6}[i];
+            s.fsr=i!=1;
             s.feedback=i*.5f;
             s.gain=i==2 ? 4.f : .9f;
             s.split=.37f;
@@ -54,6 +55,7 @@ struct ProfileSmoke {
             s.opticalQuality=i==2;
             s.stabilize=i!=1;
             s.protectHud=i==2;
+            s.autoHud=i!=1;
             s.stability=.25f*(i+1);
             s.hudCount=2;
             s.hud[1]={.15f,.7f,.36f,.91f};
@@ -68,14 +70,14 @@ struct ProfileSmoke {
             && a.model.tone==b.model.tone && a.model.structure==b.model.structure
             && a.model.mask==b.model.mask && a.model.style==b.model.style,"Model parameters lost");
         expect(a.feedback==b.feedback && a.gain==b.gain && a.split==b.split && a.scale==b.scale
-            && a.autoScale==b.autoScale && a.halfRate==b.halfRate && a.targetFps==b.targetFps && a.mfg==b.mfg
+            && a.autoScale==b.autoScale && a.halfRate==b.halfRate && a.targetFps==b.targetFps && a.mfg==b.mfg && a.fsr==b.fsr
             && a.comparison==b.comparison && a.referencePass==b.referencePass
             && a.count==b.count && a.livePasses==b.livePasses && a.hz==b.hz
             && a.temporal==b.temporal && a.compareLive==b.compareLive && a.effect==b.effect
             && a.motion==b.motion && a.liveLoop==b.liveLoop && a.liveBeta==b.liveBeta
             && a.optical==b.optical && a.opticalQuality==b.opticalQuality
             && a.stabilize==b.stabilize && a.stability==b.stability
-            && a.protectHud==b.protectHud && a.hudCount==b.hudCount && a.hud==b.hud,
+            && a.autoHud==b.autoHud && a.protectHud==b.protectHud && a.hudCount==b.hudCount && a.hud==b.hud,
             "Pass, feedback or display settings lost");
     }
 

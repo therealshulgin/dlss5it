@@ -27,9 +27,13 @@ struct Settings {
     float split = 0.5f;
     float scale = 1.f;
     bool autoScale = false, halfRate = false;
+    bool superResolution = false;
+    bool preferDuplication = false, adaptiveCadence = false, autoCalibrate = false;
+    bool motionPriority = false;
     bool asyncGpu = false, estimatedDepth = false;
     int targetFps = 60;
     int mfg = 1; // 0 follows monitor refresh, 1 bypasses, 2..6 fixed.
+    bool fsr = false; // Live profiles opt in by default. See Profile and applyGeneratorSelection.
 #ifdef LENS_DLSSG
     // Experimental, session-only. Never encoded as local interpolation in profiles.
     unsigned nativeMultiplier = 1;
@@ -50,6 +54,7 @@ struct Settings {
     bool motion = false, liveLoop = false;
     float liveBeta = .5f;
     bool optical = false, stabilize = false, protectHud = false, opticalQuality = false;
+    bool autoHud = false;
     float stability = .6f;
     unsigned hudCount = 1;
     std::array<HudRegion,maxHudRegions> hud{{{0.f,0.f,1.f,.12f}}};
@@ -78,7 +83,7 @@ struct Viewport {
     HMONITOR display = nullptr;
     RECT rect{};
     bool dragging = false;
-    bool preview = false;
+    bool panelVisible = false; // Show the pass-change badge when controls are hidden.
     HWND target = nullptr;
     uint64_t generation = 0;
     bool paused = false;
@@ -90,7 +95,14 @@ struct Viewport {
     HWND testFocusPeer = nullptr;
     bool testFgPixels=false;
 #endif
+#ifdef LENS_STUDIO_PROBES
+    // Explicit, small fixture comparisons only. No desktop readback in normal Live.
+    bool testReadback = false;
+    bool testAutoHud=false, testHudCrop=false;
+    bool testSample30=false, testPresentation=false;
+#endif
 };
+enum class SrMode { Off, Unavailable, Native, Unsupported, Paused, Active, Failed };
 struct FrameSample {
     uint64_t frame, dropped, tick;
     int64_t presentQpc;
@@ -109,7 +121,7 @@ struct FrameSample {
     // and fence waits overlap them and must not be added to them again.
     uint64_t series=0, submissions=0;
     double captureMs=0, copyMs=0, fenceMs=0, overlapMs=0, depthMs=0;
-    double stabilityMs=0, previewMs=0, afterAcquireMs=0;
+    double stabilityMs=0, afterAcquireMs=0;
     bool fresh=false, presented=false, asyncGpu=false, estimatedDepth=false;
     uint32_t sourceWidth=0, sourceHeight=0;
     uint64_t lossDelta=0;
@@ -120,6 +132,14 @@ struct FrameSample {
     int cancelledGenerated=0;
     // Work on an interrupted pair, without a final Present or a new frame.
     bool interrupted=false;
+    bool desktopDuplication=false, calibrating=false, memoryLimited=false;
+    int neuralStride=1, calibratedFps=0;
+    int correctionPasses=0;
+    bool motionPriority=false;
+    bool srRequested=false, srActive=false;
+    bool fsrRequested=false, fsrEvaluated=false;
+    double fsrMs=0;
+    double srMs=0;
 #ifdef LENS_STUDIO_PROBES
     float sourceChange=-1, sourceActivity=-1;
     bool batchedMotion=false;
@@ -143,21 +163,34 @@ struct TestProbe {
     std::vector<uint8_t> original, displayed;
 };
 #endif
+enum class FrameGenerator { Off, Local, Nvidia, Fsr };
 struct Status {
     Picture original, image;
+    bool srAvailable=false, srActive=false;
+    bool fsrAvailable=false;
+    std::string fsrError;
+    SrMode srMode=SrMode::Off;
+    std::string srError;
+    double srMs=0;
     bool frozen = false, directGpu = false;
+    bool desktopDuplication=false, calibrating=false, memoryLimited=false;
+    int neuralStride=1, calibratedFps=0;
     uint64_t savedAt = 0, exportErrorAt = 0;
     std::string source, message, error, exportError;
     bool showExportError(uint64_t now) const { return !exportError.empty() && now-exportErrorAt<6000; }
     bool sizeBlocked = false;
     bool live = false, running = false, loop = false, busy = false, firstFrame = false;
     int step = 0, oldest = 0, latest = 0, goal = 0;
-    int livePasses = 0; // Passes per chain, 0 for bypass. See corrected for detached output.
+    int livePasses = 0; // Requested pass count, 0 for bypass.
+    int correctionPasses = 0; // Actual passes on the displayed detached correction.
+    int suggestedPasses = 0; // Consecutive expired results, advisory only.
     int passesDone = 0, passesTarget = 0; // Progress within a slow frame.
     unsigned width = 0, height = 0;
     double ms = 0, fps = 0, age = 0, postAcquireMs = 0;
     float effectiveScale = 1.f;
     bool scaleLimited = false, reused = false;
+    // Last complete group reported, independent of the requested generator.
+    FrameGenerator activeGenerator = FrameGenerator::Off;
     int activeMultiplier = 1;
     double presentedFps = 0, neuralFps = 0;
     uint64_t generated = 0, inferences = 0;

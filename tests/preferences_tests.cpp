@@ -15,6 +15,58 @@ void reject(Operation operation) {
     throw std::runtime_error("Expected failure");
 }
 
+void generators() {
+    Preferences prefs;
+    auto& s=prefs.current.settings;
+    require(s.fsr && selectedGenerator(s)==FrameGenerator::Fsr &&
+            selectedGenerator(s,false)==FrameGenerator::Off,"FSR is not the default or failed to fall back");
+    for (const auto& p:prefs.profiles)
+        require(p.settings.fsr && p.settings.mfg==1,"Unexpected factory profile");
+    s.generationBudgetMs=20;
+    s.superResolution=true;
+    auto active=s;
+    applyGeneratorSelection(active,false);
+    require(!active.fsr && active.mfg==1 && s.fsr,"Missing FSR leaked or erased preference");
+    selectGenerator(s,FrameGenerator::Off,2,false);
+    require(!s.fsr && !Preferences::decode(prefs.encode()).current.settings.fsr,"Cannot persist Off");
+    selectGenerator(s,FrameGenerator::Fsr,1,false);
+    require(selectedGenerator(s)==FrameGenerator::Off,"Unavailable FSR selected");
+    for (int legacy:{0,2,3,4,5,6}) {
+        auto stale=s;
+        stale.mfg=legacy;
+        require(selectedGenerator(stale)==FrameGenerator::Fsr &&
+                selectedGenerator(stale,false)==FrameGenerator::Off,"Legacy local factor still works in release");
+        applyGeneratorSelection(stale);
+        require(stale.fsr && stale.mfg==1,"Legacy request reached the local renderer");
+    }
+    selectGenerator(s,FrameGenerator::Fsr,1,true);
+    selectGenerator(s,FrameGenerator::Local,2,true);
+    require(s.fsr && s.mfg==1 && s.superResolution,"Local FG selectable in release");
+    active=s;
+    applyGeneratorSelection(active);
+    require(active.fsr && active.mfg==1 && active.generationBudgetMs==20 && active.superResolution,
+            "FSR changed budget, resolution or factor");
+    selectGenerator(s,FrameGenerator::Nvidia,1,true);
+    require(selectedGenerator(s)==FrameGenerator::Fsr,"Unavailable DLSS-G cleared FSR");
+#ifdef LENS_DLSSG
+    selectGenerator(s,FrameGenerator::Nvidia,2,true);
+    require(s.fsr && s.nativeMultiplier==2 && selectedGenerator(s)==FrameGenerator::Nvidia,
+            "NVIDIA did not override FSR");
+    s.nativeParallel=s.nativeAdaptive=true;
+    active=s;
+    applyGeneratorSelection(active);
+    require(!active.fsr && active.mfg==1 && active.nativeMultiplier==2 && active.nativeAdaptive &&
+            active.nativeParallel,"Concurrent FSR while NVIDIA active");
+    require(selectedGenerator(Preferences::decode(prefs.encode()).current.settings)==FrameGenerator::Fsr,
+            "NVIDIA session changed the saved FSR choice");
+    selectGenerator(s,FrameGenerator::Fsr,2,true);
+    active=s;
+    applyGeneratorSelection(active);
+    require(active.fsr && active.nativeMultiplier==1 && !active.nativeParallel && !active.nativeAdaptive &&
+            active.mfg==1,"Worker received concurrent generators");
+#endif
+}
+
 void indicators() {
     Settings settings;
     Status s;
@@ -54,6 +106,7 @@ void indicators() {
 }
 
 int main() try {
+    generators();
     indicators();
     // A suspended full-screen underlay has no first frame, but Back must
     // still work. Lock and Freeze keep their own readiness requirements.
@@ -113,10 +166,12 @@ int main() try {
             config.shortcut==Shortcut{} && config.indicator==Indicator::Right && !config.showEffect && !config.metrics &&
             config.profiles[1].settings.livePasses==10 && config.profiles[2].extended,"Factory settings");
     const auto defaultPerformance=[](const Settings& s) {
-        return !s.autoScale && s.targetFps==60 && !s.halfRate && s.mfg==1 &&
-               !s.decoupled && s.generationBudgetMs==0;
+        return !s.autoScale && s.targetFps==60 && !s.halfRate && s.mfg==1 && s.fsr &&
+               !s.decoupled && s.generationBudgetMs==0 &&
+               !s.preferDuplication && !s.adaptiveCadence && !s.autoCalibrate && !s.motionPriority &&
+               !s.superResolution && !s.autoHud;
     };
-    require(defaultPerformance(config.current.settings),"Performance controls default off");
+    require(defaultPerformance(config.current.settings),"Unexpected default performance settings");
     config.save(path);
     require(Preferences::load(path).english,"English saved");
     config.english = false;
@@ -144,23 +199,31 @@ int main() try {
     s.asyncGpu=s.estimatedDepth=true;
     s.decoupled=true;
     s.generationBudgetMs=20;
+    s.preferDuplication=s.adaptiveCadence=s.autoCalibrate=true;
+    s.motionPriority=true;
+    s.superResolution=true;
+    s.fsr=true;
     s.comparison.view=CompareView::Difference;
     s.comparison.amplify=16.f;
     s.comparison.zoom=16.f;
     s.comparison.centerX=0.f;
     s.comparison.centerY=1.f;
     s.referencePass=99;
-    s.optical = s.opticalQuality = s.stabilize = s.protectHud = true;
+    s.optical = s.opticalQuality = s.stabilize = s.protectHud = s.autoHud = true;
     s.stability=.35f;
     s.hudCount=4;
     s.hud={{{0,0,.2f,.2f},{.8f,0,1,.2f},{.1f,.88f,.4f,1},{.55f,.81f,.99f,.97f}}};
     config.profiles[2] = config.current;
+    config.profiles[2].settings.autoHud = false;
+    config.profiles[1].settings.autoHud = true;
     config.profiles[1].settings.scale = .125f;
     config.profiles[1].settings.targetFps = 30;
     config.profiles[1].settings.halfRate = true;
     config.profiles[1].settings.mfg = 0;
     config.profiles[1].settings.generationBudgetMs = 8;
+    config.profiles[1].settings.adaptiveCadence = true;
     config.profiles[2].settings.generationBudgetMs = 100;
+    config.profiles[2].settings.adaptiveCadence = false;
     config.profiles[1].settings.comparison.view=CompareView::Pair;
     config.profiles[1].settings.comparison.amplify=1.f;
     config.profiles[1].settings.comparison.zoom=2.125f;
@@ -173,10 +236,22 @@ int main() try {
             loaded.current.settings.autoScale && loaded.current.settings.halfRate &&
             loaded.current.settings.asyncGpu && loaded.current.settings.estimatedDepth &&
             loaded.current.settings.decoupled && loaded.current.settings.generationBudgetMs==20 &&
+            loaded.current.settings.preferDuplication && loaded.current.settings.adaptiveCadence &&
+            loaded.current.settings.autoCalibrate && loaded.current.settings.motionPriority &&
+            loaded.current.settings.superResolution && loaded.profiles[2].settings.superResolution &&
+            loaded.current.settings.fsr && loaded.profiles[2].settings.fsr &&
+            loaded.current.settings.autoHud && loaded.current.settings.protectHud &&
+            loaded.profiles[1].settings.autoHud && !loaded.profiles[1].settings.protectHud &&
+            !loaded.profiles[2].settings.autoHud && loaded.profiles[2].settings.protectHud &&
+            !loaded.profiles[1].settings.superResolution &&
             loaded.current.settings.targetFps==120 && loaded.current.settings.mfg==6 &&
             defaultPerformance(loaded.profiles[0].settings) &&
             loaded.profiles[2].settings.decoupled && loaded.profiles[2].settings.generationBudgetMs==100 &&
+            loaded.profiles[2].settings.preferDuplication && !loaded.profiles[2].settings.adaptiveCadence &&
+            loaded.profiles[2].settings.autoCalibrate && loaded.profiles[2].settings.motionPriority &&
             !loaded.profiles[1].settings.decoupled && loaded.profiles[1].settings.generationBudgetMs==8 &&
+            !loaded.profiles[1].settings.preferDuplication && loaded.profiles[1].settings.adaptiveCadence &&
+            !loaded.profiles[1].settings.autoCalibrate && !loaded.profiles[1].settings.motionPriority &&
             loaded.profiles[1].settings.targetFps==30 && loaded.profiles[1].settings.halfRate &&
             !loaded.profiles[1].settings.autoScale && loaded.profiles[1].settings.mfg==0 &&
             loaded.current.settings.comparison==s.comparison && loaded.current.settings.referencePass==99 &&
@@ -220,8 +295,8 @@ int main() try {
     reject([&]{ loaded.save(path); });
     reject([&]{ Preferences::decode(expected + " x"); });
     reject([&]{ Preferences::decode(expected.substr(0,expected.size()-3)); });
-    reject([&]{ Preferences::decode(std::string(expected).replace(8,1,"9")); });
-    const std::string header="DLSS5IT 8\n2 1 0 0 2 ";
+    reject([&]{ Preferences::decode(std::string(expected).replace(8,2,std::to_string(Preferences::formatVersion+1))); });
+    const std::string header="DLSS5IT 13\n2 1 0 0 2 ";
     require(expected.starts_with(header+"0\n"),"French language marker");
     for (const char* value : {"2","-1","fr",""})
         reject([&]{ Preferences::decode(std::string(expected).replace(header.size(),1,value)); });
@@ -239,7 +314,12 @@ int main() try {
                                 "1 60 1 7 1 1","1 60 1","1 60 1 1 2 0","1 60 1 1 0 -1"})
         reject([&]{ Preferences::decode(std::string(expected).replace(offset+1,controls.size()-2,invalid)); });
     const auto newFields=offset+controls.size();
-    require(expected.substr(newFields,5)=="1 20\n","Decoupling and generation budget");
+    require(expected.substr(newFields,19)=="1 20 1 1 1 1 1 1 1\n","Decoupling, generation budget, SR, FSR and auto HUD controls");
+    for (int field : {11,13,15,17})
+        for (const char* invalid : {"2","-1","x",""})
+            reject([&]{ Preferences::decode(std::string(expected).replace(newFields+field,1,invalid)); });
+    for (const char* invalid : {"2 1 1","1 -1 1","1 1 2","1 1","1 1 x"})
+        reject([&]{ Preferences::decode(std::string(expected).replace(newFields+5,5,invalid)); });
     for (const char* invalid : {"2 20","-1 20","1 -1","1 1","1 7","1 101","1 2147483648","1 bad","1"})
         reject([&]{ Preferences::decode(std::string(expected).replace(newFields,4,invalid)); });
     for (int bad : {-1,1,7,101}) {
@@ -249,6 +329,55 @@ int main() try {
     }
     auto oldFile=expected;
     auto defaults=config;
+    size_t cursor=lineAt+shortcutLine.size();
+    for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
+        const auto end=oldFile.find('\n',cursor);
+        oldFile.erase(end-2,2);
+        cursor=end-1;
+        p->settings.autoHud=false;
+    }
+    oldFile.replace(8,2,"12");
+    require(Preferences::decode(oldFile).encode()==defaults.encode(),
+            "Legacy v12 retains manual regions and FSR without enabling auto HUD");
+    cursor=lineAt+shortcutLine.size();
+    for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
+        const auto end=oldFile.find('\n',cursor);
+        oldFile.erase(end-2,2);
+        cursor=end-1;
+        p->settings.fsr=p->settings.mfg!=1;
+    }
+    oldFile.replace(8,2,"11");
+    const auto v11=Preferences::decode(oldFile);
+    require(v11.encode()==defaults.encode() && v11.current.settings.fsr &&
+            !v11.profiles[0].settings.fsr && v11.profiles[1].settings.fsr && v11.profiles[2].settings.fsr,
+            "Legacy v11 must preserve Off and migrate Auto and 6x to FSR");
+    cursor=lineAt+shortcutLine.size();
+    for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
+        const auto end=oldFile.find('\n',cursor);
+        oldFile.erase(end-2,2);
+        cursor=end-1;
+        p->settings.superResolution=false;
+    }
+    oldFile.replace(8,2,"10");
+    require(Preferences::decode(oldFile).encode()==defaults.encode(),"Legacy v10 keeps bilinear scaling");
+    cursor=oldFile.find(shortcutLine)+shortcutLine.size();
+    for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
+        const auto end=oldFile.find('\n',cursor);
+        oldFile.erase(end-2,2);
+        cursor=end-1;
+        p->settings.motionPriority=false;
+    }
+    oldFile.replace(8,2,"9");
+    require(Preferences::decode(oldFile).encode()==defaults.encode(),"Legacy v9 keeps cadence without changing passes");
+    cursor=oldFile.find(shortcutLine)+shortcutLine.size();
+    for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
+        const auto end=oldFile.find('\n',cursor);
+        oldFile.erase(end-6,6);
+        cursor=end-5;
+        p->settings.preferDuplication=p->settings.adaptiveCadence=p->settings.autoCalibrate=false;
+    }
+    const auto v8=Preferences::decode(std::string(oldFile).replace(8,1,"8"));
+    require(v8.encode()==defaults.encode(),"Legacy v8 retains previous capture, cadence and scale");
     for (const std::string tail : {" 1 20\n"," 0 0\n"," 0 8\n"," 1 100\n"})
         oldFile.erase(oldFile.find(tail),tail.size()-1);
     for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
@@ -257,7 +386,7 @@ int main() try {
     }
     const auto v7=Preferences::decode(std::string(oldFile).replace(8,1,"7"));
     require(v7.encode()==defaults.encode(),"Legacy v7 profiles keep original scheduling");
-    size_t cursor=oldFile.find(shortcutLine)+shortcutLine.size();
+    cursor=oldFile.find(shortcutLine)+shortcutLine.size();
     for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
         const auto end=oldFile.find('\n',cursor);
         oldFile.erase(end-4,4);
@@ -273,9 +402,10 @@ int main() try {
         p->settings.autoScale=p->settings.halfRate=false;
         p->settings.targetFps=60;
         p->settings.mfg=1;
+        p->settings.fsr=true;
     }
     require(v5.encode()==defaults.encode(),"Legacy v5 profiles retain shortcut, indicators and manual rendering");
-    const auto v4=Preferences::decode(oldFile.erase(lineAt,shortcutLine.size()).replace(8,1,"4"));
+    const auto v4=Preferences::decode(oldFile.erase(oldFile.find(shortcutLine),shortcutLine.size()).replace(8,1,"4"));
     defaults.shortcut=Shortcut{};
     defaults.indicator=Indicator::Right;
     defaults.showEffect=defaults.metrics=false;
@@ -337,7 +467,7 @@ int main() try {
     std::ofstream(path,std::ios::binary) << expected << std::string(8192,' ');
     reject([&]{ Preferences::load(path); });
     require(fs::remove(path) && fs::remove(root),"Temporary file cleanup");
-    std::cout << "Preferences OK: v1-v7 migration, decoupled rendering, generation budget, shortcut, indicator, Live comparisons, geometry, malformed data, atomic writes\n";
+    std::cout << "Preferences OK: v1-v12 migration, independent auto HUD, FSR default and fallback, Super Resolution, DXGI, calibration, adaptive cadence, decoupled rendering, generation budget, shortcut, indicator, Live comparisons, geometry, malformed data, atomic writes\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr << "FAIL " << e.what() << '\n';

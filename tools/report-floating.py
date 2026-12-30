@@ -111,12 +111,12 @@ def load(folder):
         require(all(f.source_ms >= 0 and f.age_ms - f.acquire_ms <= f.source_ms + .01
                     and 0 <= f.before_copy_ms <= f.age_ms - f.acquire_ms + .01
                     and f.flip_ms >= 0 and not f.cut and not f.motion_ms for f in sample),
-                f"{passes}× — horodatage absent, incohérent ou mouvement actif")
+                f"{passes}× · horodatage absent, incohérent ou mouvement actif")
         warm, result = lines[2*i+1:2*i+3]
         count = len({f.clip for f in sample})
         require(warm == f"warm config={i} trial=1 passes={passes} temporal=0 motion=0 scale=1" and
                 result.startswith(f"{pixels} ms={DURATION} samples={len(sample)} clip_changes={count} "),
-                f"{passes}× — réglages, durée ou codes vidéo incompatibles avec le journal")
+                f"{passes}× · réglages, durée ou codes vidéo incompatibles avec le journal")
         groups.append((sample, resources))
         if records:
             traces.append(join_trace(sample, resources[0].source, records, video.qpc_hz))
@@ -179,7 +179,7 @@ def main():
                     "résolution, processeur, profils, cadence, présentation, tampons ou instrumentation du lecteur différents")
             profile = current
         except (OSError, ValueError, OverflowError, csv.Error) as exc:
-            parser.error(f"{folder} — {exc}")
+            parser.error(f"{folder} · {exc}")
 
     if pairs:
         if len(pairs) != len(series) or len(args.before) != len(args.after):

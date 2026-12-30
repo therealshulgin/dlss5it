@@ -19,7 +19,7 @@
 #include <utility>
 
 namespace lens {
-// One group in flight. Its three inputs belong to the consumer until take()
+// One group in flight. Its inputs belong to the consumer until take()
 // has observed the final fence. There is no queue of completed real frames.
 class NativeOutput {
     using Clock=SlotTimer::Clock;
@@ -27,7 +27,7 @@ class NativeOutput {
     static double ms(Clock::duration d) { return std::chrono::duration<double,std::milli>(d).count(); }
 public:
     Gpu gpu;
-    struct Surfaces { Texture color, vectors, depth; };
+    struct Surfaces { Texture color, vectors, depth, autoHud; };
     struct Input {
         Surfaces frame;
         std::array<HudRegion,maxHudRegions> hud{};
@@ -251,7 +251,7 @@ private:
             ID3D12GraphicsCommandList* batch=nullptr;
             auto* image=fg.interpolate(frame.color.Get(),frame.vectors.Get(),frame.depth.Get(),
                                        plan.factor,index,seed,&gpu,seed ? nullptr : &batch,
-                                       std::span<const HudRegion>(in.hud.data(),in.hudCount));
+                                       std::span<const HudRegion>(in.hud.data(),in.hudCount),frame.autoHud.Get());
             if (seed) continue;
             copy(image,index,batch);
             const auto cost=ms(Clock::now()-before);

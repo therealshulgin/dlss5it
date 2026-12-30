@@ -4,6 +4,8 @@ Lire [la mémoire de travail](MEMORY.md) pour retrouver la révision, les essais
 
 ## Choix de produit
 
+- Dans tous les README et les textes d’interface, en français et en anglais, éviter le tiret cadratin (U+2014). Préférer une phrase courte, une virgule ou un point.
+
 - Garder **Direct / Live** comme point d’entrée pour la fenêtre flottante, le suivi d’une fenêtre et le plein écran. Les expériences, la comparaison et les passes restent dans ce panneau. Conserver les commandes en français et en anglais.
 - L’ouverture de la sortie laisse le panneau accessible. L’utilisateur choisit quand le réduire. La fenêtre flottante active reste au premier plan. Vérifier aussi le comportement en diffusion du bureau.
 - Privilégier les réglages qui fonctionnent d’un jeu à l’autre sans imposer de plafond de FPS dans chaque jeu. Les profils par application restent facultatifs.

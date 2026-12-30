@@ -163,7 +163,7 @@ fg::Community NativeFg::prepareRuntime(const std::filesystem::path& path,const D
     trust.dwProvFlags=WTD_CACHE_ONLY_URL_RETRIEVAL;
     GUID action=WINTRUST_ACTION_GENERIC_VERIFY_V2;
     if (WinVerifyTrust(nullptr,&action,&trust)!=ERROR_SUCCESS)
-        throw Error("Missing or invalid Authenticode signature on nvngx_dlssg.dll",fg::Issue::runtime);
+        throw Error("Missing or invalid Authenticode signature on nvngx_dlssg.dll",fg::Issue::library);
 
     // Optional community integrations are installed by the owner in a separate
     // app folder. Never search a game, the working directory or the system PATH.

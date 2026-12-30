@@ -27,6 +27,7 @@ class NeuralStream {
 public:
     struct Frame {
         Texture raw, result;
+        int passes=0;
         uint64_t serial=0;
         int64_t stamp=0;
         double nrMs=0, depthMs=0, gpuMs=0;
@@ -66,6 +67,7 @@ public:
             if (error_) std::rethrow_exception(error_);
             if (state_!=Idle) throw std::logic_error("Neural slot already in use");
             job_={std::move(spare),settings,w,h,maxW,maxH,passes,epoch_.load()};
+            job_.frame.passes=passes;
             job_.frame.serial=serial;
             job_.frame.stamp=stamp;
             state_=Running;

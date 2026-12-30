@@ -268,13 +268,13 @@ struct FreeVisibility {
             advance(monitorHidden);
             break;
         case monitorHidden:
-            expect(IsIconic(p.window) && !p.lens.view().preview,"Manual minimize kept generating previews");
+            expect(IsIconic(p.window) && !p.lens.view().panelVisible,"Panel still marked visible when minimized");
             p.shortcut(711);
             advance(monitorRestored);
             break;
         case monitorRestored:
             checkFrame(p,false,true);
-            expect(p.lens.view().preview,"Panel preview unavailable");
+            expect(p.lens.view().panelVisible,"Panel visibility not restored");
             p.stopLens();
             advance(finished);
             break;

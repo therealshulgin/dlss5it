@@ -1,9 +1,15 @@
 #include "studio.hpp"
+#ifdef LENS_STUDIO_PROBES
+#include "hud_probe.hpp"
+#endif
 #include "nr_size.hpp"
+#include "live_upscaler.hpp"
+#include "fsr_fg.hpp"
 #include "depth.hpp"
 #include "neural_stream.hpp"
 #include "anchor_motion.hpp"
 #include "frame_costs.hpp"
+#include "neural_policy.hpp"
 #include "synthesis.hpp"
 #include "cadence.hpp"
 #include "../third_party/MFG-Unlocker/cadence_stats.h"
@@ -52,6 +58,10 @@ bool different(const Settings& a, const Settings& b) {
         || a.temporal != b.temporal || a.feedback != b.feedback;
 }
 
+bool useDetached(const Settings& settings) {
+    return settings.decoupled || settings.adaptiveCadence || settings.autoCalibrate;
+}
+
 bool liveChanged(const Settings& a, const Settings& b) {
     return different(a,b) || a.scale != b.scale || a.effect != b.effect || a.livePasses != b.livePasses
 #ifdef LENS_DLSSG
@@ -60,11 +70,16 @@ bool liveChanged(const Settings& a, const Settings& b) {
             (a.nativeMultiplier>1 && a.compareLive!=b.compareLive)))
 #endif
         || a.estimatedDepth!=b.estimatedDepth
-        || (!a.liveLoop && (a.autoScale != b.autoScale || (a.autoScale && a.targetFps != b.targetFps)))
+        || (!a.liveLoop && (a.fsr!=b.fsr || (a.fsr && a.compareLive!=b.compareLive)))
+        || (!a.liveLoop && (a.superResolution!=b.superResolution ||
+            (a.superResolution && a.compareLive!=b.compareLive)))
+        || (!a.liveLoop && (a.autoScale!=b.autoScale || a.autoCalibrate!=b.autoCalibrate ||
+            a.adaptiveCadence!=b.adaptiveCadence || (a.adaptiveCadence && a.motionPriority!=b.motionPriority) ||
+            ((a.autoScale || a.adaptiveCadence) && !a.autoCalibrate && a.targetFps!=b.targetFps)))
         // A loop never runs Half Rate or MFG. Changing presentation while
         // paused must not restart it because of a dormant cadence setting.
         || (!a.liveLoop && (a.halfRate != b.halfRate || a.mfg != b.mfg || a.decoupled!=b.decoupled ||
-            ((a.halfRate || a.mfg!=1 || a.decoupled) && a.compareLive!=b.compareLive)))
+            ((a.halfRate || a.mfg!=1 || useDetached(a)) && a.compareLive!=b.compareLive)))
         || a.motion != b.motion || a.liveLoop != b.liveLoop || a.liveBeta != b.liveBeta
         || a.optical != b.optical || (a.optical && a.opticalQuality!=b.opticalQuality)
         || a.stabilize != b.stabilize || (a.stabilize && a.stability!=b.stability);
@@ -104,13 +119,14 @@ double refreshHz(HWND window) {
 
 } // namespace
 
-// The worker owns the entire capture/compute graph. The UI sees immutable
-// previews and sends commands. No window message handler waits for inference.
+// The worker owns the entire capture/compute graph. The UI reads status
+// and sends commands. No window message handler waits for inference.
 struct Studio::Worker {
     Studio& host;
     Status s;
     Settings config, used;
     Viewport port;
+    const fs::path plugins=host.root_/"local/streamline-2.14.16/bin/x64";
 #ifdef LENS_DLSSG
     // Keep SL alive until both queues, the output and NR session are gone.
     std::string nativeFailure;
@@ -121,7 +137,6 @@ struct Studio::Worker {
         const auto* detail=dynamic_cast<const NativeFg::Error*>(&e);
         issue=detail ? detail->issue : fg::Issue::other;
     }
-    const fs::path plugins=host.root_/"local/streamline-2.14.16/bin/x64";
     fg::Community community;
     std::unique_ptr<NativeFg> startStreamline() {
         try {
@@ -155,7 +170,6 @@ struct Studio::Worker {
     unsigned minimumDimension() const {
         return textures ? TextureFg::minimumDimension : native ? native->minimumDimension() : 0;
     }
-    DepthEstimator nativeDepth{gpu};
     // A proxy queue must always be paired with a proxy swap chain, even in Off.
     unsigned nativeMode=1;
     Clock::time_point nativeDue{};
@@ -166,10 +180,17 @@ struct Studio::Worker {
     Gpu gpu{false};
 #endif
     Blend mixer{gpu};
-    DepthEstimator depth{gpu};
+#ifdef LENS_STUDIO_PROBES
+    HudProbe hudProbe;
+    FrameSample flipProbe{};
+    Clock::time_point probeMid{};
+#endif
+    DepthEstimator depth{gpu}, outputDepth{gpu};
     Motion motion{gpu};
     Stabilizer stabilizer{gpu};
     AdaptiveScale adaptive;
+    NeuralPolicy policy;
+    Clock::time_point checkMemoryAfter{};
     Synthesis synthesis{gpu};
     Texture neuralInput, reprojected;
     Texture previousOutput, intermediate;
@@ -190,16 +211,37 @@ struct Studio::Worker {
     FrameCosts costs;
     bool single = false;
     std::ofstream log, modelLog;
+    std::unique_ptr<FsrFg> fsr;
+    std::string fsrError;
+    double fsrMs=0;
+    bool fsrEvaluated=false;
+
+    void failFsr(const std::exception& e) {
+        if (FAILED(gpu.device()->GetDeviceRemovedReason())) throw;
+        fsrError=e.what();
+        log<<"fsr.failure "<<fsrError<<'\n';
+    }
+    void releaseFsr() {
+        if (!fsr) return;
+        try { fsr->clear(); fsrError.clear(); }
+        catch (const std::exception& e) { failFsr(e); fsr.reset(); }
+    }
     fs::path cache;
     std::unique_ptr<ModelFile> file;
     std::unique_ptr<Engine> nr;
     std::unique_ptr<NeuralStream> neural;
     NeuralStream::Frame anchor, spare;
+    // Release SR parameters before either owner of the NR session shuts
+    // down the device-wide NGX context, also during stack unwinding.
+    LiveUpscaler upscaler{gpu,log};
     AnchorMotion anchorMotion{gpu};
     void invalidateAnchor() {
         if (neural) neural->invalidate();
         anchor.serial=0;
         s.decoupled=s.corrected=false;
+        s.correctionPasses=0;
+        s.suggestedPasses=0;
+        policy.clearSuggestion();
         s.correctionAgeMs=0;
     }
     void stopNeural(bool keepSession=false) {
@@ -233,12 +275,15 @@ struct Studio::Worker {
 #endif
     HMONITOR display = nullptr;
     HWND targetWindow = nullptr;
-    bool preferDirect = true;
+    bool preferDirect = true, preferDuplication = false;
+    const char* inputName() const {
+        return s.directGpu ? "shared-gpu" : s.desktopDuplication ? "dxgi" : "windows";
+    }
     uint64_t generation = 0;
     RECT last{};
-    Texture monitor, reference;
+    Texture reference;
     int cachedPass = 0;
-    bool resetLive = true, redraw = false, previewPending = false;
+    bool resetLive = true, redraw = false;
     int64_t lastTime = 0;
     uint64_t lastContent = 0;
     void forgetInput(bool keepLastRun=false,const char* message="Reconnexion à la source…") {
@@ -246,8 +291,19 @@ struct Studio::Worker {
         if (stage) pauseNative();
 #endif
         invalidateAnchor();
+        upscaler.invalidate();
+        s.srActive=false;
+        s.srMs=0;
+        s.srMode=SrMode::Off;
+        upscaler.publish(s);
         lastTime=0;
         lastContent=0;
+        s.desktopDuplication=grab && grab->desktopDuplication();
+        s.calibrating=s.memoryLimited=false;
+        s.calibratedFps=0;
+        s.neuralStride=1;
+        policy={};
+        refreshAfter=checkMemoryAfter={};
         retryPresentAt={};
         presentRetries=0;
         s.presentRejected=false;
@@ -255,7 +311,6 @@ struct Studio::Worker {
             // Hide the previous source immediately, including while waiting
             // for the first frame. Preserve the benchmark reader's queue.
             badgeUntil={};
-            previewPending=false;
             s.generation=port.generation;
             s.firstFrame=s.reused=s.hasVectors=s.stabilized=s.optical=false;
             s.image.reset();
@@ -264,17 +319,17 @@ struct Studio::Worker {
             s.ms=s.age=s.postAcquireMs=s.frameMs=s.gpuMs=s.p95=0;
             s.motionMs=s.stabilityMs=0;
             s.sizeBlocked=s.scaleLimited=false;
-            s.activeMultiplier=1;
+            reportGeneration();
             resetRates();
             s.message=message;
-            // Atomically retire the preview and the series. A new target can
+            // Atomically retire the source status and series. A new target can
             // remain silent indefinitely, so the loop may skip publish().
             std::scoped_lock lock(host.mutex_);
             host.firstSourceSeries_=++host.series_;
             host.state_=s;
         }
     }
-    Clock::time_point stats{}, mini{}, badgeUntil{};
+    Clock::time_point stats{}, badgeUntil{};
     unsigned sampled = 0, sampledNeural = 0, sampledPresents = 0;
 
     void resetRates() {
@@ -301,13 +356,19 @@ struct Studio::Worker {
         lastSubmission=now;
     }
 
+    void reportGeneration(FrameGenerator engine=FrameGenerator::Off,unsigned factor=1) {
+        s.activeMultiplier=int(factor);
+        s.activeGenerator=factor>1 ? engine : FrameGenerator::Off;
+    }
+
     void clearPair() {
+        if (fsr) fsr->invalidate();
         previousOutput.Reset();
         intermediate.Reset();
         cadence={};
         submissionIntervals={};
         lastSubmission=refreshAfter={};
-        s.activeMultiplier=1;
+        reportGeneration();
     }
 
 #ifdef LENS_STUDIO_PROBES
@@ -341,9 +402,21 @@ struct Studio::Worker {
         (void)previous;
         (void)name;
 #endif
+        // The legacy Streamline focus probe owns its own NGX instance.
+        if (host.fgPath_==FgPath::textures) upscaler.init(plugins,cache/"sr");
+        try {
+            fsr=std::make_unique<FsrFg>(gpu,host.root_);
+            log<<"fsr.available=1\n";
+        } catch (const std::exception& e) {
+            fsrError=e.what();
+            log<<"fsr.unavailable "<<fsrError<<'\n';
+        }
     }
 
     void publish() {
+        upscaler.publish(s);
+        s.fsrAvailable=bool(fsr);
+        s.fsrError=fsrError;
 #ifdef LENS_DLSSG
         s.nativeReady=true;
         s.nativeIssue=issue;
@@ -414,7 +487,7 @@ struct Studio::Worker {
         sample.completedMs=ms((r.presented ? r.ended : Clock::now()).time_since_epoch());
         if (!r.presented) {
             sample.interrupted=true;
-            s.activeMultiplier=1;
+            reportGeneration();
             s.nativeLast=0;
             if (r.failure) ++s.nativeInvalid;
             else if (!r.cancelled) {
@@ -429,7 +502,7 @@ struct Studio::Worker {
             sample.flipMs=ms(r.ended-r.flip);
             sample.age=sample.acquireMs+sample.afterAcquireMs;
             s.nativeLast=1+r.generated;
-            s.activeMultiplier=int(s.nativeLast);
+            reportGeneration(FrameGenerator::Nvidia,s.nativeLast);
             s.nativeExact+=(s.nativeLast==nativeMode);
             ++s.nativeFrames;
             s.presentRejected=false;
@@ -460,7 +533,7 @@ struct Studio::Worker {
             (void)nextAcquired; (void)nextReady;
 #endif
         }
-        costs.complete(s,adaptive,sample,r.gpuMs,pending.scaleInterval,pending.resetStats);
+        account(sample,r.gpuMs,pending.scaleInterval,pending.resetStats);
         record(sample,pending.changed);
         if (r.failure) std::rethrow_exception(r.failure);
     }
@@ -491,6 +564,7 @@ struct Studio::Worker {
             nativeMode=1;
         }
         s.nativeLast=0;
+        if (s.activeGenerator==FrameGenerator::Nvidia) reportGeneration();
         nativeDue={};
     }
     void releaseGeneration() {
@@ -502,7 +576,7 @@ struct Studio::Worker {
             }
         }
         available={};
-        nativeDepth.clear();
+        if (!config.superResolution) outputDepth.clear();
     }
 #endif
     void endLive() {
@@ -512,12 +586,27 @@ struct Studio::Worker {
         if (s.nativeFrames) log<<"dlssg.frames="<<s.nativeFrames<<" reported="<<s.nativePresented<<'\n';
 #endif
         if (s.live) log << "live end frames=" << s.frames << '\n';
-        stopNeural();
+        // A detached Engine owns NGX on this same device. Destroying it
+        // here used to invalidate SR, including its parameter map, before
+        // we could release SR. Join and return NR to the display queue,
+        // keeping the session warm just like a synchronous close.
+        try { stopNeural(true); }
+        catch (const std::exception& e) {
+            // restore() has joined the producer. On queue/device failure
+            // retain its ownership until all display features are released.
+            log<<"neural.restore "<<e.what()<<'\n';
+        }
+        upscaler.clear();
+        if (neural) stopNeural();
+        releaseFsr();
+        synthesis.releasePair();
+        outputDepth.clear();
         if (nr) nr->setDepth(nullptr);
         depth.clear();
         grab.reset();
         motion.clear();
         stabilizer.clear();
+        mixer.clearAutoHud();
 #ifdef LENS_OPTICAL
         optical.clear();
 #endif
@@ -532,7 +621,6 @@ struct Studio::Worker {
         display = nullptr;
         targetWindow = nullptr;
         generation = 0;
-        monitor.Reset();
         neuralInput.Reset();
         reprojected.Reset();
         clearPair();
@@ -541,7 +629,6 @@ struct Studio::Worker {
         resetLive = true;
         forgetInput(true);
         badgeUntil = {};
-        previewPending = false;
 #ifdef LENS_STUDIO_PROBES
         {
             std::scoped_lock lock(host.mutex_);
@@ -576,6 +663,7 @@ struct Studio::Worker {
         return host.quit_ || view.dragging || view.window != expected.window || view.display != expected.display
             || view.target != expected.target || view.paused || view.generation != expected.generation
             || (expected.target && view.preferDirect!=expected.preferDirect)
+            || (!expected.target && pending.preferDuplication!=options.preferDuplication)
             || (!expected.target && !EqualRect(&view.rect,&expected.rect)) || liveChanged(pending,options)
             // Native groups own a snapshot of their budget. A slider edit
             // applies to the next group, even during an intermediate flip.
@@ -623,7 +711,7 @@ struct Studio::Worker {
         for (unsigned index=1;index<nativeMode;++index) {
             if (interrupted()) return false;
             auto* frame=textures->interpolate(target,vectors,map,nativeMode,index,seed,
-                                              nullptr,nullptr,config.regions());
+                                              nullptr,nullptr,config.regions(),mixer.autoHudState());
             if (seed) continue;
             auto* copy=gpu.begin();
 #ifdef LENS_STUDIO_PROBES
@@ -645,46 +733,100 @@ struct Studio::Worker {
     }
 #endif
 
+    // Keep only the presentation itself on the deadline. The final GPU
+    // copy can run during the FSR interval, without delaying a fresh input.
+    bool yieldToInput(Clock::time_point limit) {
+#ifdef LENS_STUDIO_PROBES
+        // A controlled 30 Hz input on a 60 Hz desktop intentionally ignores
+        // the intervening update. Keep the configured latency deadline.
+        if (port.testSample30 && ageMs(grab->time100ns())<25.) return Clock::now()>=limit;
+#endif
+        return Clock::now()>=limit || ((s.decoupled || config.generationBudgetMs>0) && grab->framePending());
+    }
+
+    bool waitBetween(Clock::time_point deadline,Clock::time_point limit) {
+        const bool preempt=s.decoupled || config.generationBudgetMs>0;
+        while (Clock::now()<deadline) {
+            if (yieldToInput(limit) || interrupted()) return false;
+            slotTimer.waitUntil(std::min({deadline,limit,Clock::now()+(preempt ? 2ms : 50ms)}));
+        }
+        return !yieldToInput(limit);
+    }
+
     // Both endpoints have finished rendering. Pace the intermediate frames
     // here on the worker, never on the panel thread or the game's thread.
     bool presentBetween(ID3D12Resource* target,ID3D12Resource* vectors,Cadence::Plan plan,
-                        int& generated,double& synthesisMs,Clock::time_point limit) {
-        resizeTexture(gpu,intermediate,s.presentedWidth,s.presentedHeight,rgba);
+                        int& generated,double& synthesisMs,Clock::time_point limit,
+                        ID3D12Resource* fsrDepth,double intervalMs,Clock::time_point& realDue) {
+        if (!fsrDepth) resizeTexture(gpu,intermediate,s.presentedWidth,s.presentedHeight,rgba);
         const auto start=Clock::now();
         const auto spacing=std::chrono::ceil<Clock::duration>(
             std::chrono::duration<double,std::milli>(plan.spacingMs));
         const auto before=gpu.elapsedMs();
-        const bool preempt=s.decoupled || config.generationBudgetMs>0;
-        const auto yield=[&] {
-            return Clock::now()>=limit || (preempt && grab->framePending());
-        };
-        auto waitSlot=[&](Clock::time_point deadline) {
-            // Short interruptible waits only when latency control is enabled.
-            while (Clock::now()<deadline) {
-                if (yield() || interrupted()) return false;
-                slotTimer.waitUntil(std::min({deadline,limit,Clock::now()+(preempt ? 2ms : 50ms)}));
-            }
-            return !yield();
-        };
+        const auto previousReal=lastSubmission;
         bool complete=true;
         for (int i=1;i<plan.frames;i++) {
             if (interrupted()) return false;
             const auto deadline=start+spacing*(i-1);
-            if (yield() || deadline+spacing>limit) { complete=false; break; }
+            if (deadline+spacing>limit || yieldToInput(limit)) { complete=false; break; }
             if (Clock::now()>=deadline+spacing) continue;
-            synthesis.interpolate(previousOutput.Get(),target,vectors,intermediate.Get(),
-                                  float(i)/float(plan.frames),config.regions());
-            output->copy(gpu.begin(),intermediate.Get());
-            if (!waitSlot(deadline)) { complete=false; break; }
+            auto* midpoint=intermediate.Get();
+            if (fsrDepth) {
+                try {
+                    const auto begin=gpu.elapsedMs();
+                    midpoint=fsr->interpolate(previousOutput.Get(),target,vectors,fsrDepth,intervalMs,config.regions(),
+                                              config.autoHud ? &mixer : nullptr);
+                    fsrMs=gpu.elapsedMs()-begin;
+                    fsrEvaluated=true;
+                } catch (const std::exception& e) {
+                    if (FAILED(gpu.device()->GetDeviceRemovedReason())) throw;
+                    releaseFsr();
+                    failFsr(e);
+                    complete=false;
+                    break; // Always keep the real endpoint available.
+                }
+            } else {
+                synthesis.interpolate(previousOutput.Get(),target,vectors,midpoint,
+                                      float(i)/float(plan.frames),config.regions(),generated>0);
+            }
+            auto* copy=gpu.begin();
+#if defined(LENS_STUDIO_PROBES) && defined(LENS_DLSSG)
+            if (fsrDepth && port.testFgPixels) {
+                fgPixels.record(gpu,copy,previousOutput.Get(),0);
+                fgPixels.record(gpu,copy,midpoint,1);
+                fgPixels.record(gpu,copy,target,2);
+            }
+#endif
+            output->copy(copy,midpoint);
+            if (!waitBetween(deadline,limit)) { complete=false; break; }
             if (interrupted()) return false;
             if (Clock::now()>=deadline+spacing) continue;
+#ifdef LENS_STUDIO_PROBES
+            if (port.testPresentation) {
+                flipProbe.nativeObservedBeforeMid=output->observedId(&flipProbe.nativeRefreshBeforeMid);
+                probeMid=Clock::now();
+            }
+#endif
             if (!output->flip()) { complete=false; break; }
+#ifdef LENS_STUDIO_PROBES
+            if (port.testPresentation) flipProbe.nativeMidId=output->lastPresentId();
+#endif
             submitted(true);
             ++generated;
             ++s.generated;
         }
         synthesisMs+=gpu.elapsedMs()-before;
-        if (complete && generated) waitSlot(start+spacing*(plan.frames-1));
+        if (complete && generated) {
+            const auto nominal=start+spacing*(plan.frames-1);
+            if (!fsrDepth) waitBetween(nominal,limit);
+            else {
+                realDue=nominal;
+                // If this midpoint came late, recover at most a quarter
+                // slot. Never extend the deadline or build up phase debt.
+                if (previousReal!=Clock::time_point{} && s.activeMultiplier==2)
+                    realDue=std::min(nominal,std::max(previousReal+spacing*2,lastSubmission+spacing*3/4));
+            }
+        }
         return !interrupted();
     }
 
@@ -758,14 +900,36 @@ struct Studio::Worker {
         return true;
     }
 
-    void readPreview(unsigned w,unsigned h) {
-        const float scale = std::min({1.f, 640.f / float(w), 420.f / float(h)});
-        resizeTexture(gpu,monitor,std::max(1u,unsigned(w*scale)),std::max(1u,unsigned(h*scale)),rgba);
-        auto* target=output->target(w,h);
-        mixer.mix(target,target,monitor.Get(),0.f);
-        s.image=pixels(monitor.Get());
-        mini=Clock::now()+250ms;
-        previewPending=false;
+    void annotate(FrameSample& sample) const {
+        sample.desktopDuplication=s.desktopDuplication;
+        sample.calibratedFps=s.calibratedFps;
+        sample.neuralStride=s.neuralStride;
+        sample.motionPriority=s.decoupled && config.adaptiveCadence && config.motionPriority;
+        sample.correctionPasses=s.corrected ? s.correctionPasses : 0;
+        sample.calibrating=s.calibrating;
+        sample.memoryLimited=s.memoryLimited;
+        sample.srRequested=config.superResolution;
+        sample.srActive=s.srActive;
+        sample.srMs=s.srMs;
+        sample.fsrRequested=config.fsr;
+        sample.fsrEvaluated=fsrEvaluated;
+        sample.fsrMs=fsrMs;
+    }
+
+    void account(FrameSample& sample,double outputMs,double interval,bool reset) {
+        // Pipeline depth is one group. Drain the previous group before
+        // resetting this policy for a new source, target or setting.
+        const bool automatic=sample.decoupled && (sample.calibratedFps || config.adaptiveCadence);
+        costs.complete(s,adaptive,sample,outputMs,automatic ? 0. : interval,reset);
+        if (automatic && sample.presented && !sample.interrupted) {
+            // Estimate the full chain for the controller. Otherwise the next
+            // sample would increase the pass count because we just reduced it.
+            // Diagnostics always keep the real completed passes and GPU time.
+            const double fullMs=sample.evaluations>0 ?
+                sample.neuralQueueMs*sample.passes/sample.evaluations : 0.;
+            if (interval>0) policy.sample(sample.gpuMs,fullMs,interval,adaptive);
+            else if (!sample.fresh && !reset) policy.idleCompletion(fullMs);
+        }
     }
 
     void record(FrameSample& sample,bool changedSeries) {
@@ -811,7 +975,7 @@ struct Studio::Worker {
     // Display the latest capture even while a long NR chain is running.
     // Never use an adjacent-frame field to move an older correction.
     ID3D12Resource* detachedResult(ID3D12Resource* raw,uint64_t serial,int64_t stamp,
-                                  const MotionResult& adjacent,bool update,bool& cut,double& synthesisMs) {
+                                  const MotionResult& adjacent,bool update,MotionResult& drift,double& synthesisMs) {
         s.corrected=s.reused=false;
         s.correctionAgeMs=0;
         ID3D12Resource* result=nullptr;
@@ -819,18 +983,18 @@ struct Studio::Worker {
             result=anchor.result.Get();
         } else if (anchor.serial) {
             const double age=double(stamp-anchor.stamp)/10000.;
-            if (age>0 && age<=150) {
-                const auto pair=anchorMotion.analyze(anchor.raw.Get(),raw,s.width,s.height,
-                                                     config.optical,config.opticalQuality);
-                s.motionMs+=pair.ms;
-                if (pair.cut) {
-                    if (!cut) ++s.cuts;
-                    cut=true;
-                } else if (pair.vectors) {
+            if (age>0 && age<=NeuralPolicy::validAgeMs) {
+                drift=anchorMotion.analyze(anchor.raw.Get(),raw,s.width,s.height,
+                                           config.optical,config.opticalQuality);
+                s.motionMs+=drift.ms;
+                // A stale correction can diverge during a continuous pan.
+                // Discard it without counting a cut between adjacent inputs.
+                if (!drift.cut && drift.vectors) {
                     s.hasVectors=true;
                     resizeTexture(gpu,reprojected,s.width,s.height,colorFormat);
                     const double before=gpu.elapsedMs();
-                    synthesis.reuse(anchor.raw.Get(),anchor.result.Get(),raw,pair.vectors,reprojected.Get());
+                    synthesis.reuse(anchor.raw.Get(),anchor.result.Get(),raw,drift.vectors,reprojected.Get(),
+                                    Synthesis::Reuse::Detached);
                     synthesisMs+=gpu.elapsedMs()-before;
                     s.reused=true;
                     s.correctionAgeMs=age;
@@ -844,6 +1008,7 @@ struct Studio::Worker {
             return raw;
         }
         s.corrected=true;
+        s.correctionPasses=anchor.passes;
         if (!config.stabilize) return result;
         if (update || !stabilizer.output()) {
             const auto before=gpu.elapsedMs();
@@ -894,17 +1059,21 @@ struct Studio::Worker {
                 return;
         }
         if ((!port.target && !port.display) || Clock::now()<retryAfter) return;
-        const bool changedInput=port.target && port.preferDirect!=preferDirect;
+        const bool requestDuplication=!port.target && !port.streaming && config.preferDuplication;
+        const bool changedInput=port.target ? port.preferDirect!=preferDirect : requestDuplication!=preferDuplication;
         if (!grab || display != port.display || targetWindow != port.target || generation != port.generation || changedInput) {
             const bool cropWindow=port.streaming && port.display;
-            // A new crop on the same window can reuse its last GPU frame,
-            // even if the application has stopped repainting (e.g. a photo).
-            if (!cropWindow || !grab || display!=port.display || targetWindow!=port.target || changedInput) {
+            // A new crop can reuse the retained source even on a static
+            // desktop. Keep the existing session (including a WGC fallback)
+            // across move/resize and fullscreen changes on the same monitor.
+            const bool recrop=cropWindow || (!port.target && port.display);
+            if (!recrop || !grab || display!=port.display || targetWindow!=port.target || changedInput) {
                 grab.reset();
                 preferDirect=port.preferDirect;
+                preferDuplication=requestDuplication;
                 try {
                     if (port.target) grab = std::make_unique<Capture>(bridge,port.target,cropWindow,preferDirect);
-                    else grab = std::make_unique<Capture>(bridge,port.display);
+                    else grab = std::make_unique<Capture>(bridge,port.display,requestDuplication);
                 } catch (const std::exception& e) {
                     if (!recover(e)) throw;
                     return;
@@ -922,7 +1091,7 @@ struct Studio::Worker {
             forgetInput();
             log << (targetWindow ? "window" : "monitor") << " capture " << port.rect.right-port.rect.left
                 << 'x' << port.rect.bottom-port.rect.top << " generation=" << generation
-                << " input=" << (s.directGpu ? "shared-gpu" : "windows") << '\n';
+                << " input=" << inputName() << " dxgi_requested=" << requestDuplication << '\n';
         }
         const RECT box = port.rect;
         const auto w = unsigned(box.right - box.left), h = unsigned(box.bottom - box.top);
@@ -931,7 +1100,7 @@ struct Studio::Worker {
         if (changed) s.frozen = false;
         // A presentation change must not step a held loop. Retain the last
         // reference until the next evaluation, even when temporarily hidden.
-        const auto capacity=workingSize(w,h,config.scale);
+        auto capacity=workingSize(w,h,config.scale);
         const bool blocked=config.effect && capacity.blocked();
         const bool effect=config.effect && !blocked;
         if (effect && config.reference() && config.reference()!=cachedPass) resetLive=true;
@@ -939,17 +1108,25 @@ struct Studio::Worker {
         const bool countChanged = passes != s.livePasses;
         const bool resized = w!=s.presentedWidth || h!=s.presentedHeight;
         if ((changed && !port.target) || resized || countChanged || liveChanged(config,used)) resetLive = true;
-        if (badgeUntil != Clock::time_point{} && (Clock::now() >= badgeUntil || port.preview || !passes)) {
+        if (badgeUntil != Clock::time_point{} && (Clock::now() >= badgeUntil || port.panelVisible || !passes)) {
             badgeUntil = {};
             redraw = true;
         }
         const bool loop = config.liveLoop && passes;
         if (effect && !loop && !s.frozen && !config.compareLive &&
-            (config.mfg!=1 || config.halfRate || config.decoupled))
+            (config.mfg!=1 || config.halfRate || useDetached(config)))
             synthesis.prepare();
         if (!loop) single=false;
         // A temporary size fallback must not resume a user-paused loop.
         if (!config.liveLoop || !config.effect) s.loopPaused=false;
+#ifdef LENS_STUDIO_PROBES
+        // Test the same game and real capture timestamps with a slower
+        // input. Never touch the game's settings or sleep after acquisition.
+        if (port.testSample30 && !resetLive && lastTime && ageMs(lastTime)<30.) {
+            slotTimer.waitUntil(Clock::now()+1ms);
+            return;
+        }
+#endif
         const auto start=Clock::now();
 #ifdef LENS_DLSSG
         const bool fixedPair=config.nativeParallel && !config.nativeAdaptive && config.nativeMultiplier==2;
@@ -988,18 +1165,35 @@ struct Studio::Worker {
                 return;
             }
             syncDropped();
-            const bool switched=s.directGpu!=grab->directGpu();
+#ifdef LENS_STUDIO_PROBES
+            if (port.testSample30 && !resetLive && grab->time100ns()>lastTime &&
+                grab->time100ns()-lastTime<250000) return;
+#endif
+            const bool switched=s.directGpu!=grab->directGpu() ||
+                                s.desktopDuplication!=grab->desktopDuplication();
             if (switched) {
                 s.frozen=false;
                 s.directGpu=grab->directGpu();
                 resetLive=true;
                 forgetInput();
-                log << "input=" << (s.directGpu ? "shared-gpu" : "windows") << '\n';
+                log << "input=" << inputName() << '\n';
             }
         }
         // A still source need not emit a second frame when its NR result arrives.
-        const bool completion=neural && s.decoupled && neural->ready() &&
-            start-lastSourceAt>=(config.mfg==1 ? 40ms : 150ms);
+        // A deliberately skipped input may be the last one before a pause.
+        // Submit it once after the quiet period even when no job is pending.
+        // A redraw resets the interpolation pair. Leave room for slow
+        // sources (e.g. 15 Hz) on both local and NVIDIA frame generation.
+        bool generating=config.mfg!=1 || config.fsr;
+#ifdef LENS_DLSSG
+        generating=generating || config.nativeMultiplier>1;
+#endif
+        const bool partial=s.corrected && s.correctionPasses<passes;
+        const bool stillQuiet=start-lastSourceAt>=(generating ? 150ms : 120ms);
+        const bool settle=neural && s.decoupled && (policy.deferred() || partial) && !fresh &&
+                          neural->idle() && (partial ? stillQuiet : start-lastSourceAt>=(generating ? 150ms : 80ms));
+        const bool completion=settle || (neural && s.decoupled && neural->ready() &&
+            start-lastSourceAt>=(generating ? 150ms : 40ms));
         // A still source need not publish again. Redraw its retained result
         // through the normal path without advancing NR or sleeping the worker.
         if (!fresh && !resetLive && !changed && lastContent &&
@@ -1011,11 +1205,6 @@ struct Studio::Worker {
                 publish();
             }
 #endif
-            if (!s.presentRejected && previewPending && port.preview && !changed && !resetLive &&
-                Clock::now()>=mini && output && s.firstFrame) {
-                readPreview(w,h);
-                publish();
-            }
             if (start-stats>=1s && (s.fps || sampled || s.presentedFps || sampledPresents)) {
                 publishRates(start);
                 publish();
@@ -1032,23 +1221,31 @@ struct Studio::Worker {
             liveChanged(config,used) || config.asyncGpu!=used.asyncGpu ||
             config.compareLive!=used.compareLive || config.gain!=used.gain ||
             config.generationBudgetMs!=used.generationBudgetMs ||
-            config.protectHud!=used.protectHud || config.hud!=used.hud || config.hudCount!=used.hudCount;
+            config.autoHud!=used.autoHud || config.protectHud!=used.protectHud ||
+            config.hud!=used.hud || config.hudCount!=used.hudCount;
         // WGC can replace the pixels of a frame without changing its time.
         // A translation alone leaves the serial intact. Neither adds to FPS.
         const bool newInput = distinct || content!=lastContent;
+#ifdef LENS_DLSSG
+        // A late correction or a gain/HUD repaint is not a new source.
+        // Finish the queued real endpoint before the redraw suspends FG.
+        // The output worker still checks for a stop, freeze or source change.
+        if (!newInput && !resetLive && stage && stage->pending()) collectOutput();
+#endif
         const double acquired = ageMs(stamp);
         const auto acquiredAt=Clock::now();
-        if (newInput) lastSourceAt=acquiredAt;
         if (lastContent && stamp<lastTime) resetLive=true;
         const auto gpuStart=gpu.elapsedMs();
         const auto waitsAtStart=gpu.waitMs();
         const auto listsAtStart=gpu.submissions();
-        const bool autoScale=config.autoScale && effect && !loop;
         const bool moving=effect && !loop && !s.frozen && !config.compareLive;
-        const bool detached=moving && config.decoupled;
+        const bool detached=moving && useDetached(config);
+        const bool calibrate=moving && config.autoCalibrate;
+        const bool adaptiveRate=moving && config.adaptiveCadence;
+        const bool autoScale=calibrate || (config.autoScale && effect && !loop);
         const bool half=moving && config.halfRate && !detached;
 #ifdef LENS_DLSSG
-        const bool selected=config.nativeMultiplier>1;
+        const bool selected=!config.fsr && config.nativeMultiplier>1;
         const bool eligible=selected && moving && config.nativeMultiplier<=maximum()
             && minimumDimension()<=std::min(w,h) && hasPresentationFocus();
         if (!eligible || resized || resetLive || config.nativeMultiplier!=nativeMode) pauseNative();
@@ -1063,27 +1260,66 @@ struct Studio::Worker {
             else stage.reset();
         }
         ID3D12Resource* fgMap=nullptr;
+        bool fgDepthReady=false;
 #else
         constexpr bool selected=false, wantNative=false;
 #endif
-        const bool interpolate=moving && !selected && config.mfg!=1;
-        const bool needFlow=half || interpolate || wantNative;
+        fsrMs=0;
+        fsrEvaluated=false;
+        if (used.fsr && (!config.fsr || resized || config.scale!=used.scale)) releaseFsr();
+        if (config.fsr && fsr && moving && std::min(w,h)<128)
+            fsrError="FSR 3.1 FG requires at least 128 x 128 output pixels";
+        const bool wantFsr=moving && config.fsr && fsr && fsrError.empty();
+        const bool localFg=moving && !selected && !config.fsr && config.mfg!=1;
+        const bool interpolate=localFg || wantFsr;
+        if (!localFg) synthesis.releasePair();
         if (!half || resetLive) neuralInput.Reset();
         const double intervalMs=double(stamp-lastTime)/10000.;
         const auto missed=s.dropped>=droppedAtCapture ? s.dropped-droppedAtCapture : 0;
-        if (distinct) droppedAtCapture=s.dropped;
-        if (resetLive) adaptive.reset(config.scale, config.targetFps);
+        // Read the budget at most every two seconds. A shrinking budget may
+        // lower the NR allocation ceiling during a session. Only a new setup
+        // can raise that ceiling, avoiding repeated model reallocation.
+        // Freeze/Compare/Loop suspend adaptation, but must not immediately
+        // reallocate the full manual resolution under memory pressure.
+        const bool guardMemory=config.autoCalibrate && effect;
+        const bool retainCap=guardMemory && s.memoryLimited && !resized && config.scale==used.scale;
+        float ceiling=resetLive && !retainCap ? config.scale : policy.ceiling();
+        if (guardMemory && (resetLive || (calibrate && start>=checkMemoryAfter))) {
+            displayHz=refreshHz(port.window);
+            refreshAfter=checkMemoryAfter=start+2s;
+            const auto memory=gpu.memory();
+            const auto cap=NeuralPolicy::memoryCeiling(w,h,config.scale,memory.Budget,memory.CurrentUsage);
+            ceiling=safeAutoScale(w,h,std::min(ceiling,cap),config.scale);
+            if (policy.target()!=NeuralPolicy::displayTarget(displayHz) || ceiling!=policy.ceiling())
+                resetLive=true;
+        }
+        if (resetLive) {
+#ifdef LENS_DLSSG
+            if (stage && stage->pending()) pauseNative();
+#endif
+            const int target=calibrate ? NeuralPolicy::displayTarget(displayHz) : config.targetFps;
+            policy.reset(adaptiveRate,calibrate,autoScale,target,ceiling);
+            adaptive.reset(ceiling,target);
+            if (calibrate || adaptiveRate)
+                log << "tuning target=" << target << " auto=" << calibrate << " max=" << ceiling
+                    << " cadence=" << adaptiveRate << '\n';
+        }
+        if (guardMemory) capacity=workingSize(w,h,ceiling);
+        s.memoryLimited=guardMemory && ceiling<config.scale;
+        s.calibrating=calibrate && policy.calibrating();
+        s.calibratedFps=calibrate ? policy.target() : 0;
+        s.neuralStride=1;
         // Do not resize a frozen image or a presentation-only redraw.
-        if (!autoScale) s.effectiveScale=effect ? config.scale : 1.f;
+        if (!autoScale) s.effectiveScale=effect ? ceiling : 1.f;
         else if (resetLive || distinct) {
             const float scale=safeAutoScale(w,h,adaptive.scale(),config.scale);
             if (s.effectiveScale!=scale) {
                 resetLive=true;
-                log << "auto scale=" << scale << " target=" << config.targetFps << '\n';
+                log << "auto scale=" << scale << " target=" << policy.target() << '\n';
             }
             s.effectiveScale=scale;
         }
-        s.scaleLimited=autoScale && (adaptive.limited() || s.effectiveScale>adaptive.scale());
+        s.scaleLimited=autoScale && (s.memoryLimited || adaptive.limited() || s.effectiveScale>adaptive.scale());
         // A long gap invalidates motion history, not the scale controller.
         // With many passes the worker can take over 500 ms on every capture.
         const bool setup=resetLive;
@@ -1100,13 +1336,14 @@ struct Studio::Worker {
         if (setup)
             log << "options optical=" << config.optical << " quality=" << config.opticalQuality
                 << " stabilization=" << config.stabilize << " strength=" << config.stability
-                << " hud=" << config.regions().size() << '\n';
+                << " hud=" << config.regions().size() << " auto_hud=" << config.autoHud << '\n';
         used = config;
         ID3D12Resource* result = raw;
         ID3D12GraphicsCommandList* finalBatch = nullptr;
         s.width = w;
         s.height = h;
         bool cut=false;
+        MotionResult drift{};
         bool evaluated=false;
         MotionResult analysis;
         bool batchMotion=false;
@@ -1119,12 +1356,19 @@ struct Studio::Worker {
         // not perpetually cancel longer jobs. detachedResult rejects a
         // different serial at the same timestamp and tests older pairs.
         if (!detached || setup || (resetLive && !repeatedStamp)) invalidateAnchor();
-        if (!config.decoupled && neural) stopNeural(true);
+        if (!useDetached(config) && neural) stopNeural(true);
         const bool hadCorrection=s.corrected;
         bool snapshot=false;
+        int jobPasses=passes;
         s.decoupled=detached;
+        const auto size=workingSize(w,h,s.effectiveScale);
+        auto srPlan=upscaler.prepare(config.superResolution,effect && !loop && !config.compareLive,
+                                     size.width,size.height,w,h);
+        ID3D12Resource* displayMap=nullptr;
+        bool shareDepth=false, displayDepthRecorded=false;
+        const bool needFlow=half || interpolate || wantNative || srPlan==SrMode::Active;
+        if (srPlan!=SrMode::Active && !wantNative && !wantFsr) outputDepth.clear();
         if (effect) {
-            const auto size=workingSize(w,h,s.effectiveScale);
             s.width = size.width;
             s.height = size.height;
             if (detached && !neural) {
@@ -1139,26 +1383,36 @@ struct Studio::Worker {
 #ifdef LENS_DLSSG
                 // A spatial pass consumes neither motion nor the cut decision.
                 // Keep the original fence if any upstream operation needs them.
-                batchMotion=useStage && (config.nativeAdaptive || fixedPair) &&
+                batchMotion=srPlan!=SrMode::Active && useStage && (config.nativeAdaptive || fixedPair) &&
                     distinct && !resetLive &&
                     !half && !detached && !config.temporal && !config.motion &&
-                    !config.optical && !config.stabilize &&
+                    !config.optical && !config.stabilize && !config.autoHud &&
                     std::min(s.width,s.height)>=minimumDimension() &&
                     motion.canAppend(raw,s.width,s.height);
 #endif
                 if (!batchMotion && (detached || loop || (passes==1 && config.temporal) || config.stabilize ||
-                    config.optical || needFlow) && (newInput || resetLive)) {
+                    config.optical || config.autoHud || needFlow) && (newInput || resetLive)) {
+                    // A desktop timestamp can advance with no change in RGB.
+                    // Keep the last endpoint for both motion engines, except
+                    // on a forced repaint, a retry or a late neural result.
+                    const bool coalesce=interpolate && previousOutput && distinct && !changedSeries &&
+                        !resetLive && !redraw && !changed && !completion && !s.presentRejected &&
+                        (!detached || (hadCorrection && !(stillQuiet && (policy.deferred() || partial))));
                     if (config.optical && (!detached || config.stabilize || needFlow)) {
 #ifdef LENS_OPTICAL
+                        using History=OpticalFlow::History;
                         analysis=optical.analyze(raw,s.width,s.height,resetLive,
-                                                 config.stabilize && config.stability>0,config.opticalQuality);
+                            config.stabilize && config.stability>0,config.opticalQuality,
+                            coalesce ? History::Compare : interpolate ? History::Prime : History::Off);
 #else
                         throw std::runtime_error("Optical Flow indisponible dans cette compilation. Désactiver l’option.");
 #endif
                     } else {
                         analysis=motion.analyze(raw,s.width,s.height,resetLive,
-                                                config.stabilize || needFlow || (!detached && config.motion && config.temporal));
+                            config.stabilize || needFlow || (!detached && config.motion && config.temporal),
+                            localFg,coalesce);
                     }
+                    if (analysis.unchanged) return;
                     if (analysis.cut) {
                         cut=resetLive=true;
                         if (detached) {
@@ -1171,36 +1425,76 @@ struct Studio::Worker {
                     s.hasVectors=analysis.vectors!=nullptr;
                 }
             }
+            s.correctionPasses=0;
+            const bool reuse=half && !resetLive && distinct && intervalMs<=150 && !s.reused &&
+                             neuralInput && analysis.vectors;
+            // Only reuse a map that NR is going to fill on this queue for
+            // this capture. Half Rate reuse and decoupled NR need a fresh map.
+            const bool fsrPair=wantFsr && distinct && previousOutput && analysis.vectors && !resetLive && !cut;
+            shareDepth=(srPlan==SrMode::Active || fsrPair) && !detached && !reuse && config.estimatedDepth &&
+                       (newInput || resetLive || advance);
 #ifdef LENS_DLSSG
-            // Optical flow and depth are estimates from the current capture.
-            // Never reuse another queue's map or a previous source's motion.
-            if (wantNative && distinct && (analysis.vectors || batchMotion) && !cut && !resetLive &&
-                std::min(s.width,s.height)>=minimumDimension()) {
+            const bool generate=wantNative && distinct && (analysis.vectors || batchMotion) &&
+                                !cut && !resetLive && std::min(s.width,s.height)>=minimumDimension();
+#else
+            constexpr bool generate=false;
+#endif
+            if (shareDepth) {
+                displayMap=depth.prepare(raw,s.width,s.height);
+                if (!half) outputDepth.clear();
+            } else if (srPlan==SrMode::Active || generate || fsrPair) {
+                try { displayMap=outputDepth.prepare(raw,s.width,s.height); }
+                catch (const std::exception& e) {
+                    if (FAILED(gpu.device()->GetDeviceRemovedReason())) throw;
+                    if (fsrPair) { releaseFsr(); failFsr(e); }
+                    if (srPlan==SrMode::Active) {
+                        upscaler.fail(e);
+                        srPlan=SrMode::Failed;
+                    }
+#ifdef LENS_DLSSG
+                    if (generate) failNative(e);
+#endif
+                }
+            }
+#ifdef LENS_DLSSG
+            if (generate && displayMap) {
                 // The consumer borrows the NGX feature until its final fence.
                 // A scale change must drain it before reconfiguring textures.
                 if (textures && !textures->matches(w,h,s.width,s.height)) {
                     if (stage) pauseNative();
                     textures->configure(w,h,s.width,s.height);
                 }
-                fgMap=nativeDepth.prepare(raw,s.width,s.height);
+                fgMap=displayMap;
             } else pauseNative();
 #endif
             if (detached) {
                 evaluated=neural->take(anchor,spare);
                 s.ms=evaluated ? anchor.nrMs : 0.;
-                if (evaluated) s.inferences+=passes;
-                result=detachedResult(raw,content,stamp,analysis,newInput || evaluated,cut,synthesisMs);
+                if (evaluated) s.inferences+=anchor.passes;
+                const bool current=anchor.serial && anchor.serial==content && anchor.stamp==stamp;
+                result=detachedResult(raw,content,stamp,analysis,newInput || evaluated,drift,synthesisMs);
+                s.suggestedPasses=policy.suggestPasses(passes,evaluated ? anchor.passes : 0,
+                    stamp,anchor.stamp,anchor.gpuMs,distinct && !resetLive && !cut && !drift.cut &&
+                    !(evaluated && s.corrected));
 #ifdef LENS_DLSSG
-                if (fgMap && (cut || hadCorrection!=s.corrected)) {
+                // The staged path can seed the new image without cancelling
+                // the previous real frame that the output queue still owns.
+                if (fgMap && !stage && (cut || drift.cut || hadCorrection!=s.corrected)) {
                     fgMap=nullptr;
                     pauseNative();
                 }
 #endif
-                snapshot=neural->idle() && (!anchor.serial || anchor.serial!=content || anchor.stamp!=stamp);
+                const bool due=!adaptiveRate || policy.due(distinct,settle || cut || resetLive || !s.corrected,
+                    intervalMs,s.correctionAgeMs,analysis.score,analysis.activity,drift.score,drift.activity,
+                    config.motionPriority && passes>1 && !cut);
+                s.neuralStride=adaptiveRate ? policy.stride() : 1;
+                const bool finishStill=current && anchor.passes<passes && !fresh && stillQuiet;
+                if (current) policy.submitted();
+                snapshot=(finishStill || (!current && due)) && neural->idle();
+                if (snapshot)
+                    jobPasses=policy.passBudget(passes,config.motionPriority,distinct && !cut && !resetLive);
                 s.iterations=0;
             } else if (newInput || resetLive || advance) {
-                const bool reuse=half && !resetLive && distinct && intervalMs<=150 && !s.reused &&
-                                 neuralInput && analysis.vectors;
                 if (reuse) {
                     resizeTexture(gpu,reprojected,s.width,s.height,colorFormat);
                     const double before=gpu.elapsedMs();
@@ -1209,7 +1503,7 @@ struct Studio::Worker {
                     s.ms=0;
                 } else {
                     if (config.estimatedDepth) {
-                        nr->setDepth(depth.prepare(raw,s.width,s.height));
+                        nr->setDepth(shareDepth ? displayMap : depth.prepare(raw,s.width,s.height));
                     } else {
                         nr->setDepth(nullptr);
                         depth.clear();
@@ -1246,10 +1540,58 @@ struct Studio::Worker {
             s.ms = 0;
             s.iterations=0;
         }
+        // Reconstruct once, after NR and stabilization, before gain, HUD,
+        // comparison and interpolation. A simple redisplay of the same pixels
+        // must not advance the temporal history a second time.
+        const bool previousSr=s.srActive;
+        s.srActive=false;
+        s.srMode=srPlan;
+        s.srMs=0;
+        if (srPlan==SrMode::Active) {
+            if (detached && !s.corrected) {
+                upscaler.invalidate();
+                s.srMode=SrMode::Paused;
+            } else if (!newInput && !resetLive && !evaluated && upscaler.retained()) {
+                result=upscaler.retained();
+                s.srActive=true;
+            } else {
+                // NR's timing range ends before this map. Use the same inverted
+                // depth estimate for SR and generation on the display queue.
+                if (!shareDepth) {
+                    outputDepth.record(finalBatch ? finalBatch : gpu.begin(),raw,displayMap);
+                    displayDepthRecorded=true;
+                    if (!finalBatch) gpu.finish();
+                }
+                if (finalBatch) {
+                    s.ms+=gpu.finish();
+                    finalBatch=nullptr;
+                }
+#ifdef LENS_DLSSG
+                fgDepthReady=fgMap!=nullptr;
+#endif
+                const auto before=gpu.elapsedMs();
+                try {
+                    result=upscaler.reconstruct(result,analysis.vectors,displayMap,
+                                resetLive || cut || !distinct || !previousSr,intervalMs);
+                    s.srActive=true;
+                    s.srMs=gpu.elapsedMs()-before;
+                } catch (const std::exception& e) {
+                    upscaler.fail(e);
+                    s.srMode=SrMode::Failed;
+                }
+            }
+        }
+        const bool srChanged=previousSr!=s.srActive;
+#ifdef LENS_DLSSG
+        if (fgMap && srChanged && !stage) {
+            fgMap=nullptr;
+            pauseNative();
+        }
+#endif
         if (countChanged) {
             log << "live passes=" << passes << " scale=" << config.scale << " temporal=" << config.temporal << '\n';
             resetRates();
-            if (passes && s.firstFrame && !port.preview) badgeUntil = Clock::now() + 1400ms;
+            if (passes && s.firstFrame && !port.panelVisible) badgeUntil = Clock::now() + 1400ms;
         }
         if (interrupted()) {
             if (finalBatch) gpu.finish();
@@ -1262,6 +1604,12 @@ struct Studio::Worker {
         if (!output) output = std::make_unique<Presenter>(gpu, port.window);
 #endif
         auto* target = output->target(w,h);
+#ifdef LENS_STUDIO_PROBES
+        if (port.testPresentation) {
+            flipProbe={};
+            flipProbe.nativeObservedStart=output->observedId(&flipProbe.nativeRefreshStart);
+        }
+#endif
         auto* batch = finalBatch ? finalBatch : gpu.begin();
 #ifdef LENS_DLSSG
         if (fgMap) {
@@ -1274,14 +1622,16 @@ struct Studio::Worker {
             }
             if (native) native->begin();
             if (batchMotion) analysis.vectors=motion.append(batch,raw);
-            nativeDepth.record(batch,raw,fgMap);
+            if (!fgDepthReady) outputDepth.record(batch,raw,fgMap);
         }
 #endif
+        const auto hudMode=!config.autoHud || !moving ? AutoHud::Off :
+            (resetLive || cut || drift.cut) ? AutoHud::Reset : newInput ? AutoHud::Update : AutoHud::Hold;
         mixer.recordShow(batch,raw,result,target,effect && (!detached || s.corrected) ? config.gain : 0.f,
                          effect && config.compareLive ? config.split : 0.f,
                          badgeUntil > Clock::now() ? unsigned(passes) : 0u,config.regions(),
                          effect && config.compareLive ? config.comparison : Comparison{},
-                         effect && config.reference() ? reference.Get() : nullptr);
+                         effect && config.reference() ? reference.Get() : nullptr,hudMode);
         if (half && evaluated) remember(gpu,batch,neuralInput,raw);
 #ifdef LENS_DLSSG
         if (fgMap && native) native->tag(batch,target,analysis.vectors,fgMap,!s.nativeLast);
@@ -1299,20 +1649,27 @@ struct Studio::Worker {
             clip.record(gpu,batch,raw,UINT(offset.x),UINT(offset.y)+host.markerY_.load());
         }
         const auto beforeCopy=Clock::now();
-        if (resetLive || redraw || !interpolate || cut || (detached && (!newInput || hadCorrection!=s.corrected))) {
+        if (resetLive || redraw || srChanged || !interpolate || cut || drift.cut ||
+            (detached && (!newInput || hadCorrection!=s.corrected))) {
             if (previousOutput || intermediate) clearPair();
         }
         Cadence::Plan plan;
         const auto budget=std::chrono::milliseconds(std::clamp(config.generationBudgetMs,0,100));
         const auto limit=budget.count() ? acquiredAt+budget : Clock::time_point::max();
-        if (interpolate && previousOutput && analysis.vectors && distinct) {
+        if (interpolate && previousOutput && analysis.vectors && distinct && (!wantFsr || displayMap)) {
             if (beforeCopy>=refreshAfter) {
                 displayHz=refreshHz(port.window);
                 refreshAfter=beforeCopy+2s;
             }
             const double elapsed=std::chrono::duration<double,std::milli>(beforeCopy-acquiredAt).count();
             const double gpuEstimate=finalBatch ? s.gpuMs : gpu.elapsedMs()-gpuStart;
-            plan=cadence.next(config.mfg,double(stamp)/10000.,intervalMs,displayHz,double(missed),
+            double unexpected=double(missed);
+#ifdef LENS_STUDIO_PROBES
+            // One update per pair was deliberately excluded. Preserve the
+            // full duplication loss counter in the CSV, including this one.
+            if (port.testSample30 && unexpected>=1.) --unexpected;
+#endif
+            plan=cadence.next(wantFsr ? 2 : config.mfg,double(stamp)/10000.,intervalMs,displayHz,unexpected,
                               budget.count() ? std::max(elapsed,gpuEstimate)+.5 : gpuEstimate,
                               double(budget.count()));
         }
@@ -1324,6 +1681,8 @@ struct Studio::Worker {
             remember(gpu,batch,available.color,target);
             remember(gpu,batch,available.vectors,analysis.vectors);
             remember(gpu,batch,available.depth,fgMap);
+            if (auto* mask=mixer.autoHudState()) remember(gpu,batch,available.autoHud,mask);
+            else available.autoHud.Reset();
         }
         if (fgMap && textures && !staged) plan.frames=int(nativeMode);
         const bool seedTextures=fgMap && textures && !s.nativeLast;
@@ -1336,11 +1695,13 @@ struct Studio::Worker {
         // with the original pair even if the next iteration starts a new series.
         // Do not advance the capture, manufacture a Present, or reuse its QPC.
         auto abandonPair=[&] {
+            reportGeneration();
             FrameSample event{};
             event.interrupted=true;
             event.frame=s.frames;
             event.completedMs=std::chrono::duration<double,std::milli>(Clock::now().time_since_epoch()).count();
             event.directGpu=s.directGpu;
+            annotate(event);
             event.sourceWidth=w;
             event.sourceHeight=h;
             event.width=s.width;
@@ -1348,7 +1709,7 @@ struct Studio::Worker {
             event.passes=passes;
             event.decoupled=detached;
             event.estimatedDepth=effect && config.estimatedDepth;
-            event.evaluations=evaluated ? passes : 0;
+            event.evaluations=evaluated ? (detached ? anchor.passes : passes) : 0;
             event.generated=generated;
             event.cancelledGenerated=seedTextures ? 0 : plan.frames-1-generated;
             event.submissions=gpu.submissions()-listsAtStart;
@@ -1357,10 +1718,16 @@ struct Studio::Worker {
             log<<"mfg.interrupted series="<<event.series<<" generated="<<generated
                <<" cancelled="<<event.cancelledGenerated<<" evaluations="<<event.evaluations<<'\n';
         };
+        Clock::time_point realDue{};
         if (plan.frames>1) {
+            // SR already populated the display map. Otherwise append depth to
+            // this submission only when an AMD midpoint can actually fit.
+            if (wantFsr && !shareDepth && !displayDepthRecorded)
+                outputDepth.record(batch,raw,displayMap);
             timed=gpu.finish();
             if (snapshot) {
-                neural->submit(spare,config,s.width,s.height,capacity.width,capacity.height,passes,content,stamp);
+                neural->submit(spare,config,s.width,s.height,capacity.width,capacity.height,jobPasses,content,stamp);
+                policy.submitted();
                 snapshot=false;
             }
             bool current;
@@ -1377,7 +1744,8 @@ struct Studio::Worker {
                 if (!current) pauseNative();
             } else
 #endif
-                current=presentBetween(target,analysis.vectors,plan,generated,synthesisMs,limit);
+                current=presentBetween(target,analysis.vectors,plan,generated,synthesisMs,limit,
+                                       wantFsr ? displayMap : nullptr,intervalMs,realDue);
             if (!seedTextures) s.cancelledGenerated+=plan.frames-1-generated;
             if (!current) {
                 abandonPair();
@@ -1390,6 +1758,7 @@ struct Studio::Worker {
         const bool inspectPixels=fgMap && textures && !staged && port.testFgPixels;
         if (inspectPixels) fgPixels.record(gpu,batch,target,nativeMode);
 #endif
+        if (fsr && !fsrEvaluated) fsr->invalidate();
         if (interpolate) remember(gpu,batch,previousOutput,target);
         if (finalBatch && setup) log << "nr.submit " << s.width << 'x' << s.height << std::endl;
         // A single outstanding batch. Only inspect CPU state or drain WGC
@@ -1438,6 +1807,8 @@ struct Studio::Worker {
         }
 #endif
         else copyMs=output->copy(batch);
+        const auto copyEnd=Clock::now();
+        if (realDue!=Clock::time_point{}) waitBetween(realDue,limit);
         if (finalBatch && setup) log << "nr.submit.complete" << std::endl;
         if (plan.frames==1) timed=copyMs;
         if (finalBatch) s.ms+=timed;
@@ -1449,8 +1820,10 @@ struct Studio::Worker {
             resetLive=true;
             return;
         }
-        if (snapshot)
-            neural->submit(spare,config,s.width,s.height,capacity.width,capacity.height,passes,content,stamp);
+        if (snapshot) {
+            neural->submit(spare,config,s.width,s.height,capacity.width,capacity.height,jobPasses,content,stamp);
+            policy.submitted();
+        }
 #ifdef LENS_DLSSG
         NativeOutput::Input handoff;
         if (staged) {
@@ -1471,7 +1844,7 @@ struct Studio::Worker {
                 refreshAfter=ready+2s;
             }
             handoff.pollStart=pollStart;
-            if (fixedPair && !s.directGpu)
+            if (fixedPair && !s.directGpu && !s.desktopDuplication)
                 handoff.phaseMs=pairAdjustmentMs(1000./displayHz,intervalMs,acquired);
             handoff.acquired=acquiredAt;
             handoff.ready=ready;
@@ -1487,7 +1860,7 @@ struct Studio::Worker {
             handoff.hudCount=unsigned(config.regions().size());
             // A late cut has no effect on the spatial NR pass. Invalidate the
             // output history before planning this pair and send the real only.
-            handoff.reset=cut || !s.nativeLast;
+            handoff.reset=srChanged || cut || drift.cut || !s.nativeLast || (detached && hadCorrection!=s.corrected);
 #ifdef LENS_STUDIO_PROBES
             handoff.pixels=port.testFgPixels;
             handoff.peer=port.testFocusPeer;
@@ -1495,6 +1868,10 @@ struct Studio::Worker {
         }
 #endif
         if (!staged) s.age = s.frozen ? 0. : ageMs(stamp);
+#ifdef LENS_STUDIO_PROBES
+        if (port.testPresentation && !staged)
+            flipProbe.nativeObservedBeforeReal=output->observedId(&flipProbe.nativeRefreshBeforeReal);
+#endif
         const auto tick=GetTickCount64();
         LARGE_INTEGER qpc{};
         QueryPerformanceCounter(&qpc);
@@ -1504,6 +1881,9 @@ struct Studio::Worker {
         if (fgMap && native) native->beforePresent();
 #endif
         const bool presented=!staged && output->flip();
+#ifdef LENS_STUDIO_PROBES
+        if (port.testPresentation && presented) flipProbe.nativeRealId=output->lastPresentId();
+#endif
 #ifdef LENS_DLSSG
         if (fgMap && !staged) {
             const auto report=native ? native->afterPresent()
@@ -1539,16 +1919,29 @@ struct Studio::Worker {
         if (!staged) s.presentRejected=!presented;
         if (presented && !s.frozen) submitted(interpolate || wantNative);
         if (!presented && interpolate) clearPair();
-        if (!staged) s.activeMultiplier=presented ? 1+generated : 1;
+        if (!staged) {
+            // Streamline reports its total in afterPresent(). Local interpolation
+            // counts each accepted intermediate before sending the real frame.
+#ifdef LENS_DLSSG
+            if (fgMap && presented && s.nativeLast && s.nativeLast<=nativeMode)
+                reportGeneration(FrameGenerator::Nvidia,s.nativeLast);
+            else
+#endif
+            if (interpolate && presented)
+                reportGeneration(wantFsr ? FrameGenerator::Fsr : FrameGenerator::Local,1u+unsigned(generated));
+            else reportGeneration();
+        }
         const double renderMs=gpu.elapsedMs()-gpuStart+bypassGpuMs;
-        const double scaleInterval=autoScale && distinct && !s.frozen && !setup && !cut &&
-                                   (!detached || evaluated) ? intervalMs : 0.;
+        const double scaleInterval=distinct && !s.frozen && !setup && !cut &&
+            (calibrate || adaptiveRate || (autoScale && (!detached || evaluated))) ? intervalMs : 0.;
         const auto frameMs=std::chrono::duration<double,std::milli>(flipped-start).count();
         // Replacing pixels at the same instant invalidates motion, but keep
-        // the rolling cost window and normal preview readback rate.
+        // the rolling cost window.
         const bool resetStats = setup || cut || (resetLive && !repeatedStamp);
-        const bool updatePreview = resetStats || redraw || (detached && evaluated && !newInput);
+        const bool updateMemory = resetStats || redraw || (detached && evaluated && !newInput);
         resetLive = redraw = false;
+        if (newInput) lastSourceAt=acquiredAt;
+        if (distinct) droppedAtCapture=s.dropped;
         lastTime=stamp;
         lastContent=content;
         s.firstFrame = s.firstFrame || presented;
@@ -1561,7 +1954,7 @@ struct Studio::Worker {
         if (evaluated) ++sampledNeural;
         if (distinct) { ++sampled; ++s.distinct; }
         const auto now = Clock::now();
-        if (now - stats >= 500ms || !s.ram || updatePreview) {
+        if (now - stats >= 500ms || !s.ram || updateMemory) {
             if (now - stats >= 500ms) {
                 publishRates(now);
             }
@@ -1572,12 +1965,14 @@ struct Studio::Worker {
                 frameMs,acquired,video ? clip.read() : -1,s.vram,s.ram,s.width,s.height,passes,cut,
                 std::chrono::duration<double,std::milli>(beforeCopy-acquiredAt).count(),
                 std::chrono::duration<double,std::milli>(flipped-flipStart).count(),s.directGpu,
-                generated,evaluated ? passes : 0,s.reused,synthesisMs};
+                generated,evaluated ? (detached ? anchor.passes : passes) : 0,s.reused,synthesisMs};
         const auto ms=[](auto duration){return std::chrono::duration<double,std::milli>(duration).count();};
+        annotate(sample);
         sample.completedMs=ms(flipped.time_since_epoch());
         sample.captureMs=ms(acquiredAt-start);
         sample.afterAcquireMs=ms(flipStart-acquiredAt);
-        sample.copyMs=ms(flipStart-copyStart);
+        // Keep intentional FSR pacing out of final_batch_ms as before.
+        sample.copyMs=ms((realDue==Clock::time_point{} ? flipStart : copyEnd)-copyStart);
         sample.fenceMs=gpu.waitMs()-waitsAtStart+bypassWaitMs;
         sample.submissions=gpu.submissions()-listsAtStart+bypassLists;
         sample.overlapMs=overlapMs;
@@ -1598,7 +1993,8 @@ struct Studio::Worker {
         sample.sourceWidth=w;
         sample.sourceHeight=h;
 #ifdef LENS_STUDIO_PROBES
-        if (analysis.vectors && distinct && !cut) {
+        // Detached rendering can measure change without building adjacent vectors.
+        if ((analysis.vectors || (detached && !resetStats && !repeatedStamp)) && distinct && !cut) {
             sample.sourceChange=analysis.score;
             sample.sourceActivity=analysis.activity;
             sample.batchedMotion=batchMotion;
@@ -1606,15 +2002,28 @@ struct Studio::Worker {
 #ifdef LENS_DLSSG
         if (fgMap && !staged) sample.nativeFactor=nativeMode;
         if (inspectPixels) sample.fgMinDifference=fgPixels.minimumDifference(nativeMode,!generated);
+        if (wantFsr && port.testFgPixels && generated)
+            sample.fgMinDifference=fgPixels.minimumDifference(2,false,true);
 #endif
-        checkProbe(raw,target);
-#endif
-        previewPending=port.preview && (presented || (staged && s.firstFrame));
-        if (previewPending && (now >= mini || updatePreview)) {
-            const auto before=Clock::now();
-            readPreview(w,h);
-            sample.previewMs=ms(Clock::now()-before);
+        if (port.testPresentation && !staged) {
+            sample.nativeMidId=flipProbe.nativeMidId;
+            sample.nativeRealId=flipProbe.nativeRealId;
+            sample.nativeObservedStart=flipProbe.nativeObservedStart;
+            sample.nativeObservedBeforeMid=flipProbe.nativeObservedBeforeMid;
+            sample.nativeObservedBeforeReal=flipProbe.nativeObservedBeforeReal;
+            sample.nativeRefreshStart=flipProbe.nativeRefreshStart;
+            sample.nativeRefreshBeforeMid=flipProbe.nativeRefreshBeforeMid;
+            sample.nativeRefreshBeforeReal=flipProbe.nativeRefreshBeforeReal;
+            if (generated && flipProbe.nativeMidId) sample.nativeFirstMs=ms(probeMid-acquiredAt);
         }
+        checkProbe(raw,target);
+        if (port.testAutoHud && sample.fresh && (presented || staged))
+            hudProbe.sample(gpu,mixer.autoHudState(),raw,target,s.frames,cache,log,port.testHudCrop);
+        // Only explicit RGB comparisons against small UI fixtures need a copy.
+        // Keep full-size desktop output and normal Live frames on the GPU.
+        if (port.testReadback && presented && w<=640 && h<=420) s.image=pixels(target);
+        else s.image.reset();
+#endif
 #ifdef LENS_DLSSG
         if (staged) {
 #ifdef LENS_STUDIO_PROBES
@@ -1627,7 +2036,7 @@ struct Studio::Worker {
         } else
 #endif
         {
-            costs.complete(s,adaptive,sample,0.,scaleInterval,resetStats);
+            account(sample,0.,scaleInterval,resetStats);
             record(sample,changedSeries);
         }
     }
@@ -1681,7 +2090,6 @@ struct Studio::Worker {
             forgetInput(false,"Connexion à l’écran…");
             resetLive = true;
             redraw = true;
-            mini = {};
             last = {};
             break;
         case Task::Freeze: freeze(); break;
@@ -1721,8 +2129,9 @@ struct Studio::Worker {
                 if (s.live && (config.gain != host.settings_.gain || config.split != host.settings_.split ||
                     config.asyncGpu!=host.settings_.asyncGpu ||
                     config.comparison != host.settings_.comparison || config.reference()!=host.settings_.reference() ||
-                    config.compareLive != host.settings_.compareLive || port.preview != host.viewport_.preview ||
-                    config.protectHud!=host.settings_.protectHud || config.hudCount!=host.settings_.hudCount ||
+                    config.compareLive != host.settings_.compareLive ||
+                    config.autoHud!=host.settings_.autoHud || config.protectHud!=host.settings_.protectHud ||
+                    config.hudCount!=host.settings_.hudCount ||
                     config.hud!=host.settings_.hud))
                     redraw = true;
                 config = host.settings_;
@@ -1851,6 +2260,11 @@ void Studio::send(Request request) {
 void Studio::update(const Settings& settings, const Viewport& port) {
     std::scoped_lock lock(mutex_);
     settings_ = settings;
+#ifdef LENS_DISABLE_LOCAL_FG
+    // A legacy request cannot turn on local frame generation in production.
+    // Half Rate and detached NR still need the independent synthesis paths.
+    settings_.mfg=1;
+#endif
     viewport_ = port;
     changed_.notify_one();
 }

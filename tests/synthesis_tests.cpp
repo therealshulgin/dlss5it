@@ -89,6 +89,9 @@ void halfRate(Gpu& gpu,Synthesis& synth) {
     synth.reuse(old.Get(),processed.Get(),old.Get(),field.Get(),result.Get());
     require(!std::memcmp(gpu.read(result.Get()).data(),effect.data(),bytes(effect).size()),
             "Stationary Half Rate changed an FP16 correction");
+    synth.reuse(old.Get(),processed.Get(),old.Get(),field.Get(),result.Get(),Synthesis::Reuse::Detached);
+    require(!std::memcmp(gpu.read(result.Get()).data(),effect.data(),bytes(effect).size()),
+            "Stationary detached reconstruction changed an FP16 correction");
     reject([&]{synth.reuse(old.Get(),processed.Get(),current.Get(),nullptr,result.Get());});
     reject([&]{synth.reuse(old.Get(),processed.Get(),current.Get(),field.Get(),processed.Get());});
     auto other=gpu.make(w+1,h,flow);
@@ -155,6 +158,77 @@ void halfRateRange(Gpu& gpu,Synthesis& synth) {
     std::cout<<"Half Rate FP16 range, fractional gain and confidence gradient OK\n";
 }
 
+void detachedReconstruction(Gpu& gpu,Synthesis& synth,bool pan) {
+    // Two pairs of captures, mirrored and transposed. Compare both paths
+    // on identical inputs. The oracle is fresh RGB for newly visible
+    // pixels and the known transported correction everywhere else.
+    constexpr int w=97,h=67;
+    constexpr int correction[]{64,-48,32};
+    auto processed=gpu.make(w,h,fp16,true),result=gpu.make(w,h,fp16,true);
+    auto field=gpu.make(w,h,flow);
+    double error[2]{};
+    int exposed=0,retained=0;
+    for (int axis:{0,1}) for (int sign:{1,-1}) {
+        const int scale=sign>0 ? 1 : 2;
+        auto prev=gpu.make(w*scale,h*scale,rgba),current=gpu.make(w*scale,h*scale,rgba);
+        std::vector<uint8_t> a(4*w*h*scale*scale,255),b=a;
+        std::vector<HALF> effect(4*w*h),motion(2*w*h);
+        std::vector<bool> uncovered(w*h);
+        for (int y=0;y<h;++y) for (int x=0;x<w;++x) {
+            const int i=y*w+x,u=axis ? y : x,v=axis ? x : y;
+            const int d=sign>0 ? u : (axis ? h : w)-1-u;
+            // A pan leaves four nearly identical columns behind. The
+            // encoder reports zero where the true vector is off screen.
+            // Keep a small fixed overlay on the first scanline as control.
+            const bool fixed=pan && !v && d<8;
+            // A moving striped panel has a centre line identical to the
+            // background. Its old correction must not follow that match.
+            const auto panel=[](int k) { return k>=23 && k<=27; };
+            const auto source=[&](int k) {
+                if (pan) return k<4 ? 96 : 40+(k*29+v*13)%170;
+                return panel(k) && k!=25 ? 224 : 96;
+            };
+            const int shift=pan ? (d>=4 && !fixed ? 4 : 0) : (panel(d-12) ? 12 : 0);
+            uncovered[i]=pan ? d<4 && !fixed : panel(d);
+            if (uncovered[i]) ++exposed;
+            else ++retained;
+            motion[2*i+axis]=XMConvertFloatToHalf(float(-sign*shift));
+            const int old=source(d),fresh=(pan || shift ? source(d-shift) : 96)+2;
+            for (int c=0;c<3;++c) {
+                effect[4*i+c]=XMConvertFloatToHalf(float(old+correction[c])/255.f);
+                for (int j=0;j<scale;++j) for (int k=0;k<scale;++k) {
+                    const int at=4*((y*scale+j)*w*scale+x*scale+k)+c;
+                    a[at]=uint8_t(old);
+                    b[at]=uint8_t(fresh);
+                }
+            }
+        }
+        gpu.upload(prev.Get(),a);
+        gpu.upload(current.Get(),b);
+        gpu.upload(processed.Get(),bytes(effect));
+        gpu.upload(field.Get(),bytes(motion));
+        for (int pass:{0,1}) {
+            synth.reuse(prev.Get(),processed.Get(),current.Get(),field.Get(),result.Get(),
+                        pass ? Synthesis::Reuse::Detached : Synthesis::Reuse::HalfRate);
+            const auto pixels=gpu.read(result.Get());
+            for (int i=0;i<w*h;++i) for (int c=0;c<3;++c) {
+                HALF value;
+                std::memcpy(&value,&pixels[(4*i+c)*sizeof(value)],sizeof(value));
+                const int raw=b[4*((i/w)*w*scale+i%w)*scale+c];
+                const float ideal=float(raw+(uncovered[i] ? 0 : correction[c]));
+                const float delta=std::abs(XMConvertHalfToFloat(value)*255.f-ideal);
+                if (uncovered[i]) error[pass]+=delta;
+                if (pass || !uncovered[i])
+                    require(delta<.6f,"Reconstruction leaked a stale correction or lost a valid one");
+            }
+        }
+    }
+    require(error[0]>3*exposed && error[1]<error[0]*.1,"Missing disocclusion improvement");
+    std::cout<<(pan ? "Pan borders" : "Moving panel")<<" revealed="<<exposed<<" retained="<<retained
+             <<" revealed RGB MAE (0..255) baseline="<<error[0]/(3*exposed)
+             <<" detached="<<error[1]/(3*exposed)<<'\n';
+}
+
 void motionSequence(Gpu& gpu,Synthesis& synth) {
     // A translated bright stripe has no overlap with its original position.
     // A simple blend, the wrong vector sign or a missing scale cannot pass.
@@ -185,7 +259,7 @@ void motionSequence(Gpu& gpu,Synthesis& synth) {
         int previous=0;
         for (unsigned step=1;step<factor;++step) {
             const float t=float(step)/float(factor);
-            synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),t,hud);
+            synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),t,hud,step>1);
             const auto pixels=gpu.read(result.Get());
             require(!std::memcmp(pixels.data(),a.data(),5*w*4),"HUD was warped or interpolated");
             const float shiftAt=t*float(shift);
@@ -246,7 +320,7 @@ void movingForeground(Gpu& gpu,Synthesis& synth) {
         gpu.upload(current.Get(),b);
         gpu.upload(field.Get(),bytes(v));
         for (int factor=2;factor<=6;++factor) for (int step=1;step<factor;++step) {
-            synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),float(step)/factor,hud);
+            synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),float(step)/factor,hud,step>1);
             const auto pixels=gpu.read(result.Get());
             require(!std::memcmp(pixels.data(),a.data(),4*side*4),"Moving foreground changed protected HUD");
             // Compare only integral positions with a crisp integer reference.
@@ -331,8 +405,68 @@ void staticDetails(Gpu& gpu,Synthesis& synth) {
     std::cout<<"Static details, single-pixel HUD edges and invalid-vector fallback OK\n";
 }
 
-// Optional microbenchmark. Only the interpolation dispatch and its barriers
-// are timed. The captures, field, model, Present and any pacing are excluded.
+// A 4 px foreground can cross many tiles without touching either endpoint
+// of the resulting pixel. The fixed, one-pixel overlay is deliberately NOT
+// declared as HUD. Every reference position is integral, even at 6x.
+void rapidCrossings(Gpu& gpu,Synthesis& synth) {
+    constexpr int w=192,h=112,side=4,dx=60,line=68;
+    auto prev=gpu.make(w,h,rgba), current=gpu.make(w,h,rgba), result=gpu.make(w,h,rgba,true);
+    auto field=gpu.make(w/2,h/2,flow);
+    int lost=0,ghosts=0,shimmer=0,visible=0,frames=0;
+    const HudRegion hud[]{ {0,0,1,6.f/h} };
+    for (int dy : {60,-60,0}) {
+        std::vector<uint8_t> a(4*w*h,255),b=a;
+        std::vector<HALF> v(2*(w/2)*(h/2));
+        const auto color=[&](int x,int y,int tx,int ty) {
+            if (x==line) return 116;
+            const int rx=x-38-tx, ry=y-(dy<0 ? 80 : 20)-ty;
+            if (rx>=0 && ry>=0 && rx<side && ry<side) return 225;
+            return 15;
+        };
+        for (int y=0;y<h;++y) for (int x=0;x<w;++x) {
+            const int i=4*(y*w+x);
+            a[i]=uint8_t(color(x,y,0,0));
+            b[i]=uint8_t(color(x,y,dx,dy));
+            if (y<6) b[i+1]=17;
+            if (b[i]!=225) continue;
+            const int j=2*((y/2)*(w/2)+x/2);
+            v[j]=XMConvertFloatToHalf(-float(dx)/2);
+            v[j+1]=XMConvertFloatToHalf(-float(dy)/2);
+        }
+        gpu.upload(prev.Get(),a);
+        gpu.upload(current.Get(),b);
+        gpu.upload(field.Get(),bytes(v));
+        // The same texture objects hold a new pair each time. Phase numbers
+        // can keep increasing when a prior pair was interrupted early.
+        synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),.5f,hud);
+        const auto check=gpu.read(result.Get());
+        const int cy=(dy<0 ? 81 : 21)+dy/2;
+        require(check[4*(cy*w+69)]==225,"A new pair reused stale trajectories");
+        synth.releasePair();
+        for (int factor=2;factor<=6;++factor) for (int step=1;step<factor;++step) {
+            synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),float(step)/factor,hud,step>1);
+            const auto pixels=gpu.read(result.Get());
+            ++frames;
+            require(!std::memcmp(pixels.data(),a.data(),6*w*4),"Rapid crossing warped the HUD");
+            for (int y=6;y<h;++y) for (int x=0;x<w;++x) {
+                const int ref=color(x,y,dx*step/factor,dy*step/factor);
+                visible+=ref==225;
+                if (pixels[4*(y*w+x)]==ref) continue;
+                if (x==line) ++shimmer;
+                else if (ref==225) ++lost;
+                else ++ghosts;
+            }
+        }
+        synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),1.f/6,hud);
+    }
+    std::cout<<"60px crossings frames="<<frames<<" lost="<<lost<<"/"<<visible
+             <<" ghosts="<<ghosts<<" fixed_line_errors="<<shimmer<<'\n';
+    require(!lost && !ghosts && !shimmer,"Rapid motion lost foreground, doubled it or crossed a static line");
+}
+
+// Optional microbenchmark. Include trajectory clear and construction on
+// the first of five phases. Capture, field estimation, model, Present and
+// pacing are excluded.
 void timing(Gpu& gpu,Synthesis& synth,int w,int h) {
     auto prev=gpu.make(w,h,rgba), current=gpu.make(w,h,rgba);
     auto field=gpu.make(w/2,h/2,flow), result=gpu.make(w,h,rgba,true);
@@ -351,15 +485,41 @@ void timing(Gpu& gpu,Synthesis& synth,int w,int h) {
     gpu.upload(field.Get(),bytes(v));
     const HudRegion hud[]{ {0,0,.2f,.15f} };
     constexpr int warmup=20,n=120;
-    std::vector<double> samples;
+    std::vector<double> samples,first,later;
     for (int i=0;i<warmup+n;++i) {
         const double before=gpu.elapsedMs();
-        synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),float(1+i%5)/6.f,hud);
-        if (i>=warmup) samples.push_back(gpu.elapsedMs()-before);
+        synth.interpolate(prev.Get(),current.Get(),field.Get(),result.Get(),float(1+i%5)/6.f,hud,i%5!=0);
+        if (i>=warmup) {
+            samples.push_back(gpu.elapsedMs()-before);
+            (i%5==0 ? first : later).push_back(samples.back());
+        }
     }
     std::sort(samples.begin(),samples.end());
+    const auto median=[](auto& values) {
+        std::sort(values.begin(),values.end());
+        return (values[values.size()/2-1]+values[values.size()/2])*.5;
+    };
     std::cout<<w<<'x'<<h<<" interpolation only, "<<samples.size()<<" frames, GPU ms median "
-             <<(samples[n/2-1]+samples[n/2])*.5<<" p95 "<<samples[n*95/100-1]<<'\n';
+             <<(samples[n/2-1]+samples[n/2])*.5<<" p95 "<<samples[n*95/100-1]
+             <<" first p50 "<<median(first)<<" later p50 "<<median(later)<<'\n';
+
+    // Alternate the two reuse policies on the same pair. The model grid
+    // has half the capture width and height in this benchmark.
+    auto processed=gpu.make(w/2,h/2,fp16,true),reused=gpu.make(w/2,h/2,fp16,true);
+    std::vector<HALF> effect(w*h,XMConvertFloatToHalf(.75f));
+    gpu.upload(processed.Get(),bytes(effect));
+    std::vector<double> elapsed[2];
+    for (int i=0;i<warmup+n;++i) for (int pass:{0,1}) {
+        const double before=gpu.elapsedMs();
+        synth.reuse(prev.Get(),processed.Get(),current.Get(),field.Get(),reused.Get(),
+                    pass ? Synthesis::Reuse::Detached : Synthesis::Reuse::HalfRate);
+        if (i>=warmup) elapsed[pass].push_back(gpu.elapsedMs()-before);
+    }
+    for (int pass:{0,1}) {
+        const double p50=median(elapsed[pass]);
+        std::cout<<w<<'x'<<h<<" reuse only at "<<w/2<<'x'<<h/2<<(pass ? " detached" : " baseline")
+                 <<" GPU ms median "<<p50<<" p95 "<<elapsed[pass][n*95/100-1]<<'\n';
+    }
 }
 } // namespace
 
@@ -369,9 +529,12 @@ int main(int argc,char** argv) {
         lens::Synthesis synth(gpu);
         halfRate(gpu,synth);
         halfRateRange(gpu,synth);
+        detachedReconstruction(gpu,synth,false);
+        detachedReconstruction(gpu,synth,true);
         motionSequence(gpu,synth);
         movingForeground(gpu,synth);
         staticDetails(gpu,synth);
+        rapidCrossings(gpu,synth);
         if (argc==2 && std::string_view(argv[1])=="--timing") {
             std::cout<<gpu.info()<<'\n';
             timing(gpu,synth,1920,1080);

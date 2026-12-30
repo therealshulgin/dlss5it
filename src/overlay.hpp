@@ -633,12 +633,12 @@ public:
     bool preferDirect=true;
     Viewport view() const {
         if (!active_) return {};
-        const bool preview=!locked_ && !IsIconic(panel);
-        if (target) return {hwnd,nullptr,tracked,false,preview,target,generation,paused,false,shared,preferDirect};
+        const bool panelVisible=!locked_ && !IsIconic(panel);
+        if (target) return {hwnd,nullptr,tracked,false,panelVisible,target,generation,paused,false,shared,preferDirect};
         auto screen = MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
-        if (shared) return {hwnd,screen,cropBox,dragging,preview,underneath,generation,paused,full_,true,preferDirect};
+        if (shared) return {hwnd,screen,cropBox,dragging,panelVisible,underneath,generation,paused,full_,true,preferDirect};
         const auto rect=clientOnScreen(hwnd);
-        return {hwnd,screen,rect,dragging,preview,nullptr,generation,false,full_};
+        return {hwnd,screen,rect,dragging,panelVisible,nullptr,generation,false,full_};
     }
     int action(WPARAM key) const {
         if (key==WPARAM(toggleId)) return 6;

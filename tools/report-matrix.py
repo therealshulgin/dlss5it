@@ -34,31 +34,31 @@ def parse(path):
     for mode, segment in zip(parts[1::2], parts[2::2]):
         geometry = re.search(r"Presented (\d+x\d+) at (-?\d+,-?\d+)", segment)
         require(geometry and "Input routed, hotkeys registered, exclusions verified" in segment,
-                f"{mode} — géométrie ou routage absent")
+                f"{mode} · géométrie ou routage absent")
         size = geometry[1]
         rows = re.findall(r"^Passes (\d+) internal=(\d+x\d+) NR=(\S+) ms reaction=(\d+) ms "
                           r"rawRange=(\d+) rawMaxError=(\d+) maxChange=(\d+) meanChange=(\S+) leftMax=(\d+)$",
                           segment, re.MULTILINE)
-        require(tuple(int(row[0]) for row in rows) == PASSES, f"{mode} — passes incomplètes")
+        require(tuple(int(row[0]) for row in rows) == PASSES, f"{mode} · passes incomplètes")
         for count, internal, gpu, reaction, rgb, err, delta, mean, left in rows:
             require(float(gpu) > 0 and int(rgb) > 0 and int(err) == 0 and int(delta) > 0
-                    and float(mean) > 0, f"{mode} — trame invalide à {count} passes")
+                    and float(mean) > 0, f"{mode} · trame invalide à {count} passes")
         require(re.search(r"^Split .+ maxChange=[1-9]\d* .+ leftMax=0$", segment, re.MULTILINE)
                 and re.search(r"^Bypass .+ maxChange=0 meanChange=0 leftMax=0$", segment, re.MULTILINE),
-                f"{mode} — comparateur ou retour à l’original non vérifié")
-        require(f"Frozen {size} NR=" in segment and "Resume OK" in segment, f"{mode} — transition incomplète")
+                f"{mode} · comparateur ou retour à l’original non vérifié")
+        require(f"Frozen {size} NR=" in segment and "Resume OK" in segment, f"{mode} · transition incomplète")
         if kind == "video":
             require(re.search(r"Paused at \d+, seek and reprocess x3 at 240, resumed at \d+", segment),
-                    f"{mode} — lecture incomplète")
+                    f"{mode} · lecture incomplète")
         if kind == "chart":
             require("Reconnected after simulated WGC exception" in segment, "absence de reprise WGC")
         if kind == "win32":
             require("EDIT wheel " in segment and (mode != "B" or "return cycle 3 OK" in segment),
-                    f"{mode} — interaction manquante")
+                    f"{mode} · interaction manquante")
         if kind in ("d3d", "animated", "browser"):
             require(re.search(r"Changed pixels in animated patch [1-9]\d*", segment), "animation absente")
         if kind == "emulator":
-            require("Emulator hit test and mouse messages OK" in segment, f"{mode} — clic absent")
+            require("Emulator hit test and mouse messages OK" in segment, f"{mode} · clic absent")
         out[mode] = (size, rows)
     return kind, panel, pid, dpi, out
 
@@ -114,7 +114,7 @@ if __name__ == "__main__":
                 require(kind not in results, f"source en double {kind}")
                 results[kind] = entry
             except ValueError as exc:
-                cli.error(f"{path} — {exc}")
+                cli.error(f"{path} · {exc}")
     require(results and (args.partial or set(LABELS) - EXTRA <= results.keys()), "matrice incomplète")
     report = render(results)
     if args.output:

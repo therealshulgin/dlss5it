@@ -197,7 +197,7 @@ struct InteractionTest {
             require([&]{ auto actual=p.lens.view().rect; return EqualRect(&box,&actual); }(),"Fullscreen lost manual geometry");
             log<<"Free to monitor to locked free OK\n";
             // Move away from the taskbar after leaving fullscreen, then
-            // avoid the count badge by using the unlocked preview.
+            // avoid the count badge by leaving the panel visible.
             moveLens(p,square(100,160),true);
             p.shortcut(711);
             require(SetWindowPos(copy,HWND_TOPMOST,800,160,side,side,SWP_NOACTIVATE|SWP_SHOWWINDOW)!=FALSE,

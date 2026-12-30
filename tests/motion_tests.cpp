@@ -173,6 +173,72 @@ void activityTests(Gpu& gpu) {
 #endif
 }
 
+// Compare the optional local generator search with the regular matcher
+// on exactly the same raw frames, including a change of search mode
+// between seed and estimate. Ignore the wrapping edges of the fixture.
+void wideTests(Gpu& gpu, Motion& motion, const Image& base) {
+    auto raw=gpu.make(base.width,base.height,bgra);
+    for (unsigned scale : {1u,2u}) {
+        const auto w=base.width/scale,h=base.height/scale;
+        const auto measure=[&](int dx,int dy,bool wide) {
+            upload(gpu,raw,base);
+            const auto first=motion.analyze(raw.Get(),w,h,true,true,!wide);
+            require(!first.vectors && !first.cut,"Wide search leaked motion on reset");
+            upload(gpu,raw,shifted(base,dx*int(scale),dy*int(scale)));
+            const auto before=gpu.submissions();
+            const auto r=motion.analyze(raw.Get(),w,h,false,true,wide);
+            require(gpu.submissions()==before+1,"Wide search added a GPU submission");
+            require(r.vectors && !r.cut,"Search mode switch discarded sequential history");
+            const auto data=gpu.read(r.vectors);
+            unsigned right=0;
+            for (unsigned y=32;y+32<h;++y) for (unsigned x=32;x+32<w;++x) {
+                HALF v[2];
+                std::memcpy(v,&data[4*(y*w+x)],sizeof(v));
+                right+=XMConvertHalfToFloat(v[0])==-dx && XMConvertHalfToFloat(v[1])==-dy;
+            }
+            return right;
+        };
+        const unsigned total=(w-64)*(h-64);
+        for (auto [dx,dy] : {std::pair{0,0},{3,-1},{-7,7},{12,0},{-15,13},{14,-15}}) {
+            const auto narrow=measure(dx,dy,false);
+            const auto wide=measure(dx,dy,true);
+            const bool rapid=std::max(std::abs(dx),std::abs(dy))>7;
+            std::cout<<std::format("sequential delta=({},{}) scale=1/{} exact narrow={}/{} wide={}/{}\n",
+                                    dx,dy,scale,narrow,total,wide,total);
+            require(narrow==(rapid ? 0u : total) && wide==total,"Wrong sequential motion offset");
+        }
+        // The last texel is outside all 64 x 64 activity taps and outside
+        // the rounded-down motion grid at half size. It must still be kept.
+        upload(gpu,raw,base);
+        require(!motion.analyze(raw.Get(),w,h,true,true,true,true).unchanged,"Suppressed seed");
+        const auto before=gpu.submissions();
+        require(motion.analyze(raw.Get(),w,h,false,true,true,true).unchanged,"Missed identical RGB");
+        require(gpu.submissions()==before+1,"Duplicate check added a GPU submission");
+        auto corner=base;
+        corner.rgba[corner.rgba.size()-4]^=1;
+        upload(gpu,raw,corner);
+        const auto tiny=motion.analyze(raw.Get(),w,h,false,true,false,true);
+        require(!tiny.activity && !tiny.unchanged,"Suppressed a one-level change at the last pixel");
+        require(!motion.analyze(raw.Get(),w,h,false,true).unchanged,"Unexpected duplicate suppression");
+        require(motion.canAppend(raw.Get(),w,h),"Wide search discarded batching history");
+        upload(gpu,raw,base);
+        auto* list=gpu.begin();
+        motion.append(list,raw.Get());
+        gpu.finish();
+        const auto batched=motion.resolve();
+        require(batched.vectors && !batched.cut,"Lost default batch after wide search");
+        const auto data=gpu.read(batched.vectors);
+        for (size_t i=0;i<data.size();i+=2) {
+            HALF v;
+            std::memcpy(&v,&data[i],2);
+            require(std::abs(XMConvertHalfToFloat(v))<=7,"Wide search leaked into the default batch");
+        }
+        upload(gpu,raw,{base.width,base.height,std::vector<uint8_t>(base.rgba.size(),255)});
+        const auto cut=motion.analyze(raw.Get(),w,h,false,true,true);
+        require(cut.cut && !cut.vectors,"Wide search leaked motion across a cut");
+    }
+}
+
 void vectorTests(Gpu& gpu, Motion& motion) {
     constexpr unsigned w = 322, h = 194;
     auto raw = gpu.make(w,h,bgra);
@@ -209,6 +275,7 @@ void vectorTests(Gpu& gpu, Motion& motion) {
     test(0,0,1);
     test(1,-2,1);
     test(7,-7,1);
+    wideTests(gpu,motion,base);
     test(-5,3,2);
     anchorTests(gpu,base,false,false);
 #ifdef LENS_OPTICAL

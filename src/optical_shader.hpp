@@ -7,6 +7,7 @@ inline constexpr char shader[] = R"HLSL(
 Texture2D<float4> raw : register(t0);
 ByteAddressBuffer previous : register(t1);
 ByteAddressBuffer flow : register(t2);
+Texture2D<float4> lastRaw : register(t3);
 RWTexture2D<float2> vectors : register(u0);
 RWByteAddressBuffer current : register(u1);
 RWByteAddressBuffer score : register(u2);
@@ -73,7 +74,26 @@ void detect(uint3 id : SV_GroupThreadID, uint index : SV_GroupIndex) {
     if (!index) {
         score.Store(0, asuint(change[0].x / 256));
         score.Store(4, asuint(saturate(change[0].y / 256)));
+        score.Store(8, 0);
     }
+}
+
+// A small detail can disappear entirely during downsampling. Compare
+// the original crop, ignoring alpha, before rejecting a repeated capture.
+[numthreads(16,16,1)]
+void comparePixels(uint3 id : SV_DispatchThreadID) {
+    if (score.Load(4) != 0) return;
+    uint2 dims;
+    raw.GetDimensions(dims.x, dims.y);
+    if (any(id.xy >= dims)) return;
+    bool changed;
+    if (all(dims == size)) {
+        uint pos = offset(id.xy);
+        changed = ((current.Load(pos) ^ previous.Load(pos)) & 0x00ffffff) != 0;
+    } else {
+        changed = any(raw.Load(int3(id.xy,0)).rgb != lastRaw.Load(int3(id.xy,0)).rgb);
+    }
+    if (changed) score.InterlockedOr(8, asuint(1.0));
 }
 
 bool exactMatch(int2 p, int2 q) {

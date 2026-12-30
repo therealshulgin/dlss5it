@@ -18,6 +18,8 @@ int main() try {
         s.stamp=123456789012;
         s.completedMs=9876543210.+25*i;
         s.afterAcquireMs=5.+i;
+        s.gpuMs=10.+i;
+        s.ms=4.;
         s.acquireMs=3;
         s.age=8.+i;
         s.evaluations=3;
@@ -28,6 +30,11 @@ int main() try {
     f[2].presented=false;
     f[2].lossDelta=2;
     f[3].generated=2;
+    f[3].srRequested=f[3].srActive=true;
+    f[3].srMs=1.25;
+    f[3].fsrRequested=f[3].fsrEvaluated=true;
+    f[3].fsrMs=.375;
+    f[4].srRequested=true;
     f[3].decoupled=f[3].corrected=true;
     f[3].correctionAgeMs=33;
     f[3].neuralQueueMs=9;
@@ -38,11 +45,24 @@ int main() try {
     auto r=Report(f);
     require(r.n==5 && r.fresh==4 && r.dropped==2 && r.generated==2 && r.neural==3 &&
             r.sourceFps==30 && r.neuralFps==20 && r.submitFps==50,"throughput and intervals");
-    require(r.values.front().count==3 && r.values.front().median==8 && r.values.back().count==1 &&
-            r.values.back().median==8,"age eligibility");
+    const auto& post=r.metric(&FrameSample::afterAcquireMs);
+    const auto& age=r.metric(&FrameSample::age);
+    require(post.count==3 && post.median==8 && age.count==1 && age.median==8,"age eligibility");
+    require(r.metric(&FrameSample::gpuMs).median==13 && r.metric(&FrameSample::ms).count==2 &&
+            r.history==std::vector<float>{5,8,9},"wrong chart or game benchmark timing");
     std::ostringstream csv;
     writeCsv(csv,f);
     const auto text=csv.str();
+    require(text.find("sr_requested,sr_active,sr_gpu_ms,")!=std::string::npos &&
+            text.find(",1,1,1.25000,")!=std::string::npos &&
+            r.metric(&FrameSample::srMs).count==1 && r.metric(&FrameSample::srMs).median==1.25,
+            "Super Resolution diagnostic values");
+    require(text.find("fsr_requested,fsr_evaluated,fsr_gpu_ms,")!=std::string::npos &&
+            text.find(",1,1,0.37500,")!=std::string::npos &&
+            r.metric(&FrameSample::fsrMs).count==1 && r.metric(&FrameSample::fsrMs).median==.375,
+            "FSR frame generation diagnostics");
+    require(text.find("preview_ms")==std::string::npos &&
+            text.find("present_ms,iteration_ms,gpu_ms,")!=std::string::npos,"obsolete preview timing");
     require(text.find("decoupled,corrected,correction_age_ms,neural_queue_ms,cancelled_generated")!=std::string::npos &&
             text.find(",1,1,33.00000,9.00000,1,0,0\n")!=std::string::npos &&
             text.find(",0,0,,,0,0,0\n")!=std::string::npos,"detached diagnostic columns");
@@ -58,6 +78,18 @@ int main() try {
         ++rows;
     }
     require(rows==f.size(),"missing rows");
+    FrameSample desktop{};
+    desktop.desktopDuplication=desktop.calibrating=desktop.memoryLimited=true;
+    desktop.neuralStride=3;
+    desktop.calibratedFps=120;
+    desktop.motionPriority=true;
+    desktop.correctionPasses=2;
+    std::ostringstream dxgi;
+    writeCsv(dxgi,std::span(&desktop,1));
+    require(dxgi.str().find(",dxgi,")!=std::string::npos &&
+            dxgi.str().find(",neural_stride,calibrated_fps,calibrating,memory_limited,")!=std::string::npos &&
+            dxgi.str().find("motion_priority,correction_passes,")!=std::string::npos &&
+            dxgi.str().find(",3,120,1,1,1,2,")!=std::string::npos,"missing capture/tuning settings");
     FrameSample partial{};
     partial.interrupted=true;
     partial.completedMs=f.back().completedMs+10;
@@ -75,9 +107,19 @@ int main() try {
     std::istringstream records(events.str());
     std::getline(records,line);
     require(line.ends_with(",interrupted,series"),"missing event fields");
+    std::istringstream names(line);
     std::getline(records,line);
-    require(std::count(line.begin(),line.end(),',')==columns && line.ends_with(",1,1,7") &&
-            line.find(std::string(20,','))!=std::string::npos,"fabricated event timings");
+    require(std::count(line.begin(),line.end(),',')==columns && line.ends_with(",1,1,7"),
+            "incorrect event fields");
+    std::istringstream fields(line);
+    std::string name,value;
+    bool timings=false,checked=false;
+    while (std::getline(names,name,',') && std::getline(fields,value,',')) {
+        if (name=="capture_ms") timings=true;
+        if (timings) require(value.empty(),"fabricated event timings");
+        if (timings && name=="ram_mib") { checked=true; break; }
+    }
+    require(checked,"missing event timing columns");
 
     std::vector<FrameSample> ages(5);
     for (auto& sample:ages) sample.decoupled=true;

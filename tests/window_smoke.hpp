@@ -433,7 +433,7 @@ struct WindowSmoke {
             advance(panelUp);
             break;
         case panelUp:
-            if (!s.image || elapsed<300) return;
+            if (!s.firstFrame || elapsed<300) return;
             expect(!IsIconic(p.window) && p.lens.full() && !p.lens.locked(),"Monitor settings inaccessible");
             click();
             p.shortcut(711);

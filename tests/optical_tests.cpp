@@ -69,6 +69,27 @@ void exercise(Gpu& gpu, OpticalFlow& flow, bool quality) {
     constexpr unsigned w=512,h=384;
     const auto base = makeScene(w,h,2);
     auto raw = gpu.make(w,h,bgra);
+    using History=OpticalFlow::History;
+    for (unsigned scale : {1u,4u}) {
+        const auto step=[&](const Image& image,History history,bool reset=false) {
+            upload(gpu,raw,image);
+            return flow.analyze(raw.Get(),w/scale,h/scale,reset,false,quality,history);
+        };
+        auto data=base;
+        require(!step(data,History::Prime,true).unchanged,"Suppressed initial frame");
+        data.rgba.back()^=1; // alpha alone is invisible
+        const auto duplicate=step(data,History::Compare);
+        require(duplicate.unchanged && !duplicate.vectors && !duplicate.cut,"Missed exact repeat");
+        require(step(data,History::Compare).unchanged,"Repeated input advanced OF history");
+        data.rgba[data.rgba.size()-4]^=1; // hidden from the reduced OF input
+        const auto single=step(data,History::Compare);
+        require(!single.unchanged && single.vectors,"Lost single-pixel change at source resolution");
+        require(step(data,History::Compare).unchanged,"Last changed frame not retained");
+        require(!step(data,History::Prime).unchanged,"Suppressed forced redraw");
+        const auto delta=step(shifted(data,4,0),History::Compare);
+        verify(gpu,delta,w/scale,h/scale,4.f/scale,0);
+        require(!step(data,History::Compare,true).unchanged,"Reset used stale history");
+    }
     auto seed = [&](bool reset, bool stable) {
         upload(gpu,raw,base);
         const auto first = flow.analyze(raw.Get(),w,h,reset,stable,quality);

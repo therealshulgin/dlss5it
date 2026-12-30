@@ -1,6 +1,20 @@
-# DLSS5IT · De la 1.6 à la 2.0
+# DLSS5IT · De la 1.7 à la 2.0
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.6 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.6/DLSS5IT-1.6-windows-x64.zip) · [Version 1.4.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.7 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.7/DLSS5IT-1.7-windows-x64.zip) · [Version 1.6](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) · [Version 1.4.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+
+<a id="version-1-7"></a>
+## 1.7 · Génération AMD, capture et stabilité
+
+La [version 1.7](https://github.com/therealshulgin/dlss5it/releases/tag/v1.7) propose FSR 3.1 par défaut, DLSS Super Resolution en option et la protection automatique du HUD. Elle inclut la capture DXGI, la cadence neuronale adaptative et la calibration matérielle. Voir la [validation du ZIP](docs/VALIDATION.md#version-1-7), les [mesures en jeu](docs/VALIDATION.md#finals-hud) et les [contrôles sur mire](docs/VALIDATION.md#hud-auto).
+
+- [x] Protéger automatiquement les traits fixes et contrastés du HUD sur fond mobile. Commande FR/EN indépendante des zones manuelles, désactivée par défaut, profils au format 13.
+- [x] Restaurer le masque sur les images réelles et sur les intermédiaires FSR et NVIDIA à 2×, y compris avec la seconde file NVIDIA. Vérifier la libération, le recadrage et les transitions sur mire.
+- [ ] Mesurer les faux positifs sur des scènes de jeu annotées. Examiner les pixels semi-transparents, les sous-titres, les changements de viseur, les objets masqués puis découverts, les panoramiques et les interfaces mobiles. Tester les facteurs NVIDIA supérieurs à 2× sur matériel compatible.
+- [x] [Comparer dans THE FINALS](docs/VALIDATION.md#finals-hud) la génération coupée, FSR et NVIDIA à 2×, avec et sans DLSS SR, en conservant le focus du jeu. Distinguer les entrées libres des entrées ralenties par le banc. Décrire séparément les pertes, les envois et les rafraîchissements observés.
+- [x] Détecter les traits bordés et les points compacts. Mesurer la couverture du réticule et les pixels de décor retenus sur des recadrages locaux, hors mesures de latence. Conserver les protections manuelles.
+- [x] Réduire les traînées du rendu découplé sur les surfaces découvertes. Contrôler les bords de panoramique, les déplacements fractionnaires, les rampes de luminosité et les textures stables avec un témoin.
+- [ ] Refaire les comparaisons sur un autre GPU et sur une source réellement lente avec un écran rapide. Vérifier la visibilité des intermédiaires et le délai des commandes par mesure externe. Chercher un p95 sous 20 ms sans réduire le débit utile.
+- [ ] Pour la reconstruction, mesurer la perte de détails pendant les rotations et les occultations sur des séquences annotées. Distinguer les effets du champ de mouvement, du filtre temporel et de la profondeur. Réduire le marquage du décor et mieux suivre les bords du réticule en expansion.
 
 <a id="version-1-6"></a>
 
@@ -42,6 +56,70 @@ La [version 1.6](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) pr
 - [x] **B2 et B3** · Valider séparément mouvement et différences de pixels après calibration. Conserver les observations DXGI au réamorçage sans compter une paire supplémentaire.
 - [x] **I2 et I3** · Aligner le choix SM86 sur l’adaptateur de rendu et préciser la portée de son INI hors extension. Vérifier le moteur standard et le cas d’un module déjà chargé.
 - [x] **R3** · Conserver les envois acceptés avant une exception et vérifier qu’ils sont comptés une seule fois lors du repli.
+
+## 1.7 · Capture et adaptation au matériel
+
+[Guide des trois options](docs/ADAPTATION.md) · [Mesures et protocole](docs/VALIDATION.md#adaptation-locale)
+
+- [x] **Capture du moniteur.** Ajouter DXGI Desktop Duplication en option, vérifier l’exclusion de la sortie et revenir à Windows Graphics Capture si nécessaire. Conserver la capture de fenêtre pour le suivi et la diffusion.
+- [x] **Cadence neuronale.** Espacer les calculs de 1 à 4 entrées selon la charge. Réagir aux mouvements, traiter le dernier arrêt sur image et restaurer les choix manuels.
+- [x] **Calibration matérielle.** Mesurer les temps GPU, tenir compte du budget mémoire DXGI et du rafraîchissement. Indiquer la cible, la cadence et les limitations dans Direct et les exports. Conserver les préférences du format 9 à la lecture par le format 10.
+- [x] **Validation locale.** Vérifier les transitions et différents budgets simulés, le repli de capture, la génération NVIDIA 2× à entrée lente et les trois options sur mire 1080p. Les deux configurations de compilation passent leurs suites de tests.
+- [x] **Coût de la capture.** Exploiter les régions modifiées et déplacées du moniteur DXGI. Sur le test de cadrage 4K, 85,61 millions de pixels copiés pour l’instantané contre 1 036,80 millions en copie systématique. Retour au plein écran, dernière image fixe, exclusion de la sortie et repli WGC vérifiés.
+- [ ] **Fraîcheur des corrections en vidéo.** Comparer les panoramiques rapides et les changements de plan à définition interne constante. Mesurer le délai de la source, la couverture et l’âge du rendu neuronal séparément.
+- [ ] **Autres écrans.** Valider le repli sur écran HDR, pivoté ou piloté par un autre GPU, la reprise après veille et la diffusion Moonlight ou Parsec. Tester de vrais changements de budget vidéo sur portable et plusieurs fréquences d’écran.
+
+### Fraîcheur en mouvement · Essais locaux
+
+[Réglages](docs/ADAPTATION.md) · [Banc de mesure et résultats en jeu](docs/VALIDATION.md#fraicheur-mouvement)
+
+- [x] Instrumenter le mouvement adjacent même sans génération ou stabilisation, sans demander de vecteurs supplémentaires. Conserver un témoin du rendu précédent.
+- [x] Mesurer les panoramiques continus et les reprises après une phase calme à 5 et 10 passes. Isoler l’âge des corrections, leur couverture et le délai de présentation.
+- [x] Anticiper la prochaine correction en tenant compte du mouvement accumulé et du coût de calcul. Préserver les passes fixes par défaut.
+- [x] Ajouter **Priorité au mouvement** en option. Afficher les passes réellement appliquées, préserver le maximum du profil et revenir au calcul complet sur image fixe. Préférences locales au format 10.
+- [x] Comparer les deux versions en entraînement dans THE FINALS, avec le focus dans le jeu, en contrôlant la capture active, les dimensions, le mouvement détecté et les présentations acceptées.
+- [x] Préserver la présentation réelle en cours lors du passage entre une image brute et une image corrigée avec génération NVIDIA en parallèle. Rejouer les deux scénarios à 2× sans interruption.
+- [x] Signaler trois chaînes complètes consécutives déjà périmées sur une source continue. Suggérer moins de passes ou une définition plus basse sans modifier les réglages fixes ni la limite de 150 ms. Règle vérifiée en simulation.
+- [x] En priorité au mouvement, limiter le coût d’une longue chaîne lancée juste avant le prochain mouvement sur une scène calme qui continue de varier. Vérifier en simulation le début du mouvement et sur le moteur de test la restitution de toutes les passes après arrêt.
+- [ ] Réduire les pics au premier mouvement après une pause et vérifier les changements de contraste entre une et plusieurs passes. Comparer les sauts à des rotations continues de caméra, en conservant une référence à passes fixes.
+- [ ] Rejouer ces essais sur un autre GPU, en suivi de fenêtre et sur des écrans à haute fréquence. Mesurer aussi la latence physique et la lisibilité du HUD.
+
+### Direct · Génération et résolution
+
+[Guide des commandes](docs/STUDIO.md#moteurs) · [Validation locale](docs/VALIDATION.md#panneau-direct)
+
+- [x] Séparer le moteur, le facteur demandé et le dernier envoi. Montrer les facteurs NVIDIA détectés sur le poste, la raison d’une indisponibilité et le réglage local conservé dans le profil.
+- [x] Afficher la taille de calcul DLSS NR et la taille de sortie. Distinguer une correspondance 1:1 du redimensionnement bilinéaire GPU.
+- [x] Retirer l’aperçu et les copies périodiques associées. Garder la comparaison, le zoom, le réglage des zones du HUD sur grille et l’export PNG.
+- [x] Proposer [DLSS Super Resolution](docs/SUPER-RESOLUTION.md) en option dans Direct, avec préréglages, échelle libre, vérification de la DLL et des dimensions, repli bilinéaire et préférence par profil.
+- [x] Reconstruire après la dernière passe, avec les vecteurs et la profondeur estimés. Vérifier la sortie GPU avec une mire animée 540p et 720p vers 1080p. Distinguer demande, emploi effectif et coût GPU dans le CSV.
+- [x] [Valider sur mire 1080p](docs/VALIDATION.md#dlss-sr) les captures WGC et DXGI, les deux générateurs 2×, la cadence adaptative, le changement de résolution interne à chaud, l’absence de DLL et une taille refusée.
+- [x] Conserver la réelle en attente lors d’un rafraîchissement de la même capture avec DLSS-G découplé. Le test de changement de gain pendant l’intermédiaire vérifie les sept présentations attendues.
+- [ ] Comparer à échelle égale la qualité temporelle sur jeux en mouvement, texte, particules, désocclusions et panoramiques. Relever les pics de reconfiguration et la consommation mémoire sur plusieurs RTX et portables.
+
+### Génération d’images · FSR 3.1 et GPU local
+
+**Version 1.7** · [AMD FSR 3.1 FG](docs/FSR-FG.md) par défaut à 2×, avec **Désactivée** et **NVIDIA DLSS-G** dans Direct. Le générateur local reste réservé au développement. [Mesures](docs/VALIDATION.md#fsr31) et [migration des profils](docs/VALIDATION.md#fsr-default).
+
+- [x] Intégrer le moteur AMD FidelityFX FSR 3.1 sur les textures D3D12 de Direct et conserver la présentation de DLSS5IT. Vérifier la disponibilité du composant facultatif et la continuité du rendu sans cette DLL.
+- [x] Ajouter le choix FSR 3.1 FG à 2×, indépendant de DLSS SR, et conserver les préférences locales. Afficher le moteur réellement utilisé et distinguer le coût GPU de l’interpolation des envois acceptés.
+- [x] Activer FSR par défaut à la première ouverture et à la réinitialisation. Conserver Désactivée dans les profils qui le demandaient et utiliser les images réelles seules quand la DLL AMD est absente.
+- [x] Désactiver la génération GPU locale dans la 1.7, y compris pour les anciens profils. Maintenir les essais indépendants avec `-LocalFG`. Conserver la demi-cadence et la reprojection.
+- [x] [Valider l’archive extraite](docs/VALIDATION.md#version-1-7) dans un dossier vierge. Vérifier le chargement du composant AMD, la présence de sa licence et l’absence du modèle NR privé.
+- [x] Améliorer le générateur local à 2–6×. Réutiliser l’analyse entre intermédiaires, limiter les déformations sur les bords en mouvement et préserver les zones protégées. [Trajectoires par tuiles de 4 × 4](docs/CADENCE.md#trajectoires) et [recherche élargie](docs/MOUVEMENT.md#recherche-large).
+- [x] Vérifier les pixels et les transitions sur mires, puis les sélecteurs en français et anglais. Mesurer la capture à 1080p avec et sans reconstruction.
+- [x] Conserver la cadence de la source quand le bureau répète des pixels identiques. Vérifier la dernière variation d’un niveau sur un seul pixel. Essai en 1080p avec DXGI, cadence adaptative, DLSS SR et FSR sur une mire à 30 Hz. Sur six secondes, 179 réelles et 174 intermédiaires acceptées.
+- [x] Reproduire et corriger la perte de DLSS SR à la fermeture de la sortie découplée. Trois cycles de fermeture suivis d’une réouverture avec SR et bascules entre FSR et GPU local ont réussi. Sur la mire rapide 1080p avec DXGI adaptatif et DLSS SR, les deux moteurs ont envoyé plus de 59 images/s à DXGI.
+- [x] Étendre le contrôle des répétitions RVB exactes à NVIDIA Optical Flow. Vérifier la variation d’un niveau au dernier pixel, même avec une définition réduite. Conserver le réaffichage à la demande.
+- [x] Corriger la perte de créneaux due aux variations d’horodatage autour du demi-rafraîchissement à 2×. Préparer la copie finale pendant l’attente FSR. Tester le budget cumulé, les changements de cadence et la préemption.
+- [ ] Réduire les créneaux perdus en mode synchrone. Les débits sur le bureau varient avec la charge. Isoler les publications répétées, les pertes DXGI, les annulations et les refus de présentation. Vérifier le p95 en charge et au repos avec la même scène.
+- [ ] Comparer en jeu les rotations rapides, le HUD, les particules et les décors qui réapparaissent sur plusieurs GPU. Mesurer la latence physique et distinguer images calculées, présentées et visibles.
+
+### Compatibilité et performances selon le matériel
+
+- [ ] Distinguer pour chaque fonction la détection logicielle, la validation sur matériel et les [retours communautaires](.github/ISSUE_TEMPLATE/gpu-report.md). Couvrir plusieurs gammes de RTX 30, 40 et 50, les portables hybrides et les configurations à plusieurs GPU.
+- [ ] Tester sur chaque PC compatible une série 1080p60 commune puis le mode habituel du joueur. Relever moteur actif, mémoire vidéo, cadence du jeu, âge de correction, p95 et images distinctes par rafraîchissement. Conserver les résultats par configuration.
+- [ ] [Comparer les approches communautaires](docs/COMPARATIF-1.6.md) sur la capture du moniteur, la fréquence du modèle et la réduction du scintillement. Ajuster les réglages au budget observé sur la machine, avec contrôle manuel et explication des replis.
 
 ### Prochains essais du moteur NVIDIA
 
@@ -122,13 +200,13 @@ Les six correctifs ont passé leurs [tests de régression](docs/VALIDATION.md#ve
 
 ## Jalons vers la 2.0
 
-La **1.6** apporte la génération NVIDIA et la restauration des régions protégées du HUD. La détection automatique du HUD reste à étudier en parallèle des comparaisons de la **1.7**, avant la **1.8**. Le lot 1.5 reste écarté. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
+La **1.6** apporte la génération NVIDIA et la restauration des régions protégées du HUD. La **1.7** ajoute la génération AMD, la détection des traits fixes et les premiers correctifs d’occultation. La **1.8** poursuit le travail sur la reconstruction. Le lot 1.5 reste écarté. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
 
 | Jalon | Périmètre | Condition pour la suite |
 |---|---|---|
 | **1.4 · Latence et profondeur** | Producteur Orbit cadencé, rendu découplé et correctifs de revue intégrés. Reste à isoler l’attente avant acquisition Windows et à vérifier le découplage en jeu. | Contrôler p95, débit distinct, fraîcheur des corrections et VRAM sur une sortie visible. Distinguer gain sur la carte de profondeur et gain sur l’image finale. |
 | **Après 1.6 · HUD et stabilité** | Détecter éléments fixes, viseurs, cartes, sous-titres, menus et curseurs. Suggérer des masques mobiles, corrigeables au pinceau avec contour progressif. Ajuster le filtrage temporel par région. | Sur mires annotées, quantifier faux positifs, rémanence et délai de récupération après coupe. Préserver les pixels protégés et les masques manuels. Inclure les bandes noires et les textes intermittents. |
-| **1.7 · Génération** | L’adaptation à la fréquence et au budget de délai est déjà en essai dans la 1.4. Comparer le générateur D3D12 au [moteur DLSS-G de la 1.6](docs/DLSS-G.md), à NvFRUC et à RIFE via TensorRT si disponibles. | Comparer à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides. Identifier le moteur réellement exécuté et documenter ses dépendances et son repli. |
+| **1.7 · Génération** | FSR 3.1 et [DLSS-G](docs/DLSS-G.md) disponibles dans Direct. Comparaisons sur mire et terrain d’entraînement. Les autres moteurs restent des pistes de recherche. | Répéter à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides sur plusieurs GPU. |
 | **1.8 · Reconstruction** | Vérifier la réponse du modèle aux cartes de profondeur de la 1.4 avant d’envisager un estimateur monoculaire léger. Améliorer les vecteurs, les changements de caméra et les occultations. Tester la stabilité de la profondeur sur une séquence. | Comparer au témoin à profondeur constante et aux scènes dont la géométrie est connue. Rejeter une solution qui dégrade les détails mobiles ou dépasse le budget fixé au début de l’essai. |
 | **1.9 · Expérimentation dans Direct** | Figer et comparer quatre rendus. Naviguer entre passes, tracer une carte des écarts et la convergence, programmer intensité et réinjection par passe. Exporter une séquence vidéo et sa configuration. Sélection, exclusion, loupe, plans distincts et plusieurs fenêtres indépendantes. | Rejouer 1, 3, 10, 20 puis 100 passes dans les trois modes. Vérifier cadrage, HUD, PNG et séquence. Borner caches et VRAM, garantir l’arrêt d’un calcul long et empêcher toute recapture entre fenêtres. |
 | **2.0 · Compatibilité et finition** | Panneau compact et avancé, commandes flottantes, classement personnalisable, graphiques et historique de latence, comparaison de profils. Multi-écrans, DPI mixtes, 120 à 240 Hz, SDR puis HDR10 et scRGB. Choix du GPU, diagnostic local, compatibilité modèle par version vérifiée et recherche de mise à jour facultative. | Déplacer entre écrans, tester niveaux de luminance sur mires, reprendre après perte du périphérique et vérifier les pilotes sur les RTX 30, 40 et 50 disponibles, portables compris. Ne publier que les configurations réellement qualifiées. |

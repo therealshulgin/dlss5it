@@ -5,6 +5,7 @@
 #include <cmath>
 #include <format>
 #include <stdexcept>
+#include <utility>
 
 namespace lens {
 namespace {
@@ -47,8 +48,150 @@ cbuffer Arguments : register(b0) {
 #ifdef COMPARE
     uint view;
     float amplify, zoom, centerX, centerY;
+#elif defined(AUTO_HUD)
+    uint hudMode;
 #endif
 };
+
+#ifdef AUTO_HUD
+// One thread owns one history word. Only the immutable capture is sampled
+// across pixels, so no second texture, group barrier or CPU readback is needed.
+// Bits 0..23 = source RGB8, 24..29 = surround luma, 30..31 = confidence.
+RWTexture2D<uint> hudState : register(u1);
+static const uint hudReset = 1, hudHold = 3;
+
+bool stroke(float3 center, float3 a, float3 b) {
+    // Both sides must differ from the centre in the same direction.
+    // A single horizon, window edge or letterbox boundary is insufficient.
+    float3 left = a - center, right = b - center;
+    return any(min(left, right) >= 0.19) || any(max(left, right) <= -0.19);
+}
+
+float shadeAt(int2 p) {
+    p = clamp(p, int2(0,0), int2(dimensions)-1);
+    return dot(sourceA.Load(int3(p, 0)).rgb, float3(0.213, 0.715, 0.072));
+}
+
+bool alignedSection(int2 middle, int2 a, int2 b, int2 offset) {
+    int2 next = middle + offset;
+    if (any(next < 0) || any(next >= int2(dimensions))) return false;
+    float ink = shadeAt(next);
+    return ink > 0.70 && ink-max(shadeAt(a+offset),shadeAt(b+offset)) > 0.22;
+}
+
+// A pale stroke with two narrow dark outlines is useful evidence even
+// against a still background. Reject a lone edge or a plain bright stripe.
+bool outlinedStroke(int2 p, int2 axis, float center, out bool elongated) {
+    elongated = false;
+    int shift = 0;
+    [branch] if (center < 0.77) {
+        float left = shadeAt(p - 2*axis), right = shadeAt(p + 2*axis);
+        if (max(left, right) < 0.77 || center > 0.56) return false;
+        shift = left > right ? -2 : 2;
+    }
+    int2 at = p + shift*axis;
+    if (any(at < 0) || any(at >= int2(dimensions))) return false;
+    float3 core = sourceA.Load(int3(at, 0)).rgb;
+    if (min(core.r, min(core.g, core.b)) < 0.75) return false;
+    int lo = 0, hi = 0;
+    [loop] for (int k = 1; k <= 10; ++k) {
+        if (!lo && shadeAt(at - axis*k) < 0.54) lo = k;
+        if (!hi && shadeAt(at + axis*k) < 0.54) hi = k;
+        if (lo && hi) break;
+    }
+    if (!lo || !hi || lo+hi < 4 || lo+hi > 11) return false;
+    int2 a = at - axis*lo, b = at + axis*hi;
+    float l = min(shadeAt(a), shadeAt(a-axis));
+    float r = min(shadeAt(b), shadeAt(b+axis));
+    if (max(l, r) > 0.47 || min(core.r, min(core.g, core.b)) - max(l, r) < 0.39) return false;
+    // At least three pixels of continuous light ink across the centre.
+    int2 middle = at + axis*((hi-lo)/2);
+    if (min(shadeAt(middle-axis), shadeAt(middle+axis)) < 0.70) return false;
+    if (shadeAt(a-3*axis) <= l+0.055 || shadeAt(b+3*axis) <= r+0.055) return false;
+    // One cross-section can also describe a small light against a wall.
+    // A bar needs two more aligned sections along its length.
+    int2 step = axis.yx * 6;
+    bool before = alignedSection(middle,a,b,-step);
+    bool after = alignedSection(middle,a,b,step);
+    elongated = (before && after) || (before && alignedSection(middle,a,b,-2*step)) ||
+                (after && alignedSection(middle,a,b,2*step));
+    return true;
+}
+
+bool compactInk(int2 p, float shade) {
+    // Require a solid core and strong falloff on both axes. On dark scenes
+    // the outer rim may be indistinguishable from the background itself.
+    if (any(p < 7) || any(p + 7 >= int2(dimensions))) return false;
+    const int2 dx=int2(1,0), dy=int2(0,1);
+    if (min(max(shadeAt(p-dx),shadeAt(p+dx)),max(shadeAt(p-dy),shadeAt(p+dy))) < 0.74) return false;
+    float l=min(shadeAt(p-5*dx),shadeAt(p-7*dx));
+    float r=min(shadeAt(p+5*dx),shadeAt(p+7*dx));
+    float u=min(shadeAt(p-5*dy),shadeAt(p-7*dy));
+    float d=min(shadeAt(p+5*dy),shadeAt(p+7*dy));
+    return max(max(l,r),max(u,d)) < shade-0.18;
+}
+
+bool detectHud(uint2 pixel) {
+    if (hudMode == hudHold) return (hudState[pixel] >> 30) == 3;
+    float3 center = saturate(sourceA.Load(int3(pixel, 0)).rgb);
+    uint3 code = uint3(center * 255.0 + 0.5);
+    uint packed = code.r | (code.g << 8) | (code.b << 16);
+    int radius = clamp(int(dimensions.y + 180) / 360, 3, 6);
+    int2 lo = max(int2(pixel) - radius, 0);
+    int2 hi = min(int2(pixel) + radius, int2(dimensions) - 1);
+    float3 tl = saturate(sourceA.Load(int3(lo, 0)).rgb);
+    float3 tr = saturate(sourceA.Load(int3(hi.x, lo.y, 0)).rgb);
+    float3 bl = saturate(sourceA.Load(int3(lo.x, hi.y, 0)).rgb);
+    float3 br = saturate(sourceA.Load(int3(hi, 0)).rgb);
+    uint luma = uint(dot(tl + tr + bl + br, float3(0.213, 0.715, 0.072)) * 15.75 + 0.5);
+    uint confidence = 0;
+    [branch] if (hudMode != hudReset) {
+        uint previous = hudState[pixel];
+        // Ordinary strokes need an exact match and a changing surround.
+        [branch] if ((previous & 0x00ffffff) == packed) {
+            uint oldLuma = (previous >> 24) & 63;
+            bool moving = abs(int(luma) - int(oldLuma)) >= 3;
+            uint credit = (previous >> 30) + (moving ? 1u : 0u);
+            [branch] if (credit != 0) {
+                bool thin = stroke(center, tl, br) || stroke(center, tr, bl);
+                // At a T or cross, one arm can occupy both diagonal probes.
+                [branch] if (!thin) {
+                    float3 l = sourceA.Load(int3(lo.x, pixel.y, 0)).rgb;
+                    float3 r = sourceA.Load(int3(hi.x, pixel.y, 0)).rgb;
+                    float3 u = sourceA.Load(int3(pixel.x, lo.y, 0)).rgb;
+                    float3 d = sourceA.Load(int3(pixel.x, hi.y, 0)).rgb;
+                    thin = stroke(center, l, r) || stroke(center, u, d);
+                }
+                if (thin) confidence = min(3u, credit);
+            }
+        }
+        // Antialiasing and partial opacity introduce small differences even
+        // on static ink. Require a long outline or independent dot evidence.
+        uint3 old = uint3(previous,previous>>8,previous>>16) & 255u;
+        int3 drift = abs(int3(code)-int3(old));
+        float low=min(center.r,min(center.g,center.b));
+        uint prior=previous>>30;
+        [branch] if (confidence < 3 && all(drift <= (prior==3 ? 28 : 10)) &&
+                     max(center.r,max(center.g,center.b))-low < 0.12) {
+            float shade=dot(center,float3(0.213, 0.715, 0.072));
+            bool barX=false,barY=false,rimX=false,rimY=false;
+            [branch] if (all(drift<=10)) {
+                rimX=outlinedStroke(int2(pixel),int2(1,0),shade,barX);
+                [branch] if (!barX) rimY=outlinedStroke(int2(pixel),int2(0,1),shade,barY);
+            }
+            if (barX || barY) confidence=min(3u,prior+1u);
+            else if (low>=0.76 && compactInk(int2(pixel),shade)) {
+                // Plain dots on a static dark surface earn no credit. A
+                // previously locked dot can survive a change of opacity.
+                bool evidence=(rimX && rimY) || luma!=((previous>>24)&63);
+                confidence=min(3u,prior+(evidence ? 1u : 0u));
+            }
+        }
+    }
+    hudState[pixel] = packed | (luma << 24) | (confidence << 30);
+    return confidence == 3;
+}
+#endif
 
 #ifdef COMPARE
 Texture2D<float4> reference : register(t2);
@@ -152,6 +295,11 @@ float4 presentPixel(uint2 pixel, out bool keep) {
     [branch] if (protect != 0)
         keep = inside(maskPixel, hud0) || inside(maskPixel, hud1) ||
                inside(maskPixel, hud2) || inside(maskPixel, hud3);
+#ifdef AUTO_HUD
+    // Continue learning underneath manual rectangles as they can be edited live.
+    bool detected = detectHud(pixel);
+    keep = keep || detected;
+#endif
 #ifdef COMPARE
     // Pass A never replaces the unprocessed source for gain or HUD masks.
     [branch] if (keep) return fetchPixel(sourceA, pointAt);
@@ -201,6 +349,20 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
 }
 )HLSL";
 
+constexpr char restoreShader[] = R"HLSL(
+Texture2D<float4> endpoint : register(t0);
+Texture2D<uint> mask : register(t1);
+RWTexture2D<float4> generated : register(u0);
+[numthreads(8,8,1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    uint2 size;
+    mask.GetDimensions(size.x, size.y);
+    if (any(id.xy >= size)) return;
+    [branch] if ((mask.Load(int3(id.xy, 0)) >> 30) == 3)
+        generated[id.xy] = endpoint.Load(int3(id.xy, 0));
+}
+)HLSL";
+
 void check(HRESULT hr, const char* stage, ID3DBlob* errors = nullptr) {
     if (FAILED(hr)) {
         const char* detail = errors ? static_cast<const char*>(errors->GetBufferPointer()) : "";
@@ -223,51 +385,45 @@ void validate(ID3D12Resource* texture, bool output) {
     if (!output && (desc.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE))
         throw std::invalid_argument("Blend input requires an SRV");
 }
-} // namespace
-
-struct Blend::Impl {
-    static constexpr UINT tableSize = 3; // Two SRVs and one UAV, plus an optional comparison SRV.
-    Gpu& gpu;
+ComPtr<ID3D12DescriptorHeap> makeViews(ID3D12Device* device,UINT count) {
+    D3D12_DESCRIPTOR_HEAP_DESC heap{};
+    heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    heap.NumDescriptors = count;
+    heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     ComPtr<ID3D12DescriptorHeap> views;
-    struct Pipeline {
-        ComPtr<ID3D12RootSignature> root;
-        ComPtr<ID3D12PipelineState> state;
-    } pipeline, comparisonPipeline;
+    check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&views)), "view heap");
+    return views;
+}
 
-    explicit Impl(Gpu& context) : gpu(context) {
-        auto* device = gpu.device();
-        D3D12_DESCRIPTOR_HEAP_DESC heap{};
-        heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heap.NumDescriptors = 2 * tableSize + 1;
-        heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&views)), "view heap");
-        pipeline = compile(false);
-    }
+enum class Pass { Basic, Compare, Detect, Restore };
+struct Pipeline {
+    ComPtr<ID3D12RootSignature> root;
+    ComPtr<ID3D12PipelineState> state;
 
-    Pipeline compile(bool compare) {
+    static Pipeline compile(ID3D12Device* device, Pass pass) {
         Pipeline result;
-        auto* device = gpu.device();
+        const bool compare=pass==Pass::Compare, detect=pass==Pass::Detect, restore=pass==Pass::Restore;
         const UINT sources = compare ? 3u : 2u;
         const D3D12_DESCRIPTOR_RANGE ranges[] = {
             {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, sources, 0, 0, 0},
-            {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 0, sources},
+            {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, detect ? 2u : 1u, 0, 0, sources},
         };
         D3D12_ROOT_PARAMETER parameters[2]{};
         parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         parameters[0].DescriptorTable = {2, ranges};
         parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        parameters[1].Constants = {0, 0, compare ? argumentCount : baseCount};
+        parameters[1].Constants = {0, 0, compare ? argumentCount : baseCount + UINT(detect)};
         D3D12_ROOT_SIGNATURE_DESC signature{};
-        signature.NumParameters = 2;
+        signature.NumParameters = restore ? 1u : 2u;
         signature.pParameters = parameters;
         ComPtr<ID3DBlob> bytes, errors;
         auto hr = D3D12SerializeRootSignature(&signature, D3D_ROOT_SIGNATURE_VERSION_1, &bytes, &errors);
         check(hr, "serialize root", errors.Get());
         check(device->CreateRootSignature(0, bytes->GetBufferPointer(), bytes->GetBufferSize(),
                                           IID_PPV_ARGS(&result.root)), "create root");
-        const D3D_SHADER_MACRO defines[] = {{"COMPARE", "1"}, {nullptr, nullptr}};
-        hr = D3DCompile(shader, sizeof(shader) - 1, "blend.hlsl", compare ? defines : nullptr,
-                        nullptr, "main", "cs_5_1",
+        const D3D_SHADER_MACRO defines[] = {{compare ? "COMPARE" : "AUTO_HUD", "1"}, {nullptr, nullptr}};
+        hr = D3DCompile(restore ? restoreShader : shader, (restore ? sizeof(restoreShader) : sizeof(shader)) - 1,
+                        "blend.hlsl", compare || detect ? defines : nullptr, nullptr, "main", "cs_5_1",
                         D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
                         bytes.ReleaseAndGetAddressOf(), errors.ReleaseAndGetAddressOf());
         check(hr, "compile", errors.Get());
@@ -277,12 +433,27 @@ struct Blend::Impl {
         check(device->CreateComputePipelineState(&desc, IID_PPV_ARGS(&result.state)), "create pipeline");
         return result;
     }
+};
+} // namespace
+
+struct Blend::Impl {
+    static constexpr UINT showOffset = 3;
+    Gpu& gpu;
+    ComPtr<ID3D12DescriptorHeap> views;
+    Texture hudState;
+    Pipeline pipeline, comparisonPipeline, hudPipeline;
+    HudRestore restore;
+
+    explicit Impl(Gpu& context) : gpu(context) {
+        views = makeViews(gpu.device(), showOffset + 4);
+        pipeline = Pipeline::compile(gpu.device(), Pass::Basic);
+    }
 
     void dispatch(ID3D12Resource* a, ID3D12Resource* b, ID3D12Resource* dst,
                   float weight, float split, UINT opaque, UINT badge,
                   ID3D12GraphicsCommandList* batch = nullptr,
                   std::span<const HudRegion> protectedRegions = {}, Comparison comparison = {},
-                  ID3D12Resource* reference = nullptr) {
+                  ID3D12Resource* reference = nullptr, UINT hudMode = 0) {
         if (dst == a || dst == b || dst == reference)
             throw std::invalid_argument("Blend requires a separate output");
         if (!std::isfinite(weight) || !std::isfinite(split) || split < 0 || split > 1)
@@ -318,15 +489,28 @@ struct Blend::Impl {
             const float edge = .5f / comparison.zoom;
             args.comparison.centerX = std::clamp(comparison.centerX, edge, 1.f - edge);
             args.comparison.centerY = std::clamp(comparison.centerY, edge, 1.f - edge);
-            if (!comparisonPipeline.state) comparisonPipeline = compile(true);
+            if (!comparisonPipeline.state) comparisonPipeline = Pipeline::compile(gpu.device(), Pass::Compare);
         }
-        const auto& selected = compare ? comparisonPipeline : pipeline;
+        // Learn at capture resolution, before any split, gain or badge. A
+        // changed viewport cannot share screen coordinates with the old mask.
+        const bool detect = hudMode && !compare && a->GetDesc().Width == width &&
+                            a->GetDesc().Height == size.Height;
+        if (detect) {
+            if (!hudPipeline.state) hudPipeline = Pipeline::compile(gpu.device(), Pass::Detect);
+            if (!hudState || hudState->GetDesc().Width != width || hudState->GetDesc().Height != size.Height) {
+                hudState = gpu.make(width, size.Height, DXGI_FORMAT_R32_UINT, true);
+                hudMode = UINT(AutoHud::Reset);
+            }
+        } else if (opaque) {
+            hudState.Reset();
+        }
+        const auto& selected = compare ? comparisonPipeline : detect ? hudPipeline : pipeline;
 
         auto* device = gpu.device();
         const UINT stride = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         // The GPU reads descriptors at execution time. An opaque presentation
         // must not overwrite the input mix recorded earlier on the same list.
-        const UINT offset = opaque ? tableSize * stride : 0;
+        const UINT offset = opaque ? showOffset * stride : 0;
         auto slot = views->GetCPUDescriptorHandleForHeapStart();
         auto table = views->GetGPUDescriptorHandleForHeapStart();
         slot.ptr += offset;
@@ -340,6 +524,10 @@ struct Blend::Impl {
             slot.ptr += stride;
         }
         device->CreateUnorderedAccessView(dst, nullptr, nullptr, slot);
+        if (detect) {
+            slot.ptr += stride;
+            device->CreateUnorderedAccessView(hudState.Get(), nullptr, nullptr, slot);
+        }
 
         auto* cmd = batch ? batch : gpu.begin();
         constexpr auto idle = D3D12_RESOURCE_STATE_COMMON;
@@ -349,13 +537,16 @@ struct Blend::Impl {
         if (a != b) transition(cmd, b, idle, read);
         if (extra) transition(cmd, reference, idle, read);
         transition(cmd, dst, idle, write);
+        if (detect) transition(cmd, hudState.Get(), idle, write);
         ID3D12DescriptorHeap* heaps[] = {views.Get()};
         cmd->SetDescriptorHeaps(1, heaps);
         cmd->SetComputeRootSignature(selected.root.Get());
         cmd->SetComputeRootDescriptorTable(0, table);
         cmd->SetComputeRoot32BitConstants(1, compare ? argumentCount : baseCount, &args, 0);
+        if (detect) cmd->SetComputeRoot32BitConstant(1, hudMode, baseCount);
         cmd->SetPipelineState(selected.state.Get());
         cmd->Dispatch((width + 7) / 8, (size.Height + 7) / 8, 1);
+        if (detect) transition(cmd, hudState.Get(), write, idle);
         transition(cmd, dst, write, idle);
         if (extra) transition(cmd, reference, read, idle);
         if (a != b) transition(cmd, b, read, idle);
@@ -366,6 +557,56 @@ struct Blend::Impl {
 
 Blend::Blend(Gpu& gpu) : impl_(std::make_unique<Impl>(gpu)) {}
 Blend::~Blend() = default;
+
+void Blend::clearAutoHud() noexcept { impl_->hudState.Reset(); }
+ID3D12Resource* Blend::autoHudState() const noexcept { return impl_->hudState.Get(); }
+
+void Blend::recordAutoHud(ID3D12GraphicsCommandList* list, ID3D12Resource* real,
+                          ID3D12Resource* generated) {
+    impl_->restore.record(impl_->gpu, list, real, generated, autoHudState());
+}
+
+void HudRestore::record(Gpu& gpu, ID3D12GraphicsCommandList* list, ID3D12Resource* real,
+                        ID3D12Resource* generated, ID3D12Resource* mask) {
+    if (!mask) return;
+    if (!list || !real || !generated || real==generated)
+        throw std::invalid_argument("Invalid automatic HUD copy");
+    validate(real,false);
+    validate(generated,true);
+    const auto src=real->GetDesc(), dst=generated->GetDesc(), bits=mask->GetDesc();
+    if (src.Format!=dst.Format || src.Width!=dst.Width || src.Height!=dst.Height ||
+        bits.Format!=DXGI_FORMAT_R32_UINT || bits.Width!=src.Width || bits.Height!=src.Height ||
+        bits.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D || bits.DepthOrArraySize!=1 ||
+        bits.MipLevels!=1 || bits.SampleDesc.Count!=1 || (bits.Flags&D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE))
+        throw std::invalid_argument("Mismatched automatic HUD textures");
+    auto* device=gpu.device();
+    if (!state_) {
+        views_=makeViews(device,3);
+        auto program=Pipeline::compile(device,Pass::Restore);
+        root_=std::move(program.root);
+        state_=std::move(program.state);
+    }
+    const auto stride=device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    auto slot=views_->GetCPUDescriptorHandleForHeapStart();
+    constexpr auto idle=D3D12_RESOURCE_STATE_COMMON;
+    constexpr auto read=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    constexpr auto write=D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    for (auto* tex:{real,mask}) {
+        device->CreateShaderResourceView(tex,nullptr,slot);
+        slot.ptr+=stride;
+        transition(list,tex,idle,read);
+    }
+    device->CreateUnorderedAccessView(generated,nullptr,nullptr,slot);
+    transition(list,generated,idle,write);
+    ID3D12DescriptorHeap* heaps[]{views_.Get()};
+    list->SetDescriptorHeaps(1,heaps);
+    list->SetComputeRootSignature(root_.Get());
+    list->SetComputeRootDescriptorTable(0,views_->GetGPUDescriptorHandleForHeapStart());
+    list->SetPipelineState(state_.Get());
+    list->Dispatch((UINT(src.Width)+7)/8,(src.Height+7)/8,1);
+    transition(list,generated,write,idle);
+    for (auto* tex:{real,mask}) transition(list,tex,read,idle);
+}
 
 void Blend::restoreHud(ID3D12GraphicsCommandList* list, ID3D12Resource* real,
                        ID3D12Resource* generated, std::span<const HudRegion> regions) {
@@ -414,9 +655,11 @@ void Blend::show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resourc
 void Blend::recordShow(ID3D12GraphicsCommandList* batch, ID3D12Resource* original, ID3D12Resource* result,
                        ID3D12Resource* dst, float gain, float split, unsigned badge,
                        std::span<const HudRegion> protectedRegions, Comparison comparison,
-                       ID3D12Resource* reference) {
-    if (!batch || badge>100) throw std::invalid_argument("Invalid presentation batch");
-    impl_->dispatch(original,result,dst,gain,split,1u,badge,batch,protectedRegions,comparison,reference);
+                       ID3D12Resource* reference, AutoHud autoHud) {
+    if (!batch || badge>100 || autoHud>AutoHud::Hold)
+        throw std::invalid_argument("Invalid presentation batch");
+    impl_->dispatch(original,result,dst,gain,split,1u,badge,batch,protectedRegions,comparison,reference,
+                    UINT(autoHud));
 }
 
 } // namespace lens

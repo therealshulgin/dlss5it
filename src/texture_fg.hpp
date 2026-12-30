@@ -17,7 +17,7 @@ public:
     ID3D12Resource* interpolate(ID3D12Resource* color,ID3D12Resource* vectors,ID3D12Resource* depth,
                                unsigned factor,unsigned index,bool reset,Gpu* context=nullptr,
                                ID3D12GraphicsCommandList** deferred=nullptr,
-                               std::span<const HudRegion> regions={});
+                               std::span<const HudRegion> regions={},ID3D12Resource* autoHud=nullptr);
     bool matches(unsigned w,unsigned h,unsigned rw,unsigned rh) const;
     bool configured() const;
     void clear();

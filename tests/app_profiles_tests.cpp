@@ -40,8 +40,12 @@ void exercise(const fs::path& local) {
     settings.mfg=6;
     settings.asyncGpu=settings.estimatedDepth=true;
     settings.decoupled=true;
+    settings.autoCalibrate=settings.adaptiveCadence=settings.preferDuplication=true;
+    settings.motionPriority=true;
+    settings.superResolution=true;
+    settings.fsr=true;
     settings.generationBudgetMs=20;
-    settings.protectHud=true;
+    settings.protectHud=settings.autoHud=true;
     settings.hudCount=2;
     settings.hud[1]={.4f,.3f,.6f,.7f};
     one.shortcut={VK_F8,0};
@@ -72,10 +76,11 @@ void exercise(const fs::path& local) {
     require(first && session.linked() && first->shortcut==one.shortcut && first->metrics &&
             first->showEffect && first->indicator==Indicator::Left,"Profile did not survive restart");
     const auto& s=first->current.settings;
-    require(s.livePasses==4 && s.hudCount==2 && s.hud==settings.hud && s.protectHud &&
+    require(s.livePasses==4 && s.hudCount==2 && s.hud==settings.hud && s.protectHud && s.autoHud &&
             s.autoScale && s.targetFps==60 && s.mfg==6 && s.optical && s.stabilize && s.halfRate &&
             s.asyncGpu && s.estimatedDepth && s.decoupled && s.generationBudgetMs==20 &&
-            s.scale==.5f,"Lost a per-app rendering setting");
+            s.autoCalibrate && s.adaptiveCadence && s.preferDuplication && s.motionPriority &&
+            s.superResolution && s.fsr && s.scale==.5f,"Lost a per-app setting or saved FSR choice");
     first->apply(prefs);
     require(!prefs.english && prefs.manual.left==20 && prefs.mode==ViewMode::Monitor &&
             prefs.slot==2 && prefs.profiles[2].settings.livePasses==27,"App changed global controls");
@@ -84,7 +89,10 @@ void exercise(const fs::path& local) {
             session.reload(local).current.settings.livePasses==4 &&
             session.forDisk(prefs).encode()==original,"Transient changes altered saved settings");
     const auto second=session.select(local,b,one);
-    require(second && second->shortcut==two.shortcut && second->current.settings.livePasses==18,
+    require(second && second->shortcut==two.shortcut && second->current.settings.livePasses==18 &&
+            !second->current.settings.autoCalibrate && !second->current.settings.adaptiveCadence &&
+            !second->current.settings.preferDuplication && !second->current.settings.motionPriority &&
+            !second->current.settings.superResolution && !second->current.settings.autoHud,
             "Failed to switch linked apps");
     require(!session.apply(*second,prefs,[](Shortcut){return false;}) &&
             prefs.shortcut==one.shortcut && session.reload(local).shortcut==two.shortcut,
@@ -130,7 +138,7 @@ void exercise(const fs::path& local) {
 void shortcutRestoration(const fs::path& local,bool unlink,bool conflict) {
     const auto a=ApplicationId::fromPath(L"C:/Test/One.exe");
     const auto b=ApplicationId::fromPath(L"C:/Test/Two.exe");
-    const auto file=local/"preferences-v8.txt";
+    const auto file=local/std::format("preferences-v{}.txt",Preferences::formatVersion);
     AppProfiles links;
     Preferences prefs;
     const auto base=AppProfile::from(prefs);
@@ -184,7 +192,7 @@ int main() try {
     exercise(root);
     for (bool unlink : {false,true}) for (bool conflict : {false,true})
         shortcutRestoration(root/std::format("restore-{}-{}",unlink,conflict),unlink,conflict);
-    std::cout<<"Shortcut fallback, v8 restart, second app, retry and explicit override OK\n";
+    std::cout<<"Shortcut fallback, restart, second app, retry and explicit override OK\n";
     require(fs::canonical(root)==root,"Unexpected test directory");
     fs::remove_all(root);
 } catch (const std::exception& e) {

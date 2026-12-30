@@ -2,6 +2,8 @@
 
 [Guide de Direct](STUDIO.md) · [Roadmap](../ROADMAP.md) · [Mesures de latence](LATENCE.md)
 
+**Version 1.7.** Les [réglages de Direct](STUDIO.md#moteurs) séparent le moteur de génération, son facteur et la résolution de calcul du modèle. La sortie affiche le résultat. Le panneau se limite aux commandes et aux mesures.
+
 La 1.6 ajoute la [génération NVIDIA sur textures](DLSS-G.md). La génération découplée et le MFG adaptatif se règlent indépendamment pour la session en cours.
 
 La 1.4 ajoute le rendu découplé et un budget pour la génération d’images. Ces deux options sont désactivées par défaut. Les réglages de la 1.3 restent disponibles.
@@ -25,15 +27,17 @@ Figer, comparer ou lancer une boucle rend la main au calcul synchrone. La sessio
 
 1. Recevoir une texture SDR par capture Windows ou partage GPU. Conserver l’horodatage de la source.
 2. Choisir la taille interne à partir des mesures précédentes et analyser le mouvement sur les captures brutes consécutives.
-3. Calculer toutes les passes demandées ou reporter la correction neuronale sur la nouvelle capture. Appliquer la stabilisation si elle est active.
+3. Calculer les passes prévues ou reporter la correction neuronale sur la nouvelle capture. La [priorité au mouvement](ADAPTATION.md) peut limiter temporairement le nombre de passes. Appliquer la stabilisation si elle est active.
 4. Composer le gain et les zones protégées à la taille de sortie. Interpoler entre les deux dernières compositions admissibles, puis présenter la plus récente.
-5. Garder la composition de la capture comme référence pour l’aperçu et le PNG. Les images intermédiaires ne retournent jamais dans le réseau.
+5. Garder la composition de la capture comme référence pour l’export PNG à la demande. Les images intermédiaires ne retournent jamais dans le réseau.
 
 Le [moteur de Direct](../src/studio.cpp) reste commun aux trois modes. L’arrêt de l’effet restitue la source brute. Le gel conserve la dernière composition et suspend l’adaptation. La boucle garde sa propre horloge et l’échelle manuelle. Comparer deux passes impose un calcul complet, sans génération, pour préserver les références.
 
-Une copie de pixels reçoit un nouveau numéro de contenu, même à horodatage égal. Hors boucle, le moteur recalcule ce contenu et repart sans historique de mouvement. Le compteur de captures distinctes, la fenêtre de coût GPU et la cadence de lecture de l’aperçu restent indépendants de cette nouvelle copie. Un déplacement du suivi à cadrage local identique réutilise la texture.
+Une copie de pixels reçoit un nouveau numéro de contenu, même à horodatage égal. Hors boucle, le moteur recalcule ce contenu et repart sans historique de mouvement. Le compteur de captures distinctes et la fenêtre de coût GPU restent indépendants de cette nouvelle copie. Un déplacement du suivi à cadrage local identique réutilise la texture.
 
 ## Échelle auto
+
+Dans **Direct → Résolution de calcul**, choisir le plafond. Dans **Rendu**, activer **Échelle auto** ou **Calibration matérielle**. La première taille affichée pendant la capture est celle du calcul DLSS NR. La seconde est celle de la sortie. À dimensions différentes, le [shader de composition](../src/blend.cpp) redimensionne le rendu par interpolation bilinéaire, sauf si [DLSS Super Resolution](SUPER-RESOLUTION.md) a déjà reconstruit la sortie. Cette étape est indépendante de la génération d’images.
 
 Au-delà de 500 ms entre deux captures, le régulateur conserve les échantillons où le travail GPU occupe au moins 80 % de l’intervalle. Il plafonne alors la durée prise en compte à 500 ms. Cela distingue une longue chaîne de passes d’un écran au repos. Une [protection de taille](../src/nr_size.hpp) arrête la descente avant 64 × 64 si le plafond le permet. Sinon, Direct restitue la source.
 
@@ -53,13 +57,19 @@ Une coupe détectée, un changement de résolution ou de source, une reprise et 
 
 ## Génération d’images
 
-Cette section décrit le moteur local D3D12. Pour le budget du mode adaptatif NVIDIA et la cadence du 2× fixe, consulter le [guide DLSS-G](DLSS-G.md).
+La 1.7 utilise [AMD FSR 3.1 FG](FSR-FG.md) par défaut. Le générateur local reste disponible dans la version 1.6 et sur les bancs de test. Pour obtenir son sélecteur dans une compilation de développement, ajouter `-LocalFG` à `.\tools\build.ps1 -Studio`. Dans cette compilation uniquement, choisir **Direct → Génération d’images → GPU local**, puis **Auto** ou un facteur de **2× à 6×**. À chaque groupe terminé, vérifier le moteur et le facteur effectivement envoyés. **1×** signifie qu’aucune intermédiaire n’a accompagné l’image réelle. Le choix du moteur reste inchangé si la cadence du moniteur ne laisse aucun créneau libre.
+
+Cette section décrit le moteur local D3D12. Les autres moteurs ont leurs propres guides, [NVIDIA DLSS-G](DLSS-G.md) et [AMD FSR 3.1 FG](FSR-FG.md).
 
 **Budget MFG** réserve une durée maximale pour planifier les intermédiaires entre la fin de l’acquisition et l’envoi de l’image réelle. Le choix initial est de 20 ms, réglable de 8 à 100 ms. Le calcul déduit le travail déjà engagé et une marge de 0,5 ms. Si un créneau ne tient plus, le moteur l’abandonne. Avec budget ou découplage, il vérifie aussi la disponibilité d’une nouvelle capture Windows ou GPU pendant l’attente, par tranches de 2 ms au maximum. Le compteur d’annulations ne compte que les créneaux déjà planifiés. Les appels GPU et DXGI et le temps de composition de Windows peuvent encore dépasser la limite.
 
-Le [shader D3D12](../src/synthesis.hlsl) recherche les bords mobiles voisins sur les axes et partage une recherche de mouvement diagonal par tuile de 8 × 8 pixels. Un mobile peut traverser une zone dont le fond est identique sur les deux captures. Le shader vérifie le déplacement projeté et les couleurs, puis écarte les lectures dont l’empreinte touche le HUD protégé. Des mouvements concurrents dans une tuile, les transparences et les déplacements très rapides restent à évaluer en jeu.
+Un objet rapide peut traverser un pixel où les deux captures montrent le même fond. Dans la compilation de test de la 1.7, le [shader D3D12](../src/synthesis.hlsl) suit les bords mobiles depuis la capture courante vers la précédente. Il inscrit une trajectoire candidate par tuile de 4 × 4 pixels de sortie. Cette recherche complète la projection directe là où le vecteur du pixel est nul. Elle accepte des déplacements fournis allant jusqu’à 128 pixels de sortie par axe. La portée de l’[estimation par blocs](MOUVEMENT.md#recherche-large) dépend de la résolution interne.
 
-La compilation intègre le shader dans le binaire. Le [moteur](../src/studio.cpp) prépare les ressources D3D12 au premier besoin, avant l’acquisition, pour le rendu découplé, la demi-cadence ou la génération. Le premier créneau n’attend plus une compilation HLSL. Le pilote peut encore prendre du temps pour créer le pipeline à l’activation.
+La première intermédiaire prépare la carte et les suivantes la réutilisent pour la même paire. Le [générateur](../src/synthesis.cpp) effectue la préparation dans la même soumission GPU que la première interpolation. La carte occupe quatre octets par tuile, soit environ 0,49 Mio à 1080p et 1,98 Mio à 4K hors alignement. La désactivation du moteur local libère cette texture. Si la mémoire disponible ne permet pas de réserver la carte avec une marge de 16 Mio, le générateur reprend la recherche de proximité sur les axes et par tuiles de 8 × 8 de la version précédente.
+
+Pour chaque intermédiaire, le shader vérifie le mouvement projeté et la concordance des couleurs. Il peut ainsi restituer le fond découvert et préserver un trait fixe contrasté d’un pixel. Les zones protégées conservent leurs pixels précédents. Une lecture bilinéaire dont l’empreinte touche ces zones est écartée. Plusieurs mouvements concurrents dans une même tuile, les transparences ou des vecteurs erronés peuvent encore laisser des traînées.
+
+Le shader d’interpolation est intégré au binaire. Le [moteur](../src/studio.cpp) prépare son pipeline D3D12 au premier besoin. Le pilote et la compilation à la demande du shader d’estimation du mouvement peuvent allonger le démarrage.
 
 La comparaison avec d’autres moteurs demeure ouverte. L’environnement local dispose des interfaces Optical Flow et CUDA. L’inspection des dépendances du projet et des emplacements de runtime accessibles n’a trouvé ni NvFRUC, ni modèle RIFE, ni TensorRT utilisable. Le premier inventaire portait sur la 1.4. Aucun moteur supplémentaire n’est requis pour utiliser les deux nouvelles commandes.
 
@@ -72,6 +82,21 @@ En choisissant [NVIDIA DLSS-G](DLSS-G.md), DLSS5IT confie les intermédiaires à
 Les fractions de créneau sont reportées entre les paires. Le planificateur réinitialise ce crédit après une interruption ou un changement de fréquence. À 32 entrées/s et 60 Hz en régime stable, 1 000 intervalles donnent 1 875 présentations planifiées, dont 875 intermédiaires. Le temps GPU disponible peut réduire ce nombre. Le planificateur donne la priorité aux images source.
 
 Les fractions intermédiaires suivent le mouvement entre deux compositions. Le shader vérifie les limites, les désaccords de couleur et les masques du HUD. Les pixels protégés restent sur la composition précédente jusqu’à la prochaine image source. Les coupes, les paires incomplètes et les longues interruptions suspendent la génération. Une minuterie haute résolution espace les présentations. Les créneaux périmés sont abandonnés. La présentation de l’image courante peut donc être retardée de plusieurs intervalles d’affichage. La limite appliquée aux attentes planifiées ne borne pas les attentes du pilote.
+
+<a id="trajectoires"></a>
+
+## Génération locale en développement · Essais sur mire
+
+Le [test de traversée](../tests/synthesis_tests.cpp) déplace un carré de 4 × 4 pixels de 60 pixels à l’horizontale ou en diagonale derrière une ligne fixe. Il fournit au shader les vecteurs exacts sur une grille à demi-échelle. Les 45 intermédiaires couvrent les facteurs 2× à 6× et trois trajectoires. Sur les 684 pixels de premier plan attendus, l’ancien shader en perdait 664 et ajoutait 288 pixels de premier plan sur le fond. Le nouveau conserve les 684 pixels, sans ajout sur le fond ni erreur sur le trait fixe ou le HUD protégé. La capacité à retrouver le déplacement depuis des captures brutes fait l’objet d’un [test distinct](MOUVEMENT.md#recherche-large).
+
+Sur une seconde mire de barres mobiles, `synthesis-tests.exe --timing` chronomètre uniquement l’interpolation GPU, barrières et préparation de la carte comprises. Le test utilise une RTX 4090, pilote 621.01, une grille à demi-échelle et 24 groupes de cinq intermédiaires à 6× après 20 intermédiaires de chauffe. Les colonnes donnent les durées en millisecondes par image générée.
+
+| Sortie | Avant, médiane / p95 | Après, médiane / p95 | Première de la paire, médiane | Suivantes, médiane |
+|---|---:|---:|---:|---:|
+| 1 920 × 1 080 | 0,0297 / 0,0307 | 0,0246 / 0,0338 | 0,0338 | 0,0246 |
+| 3 840 × 2 160 | 0,1075 / 0,1147 | 0,0860 / 0,1116 | 0,1116 | 0,0860 |
+
+La médiane baisse aux deux résolutions. À 1080p, le p95 monte légèrement car la première intermédiaire construit la carte. À 2×, seule cette première phase intervient. Les durées excluent la capture, l’estimation des vecteurs, les passes neuronales, la copie et la présentation. Elles ne prédisent donc ni la cadence visible ni la latence en jeu. Les journaux de comparaison restent en local dans `build/Local-Synth/`.
 
 <a id="validation-14"></a>
 
@@ -90,7 +115,7 @@ Le calcul synchrone à cinq passes a enregistré 42 pertes. En découplé, le le
 
 À 30 entrées/s, la génération a ajouté 58 intermédiaires aux 60 captures. La même comparaison montre le coût en délai pour les images réelles. En mode synchrone à environ 10 entrées/s sans budget, le test 6× a envoyé 77 intermédiaires sur 16 captures. Ces envois ne garantissent pas autant d’images visibles. Le test du recadrage flottant et du client complet utilise une fenêtre de test, sans recouvrir tout le bureau. Les 16 captures de chaque cadrage ont utilisé une correction avec Optical Flow, profondeur, stabilisation et HUD. Le budget de 20 ms a laissé zéro créneau intermédiaire sur ces deux séries. Journal local sous `runs/sources-20261228-104545-652-63868/`.
 
-Sur mire à mouvement connu, `synthesis-tests.exe --timing` mesure uniquement la commande d’interpolation D3D12, barrières comprises. Sur 120 intermédiaires après 20 de chauffe, médiane et p95 atteignent 0,027 et 0,028 ms à 1080p, 0,093 et 0,095 ms à 4K. Ces durées excluent le modèle, le mouvement, la capture, la copie et la présentation.
+Lors des essais de la **1.4**, `synthesis-tests.exe --timing` mesurait uniquement la commande d’interpolation D3D12, barrières comprises. Sur 120 intermédiaires après 20 de chauffe, la médiane et le p95 atteignaient 0,027 et 0,028 ms à 1080p, 0,093 et 0,095 ms à 4K. Ces valeurs historiques précèdent la carte de trajectoires.
 
 ## Reproduire les essais
 

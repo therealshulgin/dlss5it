@@ -1,6 +1,7 @@
 // Manual two-process experiment. No libraries are installed in the game.
 // The Streamline control and the NGX texture path have separate counters.
 #include "native_fg_metrics.hpp"
+#include "correction_metrics.hpp"
 #include "native_fg.hpp"
 #include <chrono>
 #include <iostream>
@@ -8,6 +9,7 @@
 namespace {
 using namespace lens;
 using namespace lens::focus_probe;
+using namespace std::chrono_literals;
 using Clock=std::chrono::steady_clock;
 void pump() {
     MSG msg;
@@ -111,6 +113,10 @@ struct External {
 struct Policy {
     bool adaptive=false,parallel=false,expectOne=false,twoThirds=false;
     int budgetMs=0,passes=1;
+    bool corrections=false,dxgi=false,monitor=false,cadence=false,calibrate=false,motionPriority=false;
+    bool fsr=false,autoHud=false,hudProbe=false,stabilize=false,sr=false,sample30=false;
+    int seconds=0;
+    fs::path csv;
 };
 
 // Studio may publish progress in the middle of a multi-pass image. Exclude its
@@ -126,7 +132,7 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
     const auto model=root/L"local/model/nvngx_dlssnr.dll";
     require(fs::is_regular_file(model),"Missing private model");
     const bool attached=external.win!=nullptr;
-    require(!attached || (external.valid() && stream),"Expected a valid external game window");
+    require(!attached || (external.valid() && (stream || policy.corrections)),"Expected a valid external game window");
     const auto monitor=attached ? MonitorFromWindow(external.win,MONITOR_DEFAULTTONULL)
                                 : MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY);
     MONITORINFOEXW info{};
@@ -136,12 +142,14 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
     require(monitor && GetMonitorInfoW(monitor,&info) &&
         EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode),"No active primary display");
     const auto& r=info.rcMonitor;
+    if (policy.sample30) require(mode.dmDisplayFrequency==60,"Controlled sampling requires 60 Hz");
     const auto width=unsigned(r.right-r.left),height=unsigned(r.bottom-r.top);
     POINT center{(r.right+r.left)/2,(r.bottom+r.top)/2};
     std::cout<<"pid="<<GetCurrentProcessId()<<" game="<<(attached?"external":"GateRun12.exe")
              <<" fullscreen="<<width<<'x'<<height
              <<" hz="<<mode.dmDisplayFrequency<<" capture="<<(stream?"window":"monitor")
-             <<" keep_submitting="<<!control<<" path="<<(textures?"ngx_textures":"streamline")
+             <<" keep_submitting="<<!control<<" path="<<(policy.fsr?"fsr":first==1?"off":textures?"ngx_textures":"streamline")
+             <<" auto_hud="<<policy.autoHud<<" probe="<<policy.hudProbe<<" stabilize="<<policy.stabilize<<" sr="<<policy.sr
              <<" passes="<<policy.passes<<" adaptive="<<policy.adaptive<<" parallel="<<policy.parallel<<" budget_ms="<<policy.budgetMs
              <<" counts="<<(textures?"accepted_dxgi":"runtime_reported")<<'\n';
     Game child;
@@ -214,12 +222,24 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
     port.preferDirect=false;
     port.generation=1;
     port.testFocusPeer=control?nullptr:source;
-    port.testFgPixels=moving;
+    port.testAutoHud=port.testHudCrop=policy.hudProbe;
+    port.testSample30=policy.sample30;
+    port.testPresentation=policy.corrections && first==1;
+    port.testFgPixels=moving || (policy.corrections && (first>1 || policy.fsr));
     Settings config{};
     config.effect=true;
     config.scale=halfScale?.5f:policy.twoThirds?2.f/3:1.f;
     config.livePasses=policy.passes;
+    config.decoupled=policy.corrections;
+    config.preferDuplication=policy.dxgi;
+    config.adaptiveCadence=policy.cadence;
+    config.motionPriority=policy.motionPriority;
+    config.autoCalibrate=policy.calibrate;
     config.mfg=1;
+    config.fsr=policy.fsr;
+    config.autoHud=policy.autoHud;
+    config.stabilize=policy.stabilize;
+    config.superResolution=policy.sr;
     config.nativeMultiplier=first;
     config.nativeAdaptive=policy.adaptive;
     config.nativeParallel=policy.parallel;
@@ -229,21 +249,26 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
     studio.update(config,port);
     studio.send(Task::Live);
 
+    std::vector<FrameSample> correctionRows;
     auto wait=[&](HWND foreground,uint64_t count,Clock::time_point end={}) {
-        const auto until=GetTickCount64()+35000;
+        const auto until=GetTickCount64()+35000+1000*policy.seconds;
         for (;;) {
             deadline(until,"Live stopped advancing");
             require(validSource() && IsWindow(out.win) && !studio.done(),"Window or worker closed");
             require(inputOwner(foreground),"Unexpected focus change");
             auto s=studio.state();
             if (!s.error.empty()) throw std::runtime_error(s.error);
-            if (!s.nativeError.empty()) throw std::runtime_error(s.nativeError);
+            if (first>1 && !s.nativeError.empty()) throw std::runtime_error(s.nativeError);
+            if (policy.corrections) {
+                const auto queue=studio.takeMeasurements();
+                correctionRows.insert(correctionRows.end(),queue.begin(),queue.end());
+            }
             if (end!=Clock::time_point{}) {
                 if (Clock::now()<end) continue;
                 require(s.distinct>=count,"No fresh frames in motion interval");
             }
             if (!s.firstFrame || s.distinct<count) continue;
-            require(s.live && s.livePasses==policy.passes && s.nativeTextures==textures &&
+            require(s.live && s.livePasses==policy.passes && (first==1 || s.nativeTextures==textures) &&
                     (textures || !s.generated) && !s.directGpu &&
                     s.presentedWidth==width && s.presentedHeight==height,"Unexpected Live pipeline");
             require(covers(source,r) && covers(out.win,r) &&
@@ -256,7 +281,99 @@ void run(const fs::path& exe,bool stream,bool control,unsigned first,unsigned la
     std::cout<<Gpu::adapterInfo()<<'\n'<<"sm86_backend="<<ready.nativeCommunity
              <<" max="<<ready.nativeMax<<" runtime_extra_max="<<ready.nativeReportedExtraLimit
              <<" dynamic="<<ready.nativeDynamic<<" size="<<ready.width<<'x'<<ready.height<<'\n';
-    require((textures || ready.nativeCommunity) && ready.nativeMax>=last,"Requested backend or factors unavailable");
+    if (first>1) require((textures || ready.nativeCommunity) && ready.nativeMax>=last,"Requested backend or factors unavailable");
+    if (policy.fsr) require(ready.fsrAvailable && ready.fsrError.empty(),"FSR runtime unavailable");
+    if (policy.corrections) {
+        std::ofstream csv;
+        if (!policy.csv.empty()) {
+            require(!fs::exists(policy.csv),"Use a new CSV filename");
+            csv.open(policy.csv);
+            require(bool(csv),"Cannot open correction CSV");
+        }
+        std::cout<<"corrections=1 requested="<<(policy.dxgi?"dxgi":stream?"window":"monitor")
+                 <<" active="<<(ready.desktopDuplication?"dxgi":"windows")
+                 <<" cadence="<<policy.cadence<<" calibrate="<<policy.calibrate
+                 <<" motion_priority="<<policy.motionPriority<<" factor="<<(policy.fsr?2:first)
+                 <<" test_sample_30="<<policy.sample30<<'\n';
+        require(ready.desktopDuplication==policy.dxgi,"Requested capture path not active");
+        const auto limit=Clock::now()+30s;
+        auto warmed=wait(source,ready.distinct+12,Clock::now()+2s);
+        while (warmed.calibrating || !warmed.inferences) {
+            require(Clock::now()<limit,"No neural calibration or model results");
+            warmed=wait(source,warmed.distinct+1);
+        }
+        require(warmed.decoupled && (warmed.calibratedFps>0)==policy.calibrate,
+                "Unexpected adaptive configuration");
+        std::cout<<"target_fps="<<warmed.calibratedFps<<" stride="<<warmed.neuralStride
+                 <<" motion=BASELINE seconds=5 keep_camera_still=1\n";
+        const auto begin=Clock::now();
+        const int seconds=policy.seconds?policy.seconds:25;
+        const auto end=begin+std::chrono::seconds(5+seconds);
+        const auto baseline=wait(source,warmed.distinct+1,begin+5s);
+        std::cout<<"motion=START seconds="<<seconds<<" move_camera_and_player=1\n";
+        const auto moved=wait(source,baseline.distinct+1,end);
+        std::cout<<"motion=END\n";
+        // Use the completion clock, including for groups recorded by the
+        // output worker one iteration later. Keep polling through the boundary.
+        const auto ms=[](Clock::time_point t) {
+            return std::chrono::duration<double,std::milli>(t.time_since_epoch()).count();
+        };
+        auto tail=moved;
+        while (correctionRows.empty() || correctionRows.back().completedMs<ms(end)) {
+            require(Clock::now()<end+3s,"Missing last completed sample");
+            tail=wait(source,tail.distinct+1);
+        }
+        if (csv.is_open()) {
+            correctionCsv(csv,correctionRows,ms(begin),ms(end),policy.motionPriority);
+            csv.close();
+            require(bool(csv),"Cannot save correction CSV");
+        }
+        uint64_t previous=0;
+        for (const auto& f:correctionRows) {
+            if (f.completedMs<ms(begin) || f.completedMs>=ms(end)) continue;
+            require(f.desktopDuplication==policy.dxgi && f.passes==policy.passes,
+                    "Capture path or pass count changed");
+            require(policy.motionPriority || !f.evaluations || f.evaluations==f.passes,
+                    "Reduced model chain without motion priority");
+            require(!previous || f.frame==previous+1,"Missing or unordered samples");
+            previous=f.frame;
+            require(!f.interrupted,"Interrupted real frame in correction measurement");
+            require(f.generated>=0 && unsigned(f.generated)<(policy.fsr?2:first),"Unrequested intermediate count");
+            if (policy.fsr) require(f.fsrRequested && (!f.generated || f.fsrEvaluated),"Unexpected FSR path");
+            else if (f.generated) require(f.nativeFactor==first && f.nativeOnWorker==policy.parallel,
+                                     "Unexpected generator or executor");
+        }
+        const CorrectionMetrics idle(correctionRows,ms(begin),ms(begin+5s));
+        const CorrectionMetrics motion(correctionRows,ms(begin+5s),ms(end));
+        const auto idle95=percentile(idle.change,95);
+        const bool signal=idle.observed>=30 && motion.observed>=30 && percentile(motion.change,95)>idle95;
+        std::cout<<"corrections_phase=idle seconds=5";
+        idle.print(5.);
+        std::cout<<'\n';
+        for (int i=0;i<seconds;i+=5) {
+            const auto dt=std::min(seconds-i,5);
+            const auto a=begin+std::chrono::seconds(5+i);
+            const CorrectionMetrics chunk(correctionRows,ms(a),ms(a+std::chrono::seconds(dt)));
+            std::cout<<"motion_slice="<<2+i/5<<" seconds="<<dt;
+            chunk.print(dt);
+            std::cout<<'\n';
+        }
+        std::cout<<"corrections_phase=motion seconds="<<seconds<<" motion_ok="<<signal;
+        motion.print(seconds);
+        std::cout<<'\n';
+        require(signal,"Motion p95 did not exceed the idle baseline or insufficient scores");
+        require(!motion.age.empty() && motion.chains && !motion.aborted && motion.real==motion.fresh,
+                "Missing corrections or rejected real presentations");
+        if (first>1) require(motion.extras && motion.different && !moved.nativeInvalid,
+                             "No confirmed distinct NVIDIA intermediates during motion");
+        if (policy.fsr) {
+            require(moved.fsrError.empty(),"FSR runtime error during motion");
+            require(motion.extras && motion.different && motion.extras==motion.pixelChecks,
+                    "No confirmed distinct FSR intermediates during motion or incomplete pixel checks");
+        }
+        std::cout<<"result=CORRECTIONS\n";
+        return;
+    }
     // The producer can already be rendering the next capture when the
     // presentation worker publishes its counters. Use the same boundaries
     // for the counters and the samples, including any 1x policy decisions.
@@ -389,6 +506,9 @@ int wmain(int argc,wchar_t** argv) try {
         std::cerr<<"native-fg-focus <absolute-GateRun12.exe> [--window] [--control|--textures] [--2x|--6x]\n"
                  <<"native-fg-focus --external <pid> <hwnd> game|output [--control|--textures] [--2x|--6x] [--half-scale]\n"
                  <<"native-fg-focus --external <pid> <hwnd> game --textures --2x|--6x --moving [--half-scale|--two-thirds]\n"
+                 <<"native-fg-focus --external <pid> <hwnd> game --corrections [--dxgi|--monitor] [--cadence [--motion-priority]] [--calibrate]\n"
+                 <<"  [--seconds 5..60] [--csv new.csv] [--half-scale|--two-thirds] [--passes 1..10] [--2x [--parallel]|--fsr-2x]\n"
+                 <<"  [--auto-hud [--hud-probe]] [--stabilize] [--dlss-sr] [--sample-30 (DXGI 60 Hz)]\n"
                  <<"All modes support [--passes 1..6] (default 1).\n"
                  <<"Additional --textures options: [--adaptive [--budget-ms 8..100 [--expect-1x]]] [--parallel]\n";
         return 2;
@@ -396,7 +516,7 @@ int wmain(int argc,wchar_t** argv) try {
     if (argc<2) return usage();
     bool stream=false,control=false,two=false,six=false,halfScale=false,textures=false,moving=false;
     Policy policy;
-    bool passesSet=false;
+    bool passesSet=false,window=false;
     External external;
     int start=2;
     if (std::wstring_view(argv[1])==L"--external") {
@@ -415,7 +535,32 @@ int wmain(int argc,wchar_t** argv) try {
     }
     for (int i=start;i<argc;++i) {
         const std::wstring_view arg=argv[i];
-        if (arg==L"--window") stream=true;
+        if (arg==L"--window") window=stream=true;
+        else if (arg==L"--corrections") policy.corrections=true;
+        else if (arg==L"--fsr-2x") policy.fsr=true;
+        else if (arg==L"--auto-hud") policy.autoHud=true;
+        else if (arg==L"--hud-probe") policy.hudProbe=true;
+        else if (arg==L"--stabilize") policy.stabilize=true;
+        else if (arg==L"--dlss-sr") policy.sr=true;
+        else if (arg==L"--sample-30") policy.sample30=true;
+        else if (arg==L"--cadence") policy.cadence=true;
+        else if (arg==L"--motion-priority") policy.motionPriority=true;
+        else if (arg==L"--calibrate") policy.calibrate=true;
+        else if (arg==L"--dxgi") policy.dxgi=true;
+        else if (arg==L"--monitor") policy.monitor=true;
+        else if (arg==L"--csv") {
+            if (++i==argc || !policy.csv.empty()) return usage();
+            policy.csv=argv[i];
+            if (policy.csv.extension()!=L".csv") return usage();
+        }
+        else if (arg==L"--seconds") {
+            if (++i==argc || policy.seconds) return usage();
+            const std::wstring_view value=argv[i];
+            if (value.empty() || value.size()>2 || value.find_first_not_of(L"0123456789")!=value.npos)
+                return usage();
+            policy.seconds=std::stoi(std::wstring(value));
+            if (policy.seconds<5 || policy.seconds>60) return usage();
+        }
         else if (arg==L"--half-scale") halfScale=true;
         else if (arg==L"--control") control=true;
         else if (arg==L"--textures") textures=true;
@@ -425,8 +570,9 @@ int wmain(int argc,wchar_t** argv) try {
         else if (arg==L"--passes") {
             if (++i==argc || passesSet) return usage();
             const std::wstring_view value=argv[i];
-            if (value.size()!=1 || value[0]<L'1' || value[0]>L'6') return usage();
-            policy.passes=value[0]-L'0';
+            if (value==L"10") policy.passes=10;
+            else if (value.size()==1 && value[0]>=L'1' && value[0]<=L'9') policy.passes=value[0]-L'0';
+            else return usage();
             passesSet=true;
         }
         else if (arg==L"--budget-ms") {
@@ -442,12 +588,25 @@ int wmain(int argc,wchar_t** argv) try {
         else if (arg==L"--6x") six=true;
         else return usage();
     }
+    if (policy.motionPriority && !(policy.corrections && policy.cadence)) return usage();
+    if (policy.sample30 && (!policy.corrections || !policy.dxgi)) return usage();
+    if ((policy.hudProbe && !policy.autoHud) || (policy.fsr && two) ||
+        (!policy.corrections && (policy.sr || policy.fsr || policy.autoHud || policy.stabilize))) return usage();
+    if (policy.corrections) {
+        if (!external.gameFocus || control || six || policy.adaptive || policy.expectOne ||
+            (policy.parallel && !two) || (policy.monitor && policy.dxgi) ||
+            (window && (policy.monitor || policy.dxgi))) return usage();
+        textures=true;
+        stream=!policy.monitor && !policy.dxgi;
+    } else if (policy.dxgi || policy.monitor || policy.cadence || policy.calibrate ||
+               policy.seconds || !policy.csv.empty() || policy.passes>6) return usage();
     if ((two && six) || (control && textures) ||
         (!textures && (policy.adaptive || policy.parallel)) || (policy.budgetMs && !policy.adaptive) ||
         (policy.expectOne && !policy.budgetMs) || (policy.twoThirds && halfScale) ||
-        (moving && (!external.gameFocus || !textures || !(two || six)))) return usage();
+        (moving && !policy.corrections && (!external.gameFocus || !textures || !(two || six)))) return usage();
     std::cout<<std::unitbuf;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    run(argv[1],stream,control,six?6:2,two?2:6,external,halfScale,textures,moving,policy);
+    const bool off=policy.corrections && !two;
+    run(argv[1],stream,control,off?1:six?6:2,off?1:two?2:6,external,halfScale,textures,moving,policy);
     return 0;
 } catch (const std::exception& e) {std::cerr<<"FAILED: "<<e.what()<<'\n';return 1;}

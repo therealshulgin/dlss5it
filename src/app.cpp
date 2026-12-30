@@ -1,6 +1,5 @@
 #include "overlay.hpp"
 #include "effect_badge.hpp"
-#include "landscape.hpp"
 #include <type_traits>
 #include "preferences.hpp"
 #include "app_profiles.hpp"
@@ -145,27 +144,6 @@ struct PanelRenderer {
     }
 };
 
-struct Visual {
-    Picture picture;
-    ComPtr<ID3D11ShaderResourceView> view;
-    ImTextureID get(PanelRenderer& renderer, Picture image) {
-        if (image != picture) {
-            view.Reset();
-            D3D11_TEXTURE2D_DESC d{};
-            d.Width=image->width; d.Height=image->height;
-            d.MipLevels=d.ArraySize=d.SampleDesc.Count=1;
-            d.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
-            d.Usage=D3D11_USAGE_IMMUTABLE;
-            d.BindFlags=D3D11_BIND_SHADER_RESOURCE;
-            D3D11_SUBRESOURCE_DATA data{image->rgba.data(),image->width*4,0};
-            ComPtr<ID3D11Texture2D> t;
-            check(renderer.device->CreateTexture2D(&d,&data,&t));
-            check(renderer.device->CreateShaderResourceView(t.Get(),nullptr,&view));
-            picture = std::move(image);
-        }
-        return reinterpret_cast<ImTextureID>(view.Get());
-    }
-};
 
 void dashes(ImDrawList* draw, float x, float right, float y, ImVec4 color) {
     const auto tint=ui::GetColorU32(color);
@@ -285,7 +263,7 @@ struct Panel {
     Overlay lens;
     EffectBadge badge;
     Studio studio;
-    Settings settings;
+    Settings settings=Profile{}.settings;
     Status state;
     Preferences prefs;
     ViewMode mode=ViewMode::Free;
@@ -303,8 +281,6 @@ struct Panel {
     AppProfiles appProfiles;
     std::vector<WindowSource> choices;
     WindowState location = WindowState::Ready;
-    Visual after, planTexture;
-    Picture landscape;
     bool modelPage=false, editHud=false, drawing=false;
     unsigned hudIndex=0;
     ImVec2 dragOrigin{};
@@ -318,13 +294,17 @@ struct Panel {
 
 #ifdef LENS_UI_TEST
     fs::path testPreferencePath;
-    ImVec2 featureToggles[3]{}, editorTop{}, editorBottom{};
-    ImVec2 rateToggles[2]{},targetPoint{},mfgPoint{},sixPoint{};
+    ImVec2 featureToggles[3]{}, autoHudPoint{}, editorTop{}, editorBottom{};
+    bool testReadback=false;
+    ImVec2 rateToggles[2]{},targetPoint{},localPoint{},offPoint{},fsrPoint{},sixPoint{},autoPoint{};
+    ImVec2 nativeTwoPoint{},halfScalePoint{},fullScalePoint{};
+    ImVec2 srPoint{},bilinearPoint{},qualityPoint{},balancedPoint{},ultraPoint{};
+    ImVec2 duplicationPoint{},cadencePoint{},priorityPoint{},calibrationPoint{};
 #ifdef LENS_DLSSG
     ImVec2 nativePoint{},nativeAdaptivePoint{},nativeParallelPoint{};
 #endif
     ImVec2 decouplePoint{},budgetPoint{};
-    enum class Reveal { None, Top, Advanced } reveal=Reveal::None;
+    enum class Reveal { None, Top, Advanced, Calibration, Hud } reveal=Reveal::None;
     ImVec2 openPoint{},freezePoint{},languagePoints[2]{},resetPoint{},bindingPoint{};
     static ImVec2 itemCenter() {
         const auto min=ui::GetItemRectMin(),max=ui::GetItemRectMax();
@@ -449,18 +429,25 @@ struct Panel {
     }
 
     bool editingHud() const { return settings.effect && settings.protectHud && editHud && !modelPage; }
+    bool automaticRendering() const { return settings.adaptiveCadence || settings.autoCalibrate; }
     bool decoupling() const {
-        return settings.effect && settings.decoupled && !settings.liveLoop && !(state.live && state.frozen)
+        return settings.effect && (settings.decoupled || automaticRendering()) &&
+            !settings.liveLoop && !(state.live && state.frozen)
             && (!settings.compareLive || editingHud());
+    }
+    const char* captureName(bool direct,bool duplication) const {
+        return direct ? tr("Direct GPU","GPU direct") :
+               duplication ? tr("DXGI desktop","Bureau DXGI") : tr("Windows capture","Capture Windows");
     }
     void updateWorker() {
         auto active=settings;
         if (editingHud()) active.compareLive=false;
-#ifdef LENS_DLSSG
-        if (active.nativeMultiplier>1) active.mfg=1;
-        else active.nativeAdaptive=active.nativeParallel=false;
+        applyGeneratorSelection(active,state.fsrAvailable);
+        auto viewport=lens.view();
+#ifdef LENS_UI_TEST
+        viewport.testReadback=testReadback;
 #endif
-        studio.update(active,lens.view());
+        studio.update(active,viewport);
     }
 
     void request(Request req) {
@@ -716,7 +703,7 @@ struct Panel {
     }
 
     template<typename T>
-    void level(const char* label,T& val,T lo,T hi,const char* format,float indent=95.f) {
+    void level(const char* label,T& val,T lo,T hi,const char* format,float indent=95.f,float speed=.005f) {
         const auto start=ui::GetCursorScreenPos();
         const auto span=ui::GetContentRegionAvail().x;
         const float numeric=u(76);
@@ -743,7 +730,7 @@ struct Panel {
         d->AddRectFilled({pos-u(4),y-u(8)},{pos+u(4),y+u(8)},ui::GetColorU32(focus ? accent : violet));
         ui::SameLine(0,u(10));
         ui::SetNextItemWidth(-1);
-        ui::DragScalar("##entry",type,&val,integral ? .3f : .005f,&lo,&hi,format,ImGuiSliderFlags_AlwaysClamp);
+        ui::DragScalar("##entry",type,&val,integral ? .3f : speed,&lo,&hi,format,ImGuiSliderFlags_AlwaysClamp);
         if (ui::IsItemHovered()) ui::SetTooltip("%s",tr("Drag or double-click to enter a value.",
                                                         "Glisser ou double-cliquer pour saisir la valeur."));
         ui::PopID();
@@ -907,16 +894,26 @@ struct Panel {
     }
 
     void hudControls() {
-        if (toggle(tr("HUD protection","Protection du HUD"),settings.protectHud,
+        toggle(tr("Auto HUD protection","Protection auto du HUD"),settings.autoHud,
+            tr("Experimental. Keep fixed HUD details sharp over moving backgrounds.\n"
+               "Works with or without manual regions.",
+               "Expérimental. Préserver les détails fixes du HUD sur un fond en mouvement.\n"
+               "Fonctionne avec ou sans zones manuelles."));
+#ifdef LENS_UI_TEST
+        autoHudPoint=itemCenter();
+        if (reveal==Reveal::Hud) ui::SetScrollHereY(.5f);
+#endif
+        if (toggle(tr("Manual HUD regions","Zones HUD manuelles"),settings.protectHud,
             tr("Keep the original pixels in selected areas.\nThe top strip is protected by default.",
                "Restituer les pixels de la source dans les zones choisies.\nPar défaut, le bandeau supérieur est protégé.")))
             editHud=settings.protectHud;
         if (!settings.protectHud) { editHud=drawing=false; return; }
-        if (button(editHud ? tr("Done editing","Terminer le tracé") :
-                   std::format("{}  ·  {}",tr("Edit regions","Modifier les zones"),settings.hudCount).c_str(),
-                   -1,editHud?2:0,30))
-            editHud=!editHud;
-        if (!editHud) return;
+        if (!editHud && button(std::format("{}  ·  {}",tr("Edit regions","Modifier les zones"),
+                                           settings.hudCount).c_str(),-1,0,30))
+            editHud=true;
+    }
+
+    void hudRegionControls() {
         hudIndex=std::min(hudIndex,settings.hudCount-1);
         ui::PushID("hud");
         for (unsigned i=0;i<settings.hudCount;++i) {
@@ -933,95 +930,24 @@ struct Panel {
         ui::EndDisabled();
         ui::SameLine();
         ui::BeginDisabled(settings.hudCount<=1);
-        if (button(tr("Remove","Retirer"),-1,0,29)) {
+        if (button(tr("Remove","Retirer"),97,0,29)) {
             for (unsigned i=hudIndex+1;i<settings.hudCount;++i) settings.hud[i-1]=settings.hud[i];
             settings.hud[--settings.hudCount]={};
             hudIndex=std::min(hudIndex,settings.hudCount-1);
         }
         ui::EndDisabled();
-        ui::PushFont(captionFont);
-        ui::TextWrapped(tr("Drag in the preview to draw region %u.","Glisser dans l’aperçu pour tracer la zone %u."),hudIndex+1);
-        ui::PopFont();
+        ui::SameLine();
+        if (button(tr("Done editing","Terminer le tracé"),-1,2,29)) editHud=drawing=false;
         auto& box=settings.hud[hudIndex];
-        if (button(tr("Top","Haut"),66,0,27)) box={0,0,1,.12f};
+        const float width=(avail()-24)/4;
+        if (button(tr("Top","Haut"),width,0,27)) box={0,0,1,.12f};
         ui::SameLine();
-        if (button(tr("Bottom","Bas"),72,0,27)) box={0,.83f,1,1};
+        if (button(tr("Bottom","Bas"),width,0,27)) box={0,.83f,1,1};
         ui::SameLine();
-        if (button(tr("Left","Gauche"),71,0,27)) box={0,0,.2f,1};
+        if (button(tr("Left","Gauche"),width,0,27)) box={0,0,.2f,1};
         ui::SameLine();
         if (button(tr("Right","Droite"),-1,0,27)) box={.8f,0,1,1};
         ui::PopID();
-    }
-
-    void canvas(float height) {
-        auto* d=ui::GetWindowDrawList();
-        const auto start=ui::GetCursorScreenPos();
-        const ImVec2 size{ui::GetContentRegionAvail().x, std::max(height,u(105))};
-        const ImVec2 end{start.x+size.x, start.y+size.y};
-        d->AddRectFilled(start,end,IM_COL32(6,7,9,255));
-        ui::InvisibleButton("##canvas",size,ImGuiButtonFlags_MouseButtonLeft|ImGuiButtonFlags_MouseButtonRight);
-        Picture img=state.image;
-        if (!img || !state.live) return;
-        const float ratio=std::min(size.x/img->width,size.y/img->height);
-        const ImVec2 extent{img->width*ratio,img->height*ratio};
-        ImVec2 a{start.x+(size.x-extent.x)*.5f,start.y+(size.y-extent.y)*.5f};
-        const ImVec2 b{a.x+extent.x,a.y+extent.y};
-        d->PushClipRect(start,end,true);
-        d->AddImage(after.get(renderer,img),a,b);
-        auto& view=settings.comparison;
-        const bool compare=settings.effect && !state.sizeBlocked && settings.compareLive && !editingHud();
-        if (compare && ui::IsItemHovered() && ui::IsMouseHoveringRect(a,b)) {
-            const auto& io=ui::GetIO();
-            const auto mouse=io.MousePos;
-            float x=(mouse.x-a.x)/extent.x, y=(mouse.y-a.y)/extent.y;
-            if (view.view==CompareView::Pair) {
-                // Both fitted panes use the same normalized source coordinates.
-                x=x*2-(x>=.5f ? 1.f : 0.f);
-                y=(y-.25f)*2;
-            }
-            if (y>=0 && y<=1) {
-                if (io.MouseWheel) {
-                    const float old=view.zoom;
-                    view.zoom=std::clamp(old*std::pow(1.18f,io.MouseWheel),1.f,16.f);
-                    // Keep the point under the cursor fixed in either pane.
-                    const float delta=1/old-1/view.zoom;
-                    view.centerX+=(x-.5f)*delta;
-                    view.centerY+=(y-.5f)*delta;
-                }
-                if (view.zoom>1.f) {
-                    ui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                    if (ui::IsMouseClicked(ImGuiMouseButton_Left)) {
-                        view.centerX+=(x-.5f)/view.zoom;
-                        view.centerY+=(y-.5f)/view.zoom;
-                    } else if (ui::IsItemActive() && ui::IsMouseDragging(ImGuiMouseButton_Right)) {
-                        const float factor=(view.view==CompareView::Pair ? 2.f : 1.f)/view.zoom;
-                        view.centerX-=factor*io.MouseDelta.x/extent.x;
-                        view.centerY-=factor*io.MouseDelta.y/extent.y;
-                    }
-                } else if (view.view==CompareView::Wipe) {
-                    ui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-                    if (ui::IsItemActive() && ui::IsMouseDown(ImGuiMouseButton_Left)) settings.split=x;
-                }
-                constrainZoom();
-            }
-        }
-        auto tag=[&](std::string value,bool onRight) {
-            const auto w=ui::CalcTextSize(value.c_str()).x;
-            const ImVec2 p{onRight ? end.x-u(29)-w : start.x+u(12),start.y+u(12)};
-            d->AddRectFilled(p,{p.x+w+u(17),p.y+u(27)},IM_COL32(20,21,26,220));
-            d->AddText({p.x+u(8),p.y+u(4)},ui::GetColorU32(ink),value.c_str());
-        };
-        if (editingHud()) hudEditor(d,a,b);
-        else {
-            tag(state.frozen ? tr("Frozen","Image figée") :
-                settings.liveLoop ? state.loopPaused ? tr("Loop paused","Boucle en pause")
-                : tr("Live loop","Boucle en direct") : tr("Preview","Aperçu"),false);
-            if (compare) {
-                const auto ref=settings.reference();
-                tag(std::format("{} / {}",ref ? std::to_string(ref) : "Original",settings.livePasses),true);
-            }
-        }
-        d->PopClipRect();
     }
 
     void chooseSource() {
@@ -1123,77 +1049,6 @@ struct Panel {
         }
     }
 
-    // The preview is illustrative. Only the optional HUD editor takes input.
-    void instructions() {
-        auto box=lens.manualRect();
-        MONITORINFO info{}; info.cbSize=sizeof(info);
-        if (!GetMonitorInfoW(MonitorFromRect(&box,MONITOR_DEFAULTTONEAREST),&info)) return;
-        const auto& screen=info.rcMonitor;
-        const LONG width=screen.right-screen.left, height=screen.bottom-screen.top;
-        const LONG w=box.right-box.left, h=box.bottom-box.top;
-        if (w<=0 || h<=0 || w>width || h>height) return;
-        const bool editing=settings.effect && settings.protectHud && editHud;
-        const bool free=mode==ViewMode::Free;
-        const auto room=ui::GetContentRegionAvail();
-        const float k=std::min(room.x/width,std::max(room.y-u(69),u(115))/height);
-        const ImVec2 size{width*k,height*k};
-        const auto origin=ui::GetCursorScreenPos();
-        const float dx=std::max(0.f,(room.x-size.x)*.5f);
-        const float dy=std::max(0.f,(room.y-u(69)-size.y)*.5f);
-        const ImVec2 start{origin.x+dx,origin.y+dy},end{start.x+size.x,start.y+size.y};
-        auto* d=ui::GetWindowDrawList();
-        if (!landscape) landscape=std::make_shared<Image>(placementLandscape());
-        // Frame the placement example like a figure. The actual live canvas
-        // and the HUD editing rectangle keep their full pixel area.
-        d->AddRectFilled(origin,{origin.x+room.x,end.y+dy},ui::GetColorU32(dark));
-        d->AddImage(planTexture.get(renderer,landscape),start,end);
-        const auto frame=ui::GetColorU32(muted);
-        dashes(d,origin.x,origin.x+room.x,origin.y,muted);
-        dashes(d,origin.x,origin.x+room.x,end.y+dy-u(1),muted);
-        for (const float x : {origin.x,origin.x+room.x-u(1)})
-            for (float y=origin.y;y<end.y+dy;y+=u(5))
-                d->AddRectFilled({x,y},{x+u(1),std::min(end.y+dy,y+u(3))},frame);
-        ui::SetCursorScreenPos(start);
-        if (editing) {
-            ui::BeginDisabled(finishing);
-            ui::InvisibleButton("##hud-preview",size);
-            hudEditor(d,start,end);
-            ui::EndDisabled();
-        } else if (free || mode==ViewMode::Track) {
-            const ImVec2 a{start.x+size.x*.19f,start.y+size.y*.18f};
-            const ImVec2 b{end.x-size.x*.19f,end.y-size.y*.18f};
-            const float bar=std::min(u(21),size.y*.085f);
-            d->AddRectFilled(a,{b.x,a.y+bar},IM_COL32(11,14,16,240));
-            const float pixel=std::round(bar*.25f),y=a.y+std::round((bar-pixel)*.5f);
-            float x=a.x+pixel*2;
-            for (const auto color : {accent,violet,cyan}) {
-                d->AddRectFilled({x,y},{x+pixel,y+pixel},ui::GetColorU32(color));
-                x+=pixel*2;
-            }
-            d->AddRect(a,b,ui::GetColorU32(accent),0,0,u(1.7f));
-        }
-        ui::SetCursorScreenPos({origin.x,end.y+dy+u(11)});
-        ui::PushFont(bold);
-        ui::TextColored(cyan,"%s",editing ? tr("PROTECTED AREAS","ZONES PROTÉGÉES") :
-                            free ? tr("TRANSPARENT WINDOW","FENÊTRE TRANSPARENTE") :
-                            mode==ViewMode::Track ? tr("WINDOW TRACKING","SUIVI DE FENÊTRE") :
-                            tr("ENTIRE MONITOR","MONITEUR ENTIER"));
-        ui::PopFont();
-        ui::PushFont(captionFont);
-        ui::PushStyleColor(ImGuiCol_Text,muted);
-        ui::TextWrapped("%s",
-            editing ? tr("Drag to draw an area. Fine-tune it in the live preview.",
-                         "Glisser pour tracer une zone. Ajuster sur l’image réelle après ouverture.") :
-            free ? tr("Drag the title bar to move the window over a game, photo or video. Drag its edges to resize it.",
-                      "Fais glisser la barre de titre sur un jeu, une photo ou une vidéo. Tire sur les bords pour ajuster la taille.") :
-            mode==ViewMode::Track ?
-            tr("The overlay follows the selected window and pauses when it moves to the background.",
-               "Le cadre suit la fenêtre choisie et se met en pause si elle passe au second plan.") :
-            tr("Settings stay open. Press Ctrl + Alt + L to hide or show the panel.",
-               "Les réglages restent accessibles. Ctrl + Alt + L masque ou rappelle le panneau."));
-        ui::PopStyleColor();
-        ui::PopFont();
-    }
 
     void statistics() {
         ui::PushFont(captionFont);
@@ -1220,7 +1075,7 @@ struct Panel {
 #endif
         const bool rates=settings.effect && !state.sizeBlocked && !state.frozen && !settings.liveLoop &&
                          (!settings.compareLive || editingHud()) &&
-                         (state.decoupled || settings.halfRate || settings.mfg!=1 || nvidia);
+                         (state.decoupled || settings.halfRate || selectedGenerator(settings,state.fsrAvailable)!=FrameGenerator::Off);
         if (rates) {
             if (state.decoupled || nvidia) {
                 ui::TextColored(cyan,tr("Neural %.1f/s · Sent %.1f/s","Modèle %.1f/s · Envoi %.1f/s"),
@@ -1316,27 +1171,6 @@ struct Panel {
         const bool active=lens.active(), ready=lens.current(state);
         const bool tracking=mode==ViewMode::Track, full=mode==ViewMode::Monitor;
         const bool stats=ready && showStats;
-        const float height=std::max(u(110),ui::GetContentRegionAvail().y-u(stats ? 213.f : 151.f));
-        if (ready && state.image) canvas(height);
-        else {
-            ui::BeginChild("##how",{0,height},ImGuiChildFlags_AlwaysUseWindowPadding);
-            if (active && streaming && !tracking && lens.suspended()) {
-                heading(lens.view().target ? tr("No frames from source","Source sans image") :
-                                             tr("Waiting for a window","En attente d’une fenêtre"));
-                const auto hint=full
-                    ? tr("Show a game, photo or video on this display, or choose Back to leave full screen.",
-                         "Affiche un jeu, une photo ou une vidéo sur cet écran, ou clique sur Retour pour quitter le plein écran.")
-                    : tr("Place the transparent window over a game, photo or video. Processing starts automatically.",
-                         "Place la fenêtre transparente sur un jeu, une photo ou une vidéo. Le traitement démarre automatiquement.");
-                ui::TextWrapped("%s",hint);
-            } else if (active) {
-                heading(tracking ? tr("Window tracking","Suivi de fenêtre") : tr("Capturing","Capture en cours"));
-                ui::TextWrapped("%s",tracking ? followStatus() : uiMessage(state.message,prefs.english).c_str());
-            } else instructions();
-            ui::EndChild();
-        }
-        if (stats) statistics();
-        space(1);
         ui::BeginDisabled(finishing);
         if (!active) {
             ui::BeginDisabled(tracking && !selectedWindow.exists());
@@ -1379,14 +1213,60 @@ struct Panel {
             ui::EndDisabled();
         }
         ui::EndDisabled();
-        space(1);
+        const float freeHeight=ui::GetContentRegionAvail().y;
+        const bool roomy=freeHeight>=u(stats ? 505.f : 452.f);
+        if (active && !ready) {
+            ui::PushFont(captionFont);
+            if (streaming && !tracking && lens.suspended()) {
+                const auto hint=full
+                    ? tr("Show a game, photo or video on this display, or choose Back.",
+                         "Afficher un jeu, une photo ou une vidéo sur cet écran, ou choisir Retour.")
+                    : tr("Place the transparent window over a game, photo or video to start.",
+                         "Placer la fenêtre transparente sur un jeu, une photo ou une vidéo pour démarrer.");
+                ui::TextWrapped("%s",hint);
+            } else ui::TextWrapped("%s",tracking ? followStatus() : uiMessage(state.message,prefs.english).c_str());
+            ui::PopFont();
+        } else if (roomy && !active && !editingHud() && !finishing) {
+            ui::PushFont(captionFont);
+            ui::PushStyleColor(ImGuiCol_Text,muted);
+            ui::TextWrapped("%s",full ?
+                tr("Settings stay open. Press Ctrl + Alt + L to hide or show the panel.",
+                   "Le panneau reste ouvert. Ctrl + Alt + L permet de le masquer ou de le rappeler.") : tracking ?
+                tr("The output follows the selected window and pauses when it moves to the background.",
+                   "La sortie suit la fenêtre sélectionnée et se met en pause si elle passe au second plan.") :
+                tr("Move the window over a game, photo or video. Drag its edges to resize it.",
+                   "Déplacer la fenêtre sur un jeu, une photo ou une vidéo. Tirer sur les bords pour la redimensionner."));
+            ui::PopStyleColor();
+            ui::PopFont();
+        }
+        if (stats) statistics();
+        if (roomy) space(14);
+        ui::BeginDisabled(finishing);
+        if (editingHud()) {
+            const float height=std::max(u(265),ui::GetContentRegionAvail().y-u(83));
+            ui::BeginChild("##hud-map",{0,height},0,ImGuiWindowFlags_NoBackground);
+            hudGrid(ready);
+            ui::EndChild();
+        } else {
+            ui::BeginDisabled(!settings.effect);
+            if (!roomy) ui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{ui::GetStyle().ItemSpacing.x,u(4)});
+            generationSelection(ready);
+            space(roomy ? 25.f : 1.f);
+            resolution(ready);
+            if (!roomy) ui::PopStyleVar();
+            ui::EndDisabled();
+        }
+        ui::EndDisabled();
+        const auto room=ui::GetContentRegionAvail().y;
+        if (room>u(85)) ui::Dummy({0,room-u(85)});
+        ui::Separator();
         ui::PushFont(captionFont);
         shortcuts();
         ui::PopFont();
     }
 
     void resetSettings() {
-        settings=Settings{};
+        settings=Profile{}.settings;
         extreme=editHud=drawing=false;
         hudIndex=0;
         opacity=100;
@@ -1493,26 +1373,384 @@ struct Panel {
         if (changed || prefs.indicator!=old) savePreferences();
     }
 
-    void resolution() {
-        slider(settings.autoScale ? tr("Max scale","Éch. max.") : tr("Scale","Échelle"),settings.scale,.125f,1.f,"%.3f ×");
-        const float width=(avail()-24)/4;
+    const char* generatorName(FrameGenerator engine) const {
+        if (engine==FrameGenerator::Local) return tr("Local GPU","GPU local");
+        if (engine==FrameGenerator::Off) return tr("Off","Désactivée");
+        if (engine==FrameGenerator::Fsr) return "AMD FSR 3.1";
+#ifdef LENS_DLSSG
+        if (state.nativeCommunity) return "DLSS-G · SM86";
+#endif
+        return "NVIDIA DLSS-G";
+    }
+
+    void section(const char* label) {
+        ui::PushFont(bold);
+        ui::TextColored(cyan,"%s",label);
+        const auto corner=ui::GetItemRectMax();
+        dashes(ui::GetWindowDrawList(),corner.x+u(10),
+               ui::GetCursorScreenPos().x+ui::GetContentRegionAvail().x,
+               corner.y-ui::GetFontSize()*.5f,rail);
+        ui::PopFont();
+    }
+
+    void generationSelection(bool ready) {
+        section(tr("FRAME GENERATION","GÉNÉRATION D’IMAGES"));
+        constexpr FrameGenerator engines[]{
+            FrameGenerator::Off,
+#ifdef LENS_LOCAL_FG
+            FrameGenerator::Local,
+#endif
+            FrameGenerator::Fsr,FrameGenerator::Nvidia
+        };
+        constexpr int options=int(std::size(engines));
+        const float width=(avail()-8*(options-1))/options;
+        const auto chosen=selectedGenerator(settings,state.fsrAvailable);
+#ifdef LENS_DLSSG
+        const unsigned limit=state.nativeReady ? std::min(state.nativeMax,6u) : 1;
+        const auto reason=!state.nativeReady ? tr("Checking NVIDIA DLSS-G…","Vérification de NVIDIA DLSS-G…") :
+            state.nativeIssue!=fg::Issue::none ? fg::explanation(state.nativeIssue,prefs.english) :
+            tr("NVIDIA DLSS-G unavailable on this setup.","NVIDIA DLSS-G indisponible sur cette configuration.");
+#else
+        constexpr unsigned limit=1;
+        const auto reason=tr("This build does not include NVIDIA DLSS-G.","Cette version ne contient pas NVIDIA DLSS-G.");
+#endif
+        const bool compact=ui::CalcTextSize(generatorName(FrameGenerator::Nvidia)).x+u(8)>u(width);
+        const auto fsrInfo=[&] {
+            if (!state.fsrAvailable)
+                ui::SetTooltip("%s\nlocal/fsr/amd_fidelityfx_dx12.dll\n%s",
+                    tr("FSR 3.1 FG unavailable. Check the runtime and GPU, then restart.",
+                       "FSR 3.1 FG indisponible. Vérifier la DLL et le GPU puis redémarrer."),
+                    state.fsrError.c_str());
+            else if (!state.fsrError.empty())
+                ui::SetTooltip("%s",state.fsrError.c_str());
+            else ui::SetTooltip("%s",tr(
+                "AMD FSR 3.1 Frame Generation · Experimental\n"
+                "Up to one intermediate frame per pair. Uses estimated motion and depth.\n"
+                "Saved with the profile. Independent of the selected upscaler.",
+                "Génération d’images AMD FSR 3.1 · Expérimental\n"
+                "Une intermédiaire au maximum par paire. Mouvement et profondeur estimés.\n"
+                "Enregistré dans le profil, indépendamment du filtre de résolution."));
+        };
+        if (compact) ui::PushFont(captionFont);
+        for (auto engine:engines) {
+            if (engine!=FrameGenerator::Off) ui::SameLine();
+            const bool nvidia=engine==FrameGenerator::Nvidia;
+            const bool amd=engine==FrameGenerator::Fsr;
+            ui::BeginDisabled((nvidia && limit<2) || (amd && !state.fsrAvailable));
+            if (button(generatorName(engine),nvidia ? -1.f : width,chosen==engine ? 2 : 0,34))
+                selectGenerator(settings,engine,limit,state.fsrAvailable);
+            ui::EndDisabled();
+#ifdef LENS_UI_TEST
+            if (engine==FrameGenerator::Off) offPoint=itemCenter();
+            if (engine==FrameGenerator::Local) localPoint=itemCenter();
+            if (amd) fsrPoint=itemCenter();
+#ifdef LENS_DLSSG
+            if (nvidia) nativePoint=itemCenter();
+#endif
+#endif
+            if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                if (amd) fsrInfo();
+                else if (nvidia && limit<2) {
+#ifdef LENS_DLSSG
+                    if (!state.nativeError.empty())
+                        ui::SetTooltip("%s\n%s",reason,state.nativeError.c_str());
+                    else
+#endif
+                        ui::SetTooltip("%s",reason);
+                } else if (nvidia)
+                    ui::SetTooltip("%s",tr("Experimental. Uses estimated motion and depth. HUD artifacts are possible.\n"
+                                          "Session only. Your profile keeps its previous generator.",
+                                          "Expérimental. Mouvement et profondeur estimés. Le HUD peut se déformer.\n"
+                                          "Pour cette session. Le profil conserve son choix de génération."));
+                else if (engine==FrameGenerator::Local)
+                    ui::SetTooltip("%s",tr("DLSS5IT interpolation on the GPU. No additional DLL required.\n"
+                                           "Auto targets display refresh. Frame generation can add latency.",
+                                           "Interpolation de DLSS5IT sur le GPU, sans DLL supplémentaire.\n"
+                                           "Auto vise la fréquence de l’écran. La génération peut ajouter du retard."));
+            }
+        }
+        if (compact) ui::PopFont();
+        const auto engine=selectedGenerator(settings,state.fsrAvailable);
+        const bool local=engine==FrameGenerator::Local;
+        const bool native=engine==FrameGenerator::Nvidia;
+        const bool fsr=engine==FrameGenerator::Fsr;
+        int factor=settings.mfg;
+        bool adaptive=false;
+#ifdef LENS_DLSSG
+        if (native) {
+            factor=int(settings.nativeMultiplier);
+            adaptive=settings.nativeAdaptive;
+        }
+#endif
+        if (fsr) {
+            ui::AlignTextToFramePadding();
+            ui::TextUnformatted(tr("Factor","Facteur"));
+            ui::SameLine(u(96));
+            ui::TextColored(cyan,"%s",tr("2× · Fixed","2× · Fixe"));
+        } else if (local || (native && limit>=2)) {
+            ui::AlignTextToFramePadding();
+            ui::TextUnformatted(adaptive ? tr("Maximum","Plafond") : tr("Factor","Facteur"));
+            ui::SameLine(u(96));
+            const int last=local ? 6 : int(limit);
+            const int count=last-(local ? 0 : 1);
+            const float factorWidth=(avail()-8*(count-1))/count;
+            for (int i=local ? 0 : 2;i<=last;++i) {
+                if (i==1) continue;
+                if (i!=(local ? 0 : 2)) ui::SameLine();
+                const auto label=i ? std::format("{}×",i) : "Auto";
+                if (button(label.c_str(),i==last ? -1.f : factorWidth,i==factor ? 2 : 0,29)) {
+                    if (local) settings.mfg=i;
+#ifdef LENS_DLSSG
+                    else settings.nativeMultiplier=unsigned(i);
+#endif
+                }
+#ifdef LENS_UI_TEST
+                if (local && i==6) sixPoint=itemCenter();
+                if (local && !i) autoPoint=itemCenter();
+                if (native && i==2) nativeTwoPoint=itemCenter();
+#endif
+            }
+        }
+        ui::PushFont(captionFont);
+        const bool on=settings.effect && engine!=FrameGenerator::Off;
+        const auto suspended=settings.liveLoop || (settings.compareLive && !editingHud()) ||
+                            (state.live && (state.frozen || state.paused));
+        if (!settings.effect)
+            caption(tr("Neural rendering is off.","Traitement neuronal désactivé."));
+        else if (native && unsigned(factor)>limit)
+            ui::TextColored(warn,"%s",reason);
+        else if (selectedGenerator(settings)==FrameGenerator::Fsr && !state.fsrAvailable) {
+            if (state.fsrError.empty())
+                caption(tr("Checking AMD FSR 3.1…","Vérification de FSR 3.1…"));
+            else ui::TextColored(warn,"%s",tr("FSR unavailable · Real frames only · Hover for details",
+                                               "FSR indisponible · Images réelles seules · Survoler pour le détail"));
+            if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) fsrInfo();
+        }
+        else if (fsr && !state.fsrError.empty()) {
+            ui::TextColored(warn,"%s",tr("FSR 3.1 inactive · Hover for details.",
+                                          "FSR 3.1 inactif · Survoler pour le détail."));
+            if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) fsrInfo();
+        }
+        else if (on && suspended)
+            caption(tr("Paused during comparison, freeze, loop or capture pause.",
+                       "En pause pendant la comparaison, le gel, la boucle ou la pause de capture."));
+        else if (ready && state.presentRejected)
+            caption(tr("Waiting for display","En attente d’affichage"));
+        else if (ready && state.sizeBlocked)
+            caption(tr("Original only at 64 × 64","Original seul à 64 × 64"));
+#ifdef LENS_DLSSG
+        else if (native && ready && std::min(state.width,state.height)<state.nativeMinSize)
+            ui::TextColored(warn,tr("DLSS-G needs at least %u × %u px","DLSS-G demande au moins %u × %u px"),
+                            state.nativeMinSize,state.nativeMinSize);
+#endif
+        else if (ready) {
+            if (state.activeGenerator==FrameGenerator::Off)
+                caption(tr("Last submission · 1× · real frame only","Dernier envoi · 1× · image réelle seule"));
+            else ui::TextColored(cyan,tr("Last submission · %s · %d×","Dernier envoi · %s · %d×"),
+                                 generatorName(state.activeGenerator),state.activeMultiplier);
+            if (ui::IsItemHovered())
+                ui::SetTooltip("%s",tr("Includes intermediate frames accepted by DXGI. Your screen may display fewer.",
+                                       "Inclut les intermédiaires acceptées par DXGI. L’écran peut en afficher moins."));
+        } else if (native)
+            caption(tr("Session only · Adjust adaptive MFG in Rendering.","Session uniquement · MFG adaptatif dans Rendu."));
+        else if (fsr)
+            caption(tr("Estimated motion and depth · Saved with the profile",
+                       "Mouvement et profondeur estimés · Enregistré dans le profil"));
+        else if (local)
+            caption(tr("GPU interpolation · Limited by refresh rate and time budget.",
+                       "Interpolation GPU · Limitée par la fréquence et le budget de temps."));
+        else
+            caption(tr("Real frames only · No interpolation.","Images réelles seules · Sans interpolation."));
+        if (limit<2 && !native) {
+            ui::PushStyleColor(ImGuiCol_Text,muted);
+            ui::TextWrapped("DLSS-G · %s",reason);
+            ui::PopStyleColor();
+        }
+        ui::PopFont();
+    }
+
+    // An idle panel can estimate the processing size. Live dimensions come
+    // from the renderer, including calibration, crop and memory constraints.
+    NrSize displaySize(bool ready) const {
+        if (ready) return {state.presentedWidth,state.presentedHeight};
+        RECT box=lens.manualRect();
+        if (mode==ViewMode::Monitor) {
+            MONITORINFO info{sizeof(MONITORINFO)};
+            if (!GetMonitorInfoW(MonitorFromRect(&box,MONITOR_DEFAULTTONEAREST),&info)) return {};
+            box=info.rcMonitor;
+        } else if (mode==ViewMode::Track) {
+            if (!selectedWindow.exists() || !GetClientRect(selectedWindow.handle,&box)) return {};
+        }
+        if (IsRectEmpty(&box)) return {};
+        return {unsigned(box.right-box.left),unsigned(box.bottom-box.top)};
+    }
+
+    void upscalerChoice() {
+        const auto bilinear=tr("GPU bilinear","Bilinéaire GPU");
+        if (button(bilinear,(avail()-8)*.5f,settings.superResolution ? 0 : 2,32))
+            settings.superResolution=false;
+#ifdef LENS_UI_TEST
+        bilinearPoint=itemCenter();
+#endif
+        if (ui::IsItemHovered())
+            ui::SetTooltip("%s",tr("Resize the processed image with a bilinear filter. No additional DLL.",
+                                   "Redimensionner l’image traitée par filtrage bilinéaire. Aucune DLL supplémentaire."));
+        ui::SameLine();
+        // A saved request stays visible on a different PC. Switching back to
+        // bilinear must still work when the optional runtime is unavailable.
+        ui::BeginDisabled(!state.srAvailable);
+        if (button("DLSS Super Resolution",-1,settings.superResolution ? 2 : 0,32) &&
+            !settings.superResolution) {
+            settings.superResolution=true;
+            if (settings.scale==1.f) settings.scale=2.f/3;
+        }
+        ui::EndDisabled();
+#ifdef LENS_UI_TEST
+        srPoint=itemCenter();
+#endif
+        if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            if (!state.srAvailable)
+                ui::SetTooltip("%s\nlocal/streamline-2.14.16/bin/x64/nvngx_dlss.dll\n%s",
+                    tr("DLSS SR unavailable. Check GPU support and the signed DLL, then restart.",
+                       "DLSS SR indisponible. Vérifier le GPU et la DLL signée puis redémarrer."),
+                    state.srError.c_str());
+            else ui::SetTooltip("%s",tr("Experimental. Reconstruct the output after DLSS NR using estimated depth and motion.\n"
+                                       "Selecting DLSS SR at 100% starts in Quality. Native bypasses reconstruction.",
+                                       "Expérimental. Reconstruire la sortie après DLSS NR avec profondeur et mouvement estimés.\n"
+                                       "À 100 %, sélectionner DLSS SR active Qualité. Natif suspend la reconstruction."));
+        }
+    }
+
+    void upscalerStatus(bool ready,bool native,bool sourceOnly) {
+        const auto note=[&](const char* text) {
+            ui::TextColored(warn,"%s",text);
+            if (!state.srError.empty() && ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ui::SetTooltip("%s",state.srError.c_str());
+        };
+        if (!state.srAvailable) {
+            const auto reason=tr("DLSS SR unavailable · Check nvngx_dlss.dll and GPU support.",
+                                 "DLSS SR indisponible · Vérifier nvngx_dlss.dll et le GPU.");
+            if (settings.superResolution) note(reason);
+            else caption(reason);
+        } else if (settings.superResolution && settings.effect) {
+            if (sourceOnly) caption(tr("Original only · DLSS SR idle.","Original seul · DLSS SR en attente."));
+            else if (native) caption(tr("Choose a lower scale to use DLSS SR.","Réduire l’échelle pour utiliser DLSS SR."));
+            else if (ready && state.srMode==SrMode::Failed)
+                note(tr("DLSS SR failed · Using GPU bilinear.","Échec de DLSS SR · Repli bilinéaire GPU."));
+            else if (ready && state.srMode==SrMode::Unsupported)
+                note(tr("DLSS SR cannot use this size. Try Quality or a larger output.",
+                        "Taille refusée par DLSS SR. Essayer Qualité ou agrandir la sortie."));
+            else if (settings.liveLoop || settings.compareLive || (ready && state.srMode==SrMode::Paused))
+                caption(tr("DLSS SR paused during comparison or loop.","DLSS SR en pause en comparaison ou en boucle."));
+            else caption(tr("Experimental · Estimated motion and depth.","Expérimental · Mouvement et profondeur estimés."));
+        }
+    }
+
+    void resolution(bool ready) {
+        const bool ceiling=settings.autoScale || settings.autoCalibrate;
+        const auto display=displaySize(ready);
+        section(tr("PROCESSING RESOLUTION","RÉSOLUTION DE CALCUL"));
+        upscalerChoice();
+        float percent=settings.scale*100.f;
+        const float initial=percent;
+        level(ceiling ? tr("Max scale","Éch. max.") : tr("Scale","Échelle"),percent,12.5f,100.f,
+              tr("%.1f%%","%.1f %%"),95.f,.5f);
+        if (percent!=initial) settings.scale=percent*.01f;
+        const bool sr=settings.superResolution;
+        const float width=sr ? (avail()-32)/5 : (avail()-24)/4;
+        const bool compactPresets=sr && ui::CalcTextSize("Performance").x+u(8)>u(width);
+        if (compactPresets) ui::PushFont(captionFont);
         auto preset=[&](float value,const char* label) {
             if (value>1.f/3) ui::SameLine();
-            if (button(label,value==1 ? -1.f : width,std::abs(settings.scale-value)<.00001f ? 2 : 0,28))
+            if (button(label,value==1 ? -1.f : width,std::abs(settings.scale-value)<.00001f ? 2 : 0,29))
                 settings.scale=value;
-            if (ui::IsItemHovered()) {
-                if (state.live && state.presentedWidth && state.presentedHeight) {
-                    const auto size=workingSize(state.presentedWidth,state.presentedHeight,value);
-                    if (size.blocked()) ui::SetTooltip("%s",tr("Original only at 64 × 64","Original seul à 64 × 64"));
-                    else ui::SetTooltip(settings.autoScale ? tr("Up to %u × %u px","Jusqu’à %u × %u px")
-                                                           : tr("Processing at %u × %u px","Calcul en %u × %u px"),
-                                        size.width,size.height);
-                }
-                else ui::SetTooltip(tr("Processing scale %.2f%%","Échelle de calcul %.2f %%"),100*value);
+#ifdef LENS_UI_TEST
+            if (value==.5f) halfScalePoint=itemCenter();
+            if (value==1.f) fullScalePoint=itemCenter();
+            if (value==2.f/3) qualityPoint=itemCenter();
+            if (value==.58f) balancedPoint=itemCenter();
+            if (value==1.f/3) ultraPoint=itemCenter();
+#endif
+            if (ui::IsItemHovered() && display.width && display.height) {
+                const auto size=workingSize(display.width,display.height,value);
+                if (size.blocked()) ui::SetTooltip("%s",tr("Original only at 64 × 64","Original seul à 64 × 64"));
+                else ui::SetTooltip(ceiling ? tr("Up to %u × %u px","Jusqu’à %u × %u px")
+                                              : tr("Processing at %u × %u px","Calcul en %u × %u px"),
+                                    size.width,size.height);
             }
         };
-        preset(1.f/3,tr("33%","33 %")); preset(.5f,tr("50%","50 %"));
-        preset(2.f/3,tr("67%","67 %")); preset(1,tr("100%","100 %"));
+        if (sr) {
+            preset(1.f/3,"Ultra perf.");
+            preset(.5f,"Performance");
+            preset(.58f,tr("Balanced","Équilibré"));
+            preset(2.f/3,tr("Quality","Qualité"));
+            preset(1,tr("Native","Natif"));
+        } else {
+            preset(1.f/3,tr("33%","33 %")); preset(.5f,tr("50%","50 %"));
+            preset(2.f/3,tr("67%","67 %")); preset(1,tr("100%","100 %"));
+        }
+        if (compactPresets) ui::PopFont();
+        const auto size=ready ? NrSize{state.width,state.height} :
+                                workingSize(display.width,display.height,settings.scale);
+        const bool sourceOnly=!settings.effect || (ready && (!state.livePasses || state.sizeBlocked ||
+                                             (state.decoupled && !state.corrected)));
+        const bool native=size.width==display.width && size.height==display.height;
+        const bool wide=avail()>=725 && ui::GetContentRegionAvail().y>u(169);
+        if (wide) space(4);
+        ui::PushFont(captionFont);
+        if (!display.width || !display.height) caption(tr("Select a source to see its resolution.",
+                                                         "Choisir une source pour voir sa résolution."));
+        else if (sourceOnly || size.blocked())
+            ui::TextColored(muted,tr("Original · Output %u × %u","Original · Sortie %u × %u"),display.width,display.height);
+        else {
+            const char* label=ready ? tr("Current","Actuel") : ceiling ? "Maximum" : tr("Estimated","Estimation");
+            if (wide) ui::PushFont(bold);
+            ui::TextColored(cyan,"%s · DLSS NR %u × %u → %s %u × %u",label,
+                            size.width,size.height,tr("Output","Sortie"),display.width,display.height);
+            if (wide) ui::PopFont();
+            if (wide) ui::SameLine(0,u(14));
+            const bool requested=!ready && sr && state.srAvailable && !settings.compareLive && !settings.liveLoop;
+            const auto method=native ? tr("Native 1:1","Natif 1:1") :
+                ready && state.srActive ? "DLSS Super Resolution" :
+                requested ? tr("DLSS SR requested","DLSS SR demandé") : tr("GPU bilinear","Bilinéaire GPU");
+            ui::TextColored(ready && state.srActive ? accent : ink,"%s",method);
+        }
+        if (display.width && display.height) upscalerStatus(ready,native,sourceOnly || size.blocked());
+        ui::PopFont();
+    }
+
+    void hudGrid(bool ready) {
+        section(tr("PROTECTED AREAS","ZONES PROTÉGÉES"));
+        ui::PushFont(captionFont);
+        caption(tr("Drag on the grid to protect an area. Check it in the output window.",
+                   "Tracer une zone sur la grille et vérifier le résultat en sortie."));
+        ui::PopFont();
+        const auto display=displaySize(ready);
+        const float aspect=display.width && display.height ? float(display.width)/display.height : 16.f/9;
+        const auto room=ui::GetContentRegionAvail();
+        const float w=std::min(room.x,std::max(u(114),room.y-u(99))*aspect);
+        const ImVec2 size{w,w/aspect};
+        ui::SetCursorPosX(ui::GetCursorPosX()+(room.x-w)*.5f);
+        const auto a=ui::GetCursorScreenPos();
+        const ImVec2 b{a.x+size.x,a.y+size.y};
+        auto* d=ui::GetWindowDrawList();
+        d->AddRectFilled(a,b,ui::GetColorU32(surface));
+        for (int i=1;i<10;++i) {
+            const float x=a.x+i*size.x/10, y=a.y+i*size.y/10;
+            const auto color=ui::GetColorU32(i==5 ? rail : grey);
+            d->AddLine({x,a.y},{x,b.y},color);
+            d->AddLine({a.x,y},{b.x,y},color);
+        }
+        d->AddRect(a,b,ui::GetColorU32(muted));
+        ui::InvisibleButton("##hud-grid",size);
+        hudEditor(d,a,b);
+        ui::PushFont(captionFont);
+        const auto& box=settings.hud[std::min(hudIndex,settings.hudCount-1)];
+        ui::TextColored(muted,tr("Region %u · %.1f%%, %.1f%% → %.1f%%, %.1f%%",
+                                "Zone %u · %.1f %%, %.1f %% → %.1f %%, %.1f %%"),
+                        hudIndex+1,100*box.x0,100*box.y0,100*box.x1,100*box.y1);
+        ui::PopFont();
+        hudRegionControls();
     }
 
     void generationBudgetControl(bool adaptive) {
@@ -1535,45 +1773,24 @@ struct Panel {
             level(tr("Limit","Limite"),settings.generationBudgetMs,8,100,"%d ms");
     }
 
-    void localGenerationControls(bool running,bool hold,bool compare) {
-        if (ui::IsItemHovered())
-            ui::SetTooltip("%s",tr("Local GPU interpolation between processed frames, up to display refresh.\n"
-                                   "6× inserts up to five frames. Protected HUD regions stay intact.",
-                                   "Interpolation GPU locale limitée par la fréquence de l’écran.\n"
-                                   "6× insère jusqu’à cinq images. Les zones protégées du HUD restent intactes."));
-        ui::PushFont(captionFont);
-        if (hold && (settings.autoScale || settings.halfRate || settings.mfg!=1 || settings.decoupled))
-            caption(tr("Loop or freeze · sync, no MFG","Boucle ou gel · synchrone, sans MFG"));
-        else if (compare && (settings.halfRate || settings.mfg!=1 || settings.decoupled))
-            caption(tr("Compare · sync, no MFG","Comparaison · synchrone, sans MFG"));
-        else if (settings.mfg!=1) {
-            if (running) {
-                ui::TextColored(cyan,"%d×",state.activeMultiplier);
-                ui::SameLine();
-            }
-            ui::TextColored(warn,"%s",tr("Local interpolation adds latency.","Interpolation locale avec latence."));
-        }
-        ui::PopFont();
-        if (settings.mfg!=1) {
-            generationBudgetControl(false);
-            if (running && !compare) {
-                ui::PushFont(captionFont);
-                ui::TextColored(muted,tr("MFG · %llu sent · %llu cancelled","MFG · %llu envoyées · %llu annulées"),
-                                state.generated,state.cancelledGenerated);
-                ui::PopFont();
-            }
-        }
-    }
 
     void frameRateControls() {
         const bool compare=settings.compareLive && !editingHud();
         const bool hold=settings.liveLoop || (state.live && state.frozen);
         const bool running=lens.current(state) && settings.effect && !state.sizeBlocked && !hold;
-        toggle(tr("Auto scale","Échelle auto"),settings.autoScale,
+        // The automatic modes temporarily own the effective choices. Never
+        // overwrite the manual values the user will return to.
+        bool forcedScale=true;
+        ui::BeginDisabled(settings.autoCalibrate);
+        toggle(tr("Auto scale","Échelle auto"),settings.autoCalibrate ? forcedScale : settings.autoScale,
+               settings.autoCalibrate ?
+               tr("Hardware calibration manages the scale up to your limit.",
+                  "La calibration matérielle ajuste l’échelle jusqu’au plafond choisi.") :
                tr("Lower the processing scale to fit the GPU budget, then raise it when there is room.\n"
                   "The slider sets the ceiling. At 50% or less, the scale stays fixed.",
                   "Adapter l’échelle de calcul au temps GPU disponible.\n"
                   "Le curseur fixe le plafond. À 50 % ou moins, l’échelle reste fixe."),(avail()-16)*.5f);
+        ui::EndDisabled();
         ui::SameLine(0,u(16));
         ui::BeginDisabled(decoupling());
         toggle(tr("Half Rate","Demi-cadence"),settings.halfRate,
@@ -1584,7 +1801,7 @@ struct Panel {
                   "Traiter une capture sur deux. Le mouvement guide la réutilisation de l’effet précédent.\n"
                   "Un changement de scène relance le calcul."));
         ui::EndDisabled();
-        if (settings.autoScale) {
+        if (!settings.autoCalibrate && (settings.autoScale || settings.adaptiveCadence)) {
             ui::AlignTextToFramePadding();
             ui::TextColored(muted,"%s",tr("Target FPS","Cible i/s"));
             if (ui::IsItemHovered())
@@ -1600,96 +1817,34 @@ struct Panel {
                 if (target==120) targetPoint=itemCenter();
 #endif
             }
+        }
+        if (settings.autoScale || settings.autoCalibrate) {
             ui::PushFont(captionFont);
-            if (settings.scale<=.5f)
+            if (!settings.autoCalibrate && settings.scale<=.5f)
                 ui::TextColored(warn,"%s",tr("Set max scale above 50% for Auto.","Auto demande plus de 50 % d’échelle."));
-            else if (running) {
+            else if (running && (!settings.autoCalibrate || (!compare && state.decoupled))) {
                 ui::TextColored(state.scaleLimited ? warn : cyan,tr("Now %.1f%%  ·  %s","Calcul %.1f %%  ·  %s"),
                                 100*state.effectiveScale,state.scaleLimited ? tr("GPU over budget","Cible hors budget GPU") :
                                 std::format("{} × {} px",state.width,state.height).c_str());
             }
             ui::PopFont();
         }
-        ui::AlignTextToFramePadding();
-        ui::TextUnformatted(tr("Frame generation","Génération d’images"));
-        ui::SameLine();
-        ui::SetNextItemWidth(-1);
-        const char* modes[]{ "Auto",tr("Off","Non"),"2×","3×","4×","5×","6×" };
-        auto preview=modes[settings.mfg];
-#ifdef LENS_DLSSG
-        const auto nvidia=std::format("DLSS-G {}{}×",settings.nativeAdaptive ? "1–" : "",settings.nativeMultiplier);
-        const bool useNative=settings.nativeMultiplier>1;
-        if (useNative) preview=nvidia.c_str();
-#else
-        constexpr bool useNative=false;
-#endif
-        if (ui::BeginCombo("##mfg",preview,ImGuiComboFlags_HeightLarge)) {
-#ifdef LENS_DLSSG
-            ui::TextDisabled("%s",tr("Local GPU","GPU local"));
-#endif
-            for (int index=0;index<int(std::size(modes));++index) {
-                const bool current=!useNative && index==settings.mfg;
-                if (ui::Selectable(modes[index],current)) {
-                    settings.mfg=index;
-#ifdef LENS_DLSSG
-                    settings.nativeMultiplier=1;
-#endif
-                }
-                if (current) ui::SetItemDefaultFocus();
-#ifdef LENS_UI_TEST
-                if (index==6) sixPoint=itemCenter();
-#endif
-            }
-#ifdef LENS_DLSSG
-            ui::Separator();
-            if (!state.nativeReady) ui::TextDisabled("%s",tr("Loading DLSS-G…","Chargement DLSS-G…"));
-            else if (state.nativeMax<2) {
-                ui::TextDisabled("%s",tr("DLSS-G unavailable","DLSS-G indisponible"));
-                if (ui::IsItemHovered() && !state.nativeError.empty())
-                    ui::SetTooltip("%s\n%s\n%s",fg::explanation(state.nativeIssue,prefs.english),
-                                   state.nativeError.c_str(),tr("Local GPU interpolation remains available.",
-                                                               "L’interpolation GPU locale reste disponible."));
-            }
-            for (unsigned factor=2;factor<=state.nativeMax;++factor) {
-                const auto label=std::format("{} {}×",state.nativeCommunity ? "SM86 DLSS-G" : "NVIDIA DLSS-G",factor);
-                if (ui::Selectable(label.c_str(),settings.nativeMultiplier==factor))
-                    settings.nativeMultiplier=factor;
-#ifdef LENS_UI_TEST
-                if (factor==2) nativePoint=itemCenter();
-#endif
-                if (ui::IsItemHovered())
-                    ui::SetTooltip("%s",tr("Experimental. Keep playing with the game in focus. Session only.",
-                                           "Expérimental. Le jeu garde le clavier et la souris. Pour cette session."));
-                if (settings.nativeMultiplier==factor) ui::SetItemDefaultFocus();
-            }
-#endif
-            ui::EndCombo();
+        const auto engine=selectedGenerator(settings,state.fsrAvailable);
+        if (engine!=FrameGenerator::Off) {
+            space(2);
+            section(generatorName(engine));
         }
-#ifdef LENS_UI_TEST
-        mfgPoint=itemCenter();
-#endif
 #ifdef LENS_DLSSG
-        if (settings.nativeMultiplier>1) {
-            if (ui::IsItemHovered())
-                ui::SetTooltip("%s",tr("NVIDIA DLSS-G uses estimated depth and motion. HUD artifacts are possible.\n"
-                                       "Higher factors delay the latest real frame. Choose 2× for lower latency.",
-                                       "DLSS-G utilise une profondeur et un mouvement estimés. Le HUD peut se déformer.\n"
-                                       "Un facteur élevé retarde la dernière image réelle. Préférer 2× pour réduire la latence."));
-            const bool tooSmall=std::min(state.width,state.height)<state.nativeMinSize;
-            const bool paused=state.paused || state.frozen || !IsWindowVisible(lens.handle());
-            const bool unavailable=state.nativeMax<settings.nativeMultiplier;
-            ui::BeginDisabled(unavailable);
+        if (engine==FrameGenerator::Nvidia) {
+            ui::BeginDisabled(state.nativeMax<settings.nativeMultiplier);
             toggle(tr("Adaptive MFG","MFG adaptatif"),settings.nativeAdaptive,
-                   tr("The selected factor sets the ceiling. DLSS5IT can drop to 1× to keep up.\n"
-                      "At 1× only real frames are sent.",
-                      "Le facteur choisi fixe le plafond. DLSS5IT peut descendre à 1× pour suivre la cadence.\n"
-                      "À 1×, seules les images réelles sont envoyées."));
+                   tr("The selected factor sets the ceiling. At 1× only real frames are sent.",
+                      "Le facteur choisi fixe le plafond. À 1×, seules les images réelles sont envoyées."));
 #ifdef LENS_UI_TEST
             nativeAdaptivePoint=itemCenter();
 #endif
             toggle(tr("Decoupled generation","Génération découplée"),settings.nativeParallel,
-                   tr("Generate and send frames while DLSS5IT processes the next capture.\n"
-                      "This works independently of decoupled rendering.",
+                   tr("Generate and send frames while processing the next capture. Independent of decoupled rendering.",
                       "Générer et envoyer les images pendant le traitement de la capture suivante.\n"
                       "Cette option fonctionne indépendamment du rendu découplé."));
 #ifdef LENS_UI_TEST
@@ -1697,34 +1852,51 @@ struct Panel {
 #endif
             if (settings.nativeAdaptive) generationBudgetControl(true);
             ui::EndDisabled();
+        }
+#endif
+        if (engine==FrameGenerator::Fsr || engine==FrameGenerator::Local) {
+            generationBudgetControl(false);
+            if (running && !compare) {
+                ui::PushFont(captionFont);
+                ui::TextColored(muted,tr("%llu sent · %llu cancelled","%llu envoyées · %llu annulées"),
+                                state.generated,state.cancelledGenerated);
+                ui::PopFont();
+            }
+        }
+#ifdef LENS_DLSSG
+        if (engine==FrameGenerator::Nvidia) {
             ui::PushFont(captionFont);
-            if (unavailable)
-                caption(tr("DLSS-G unavailable","DLSS-G indisponible"));
-            else if (hold || compare || (state.live && paused))
-                caption(tr("DLSS-G paused","DLSS-G en pause"));
-            else if (!running)
-                caption(tr("DLSS-G needs live motion","DLSS-G attend le flux en direct"));
-            else if (tooSmall)
-                ui::TextColored(warn,tr("Min. processing size %u × %u","Calcul minimal %u × %u"),state.nativeMinSize,state.nativeMinSize);
-            else if (state.nativeLast>1 || (state.nativeAdaptive && state.nativeLast==1))
-                ui::TextColored(cyan,tr("%s · %u× sent%s","%s · %u× envoyé%s"),
-                                state.nativeAdaptive ? "Auto" : "DLSS-G",state.nativeLast,
-                                state.nativeParallel ? tr(" · parallel"," · parallèle") : "");
-            else caption(tr("Waiting for generated frames","En attente d’images générées"));
-            if (state.nativeFrames)
+            caption(tr("Experimental · Session only","Expérimental · Session uniquement"));
+            const auto saved=profileGenerator(settings);
+            auto label=std::string(generatorName(saved));
+            if (saved==FrameGenerator::Local)
+                label+=settings.mfg ? std::format(" {}×",settings.mfg) : " Auto";
+            ui::TextColored(muted,tr("Profile · %s","Profil · %s"),label.c_str());
+            if (running && !compare && state.nativeFrames)
                 ui::TextColored(muted,tr("%llu sent / %llu inputs","%llu envois / %llu entrées"),
                                 state.nativePresented,state.nativeFrames);
             ui::PopFont();
-        } else
+        }
 #endif
-            localGenerationControls(running,hold,compare);
-        toggle(tr("Decoupled rendering","Rendu découplé"),settings.decoupled,
+        if (engine!=FrameGenerator::Off) {
+            space(2);
+            section(tr("NEURAL CADENCE","CADENCE NEURONALE"));
+        }
+        bool forcedRendering=true;
+        ui::BeginDisabled(automaticRendering());
+        toggle(tr("Decoupled rendering","Rendu découplé"),automaticRendering() ? forcedRendering : settings.decoupled,
+               automaticRendering() ?
+               tr("Adaptive cadence and hardware calibration use decoupled rendering.\n"
+                  "Disable both to restore your manual choice.",
+                  "La cadence adaptative et la calibration utilisent le rendu découplé.\n"
+                  "Désactiver les deux pour retrouver le réglage manuel.") :
                tr("Show the newest source while the model works on one frame at a time.\n"
                   "Start with raw frames, then reproject the latest correction using motion.\n"
                   "Half Rate and neural history across frames pause. Stabilization remains available.",
                   "Afficher la dernière source pendant que le modèle traite une seule image à la fois.\n"
                   "Après la source brute, le mouvement guide la reprojection de la dernière correction.\n"
                   "Demi-cadence et historique inter-images en pause. Stabilisation disponible."));
+        ui::EndDisabled();
 #ifdef LENS_UI_TEST
         decouplePoint=itemCenter();
         if (reveal==Reveal::Advanced) ui::SetScrollHereY(.5f);
@@ -1735,6 +1907,86 @@ struct Panel {
             caption(tr("Half Rate paused","Demi-cadence en pause"));
             ui::PopFont();
         }
+        adaptiveControls(running && !compare && !state.paused);
+        if (running && !compare && !state.paused && state.decoupled && state.suggestedPasses>0 &&
+            state.livePasses==settings.livePasses && decoupling() && settings.effect) {
+            ui::PushFont(captionFont);
+            ui::PushStyleColor(ImGuiCol_Text,warn);
+            ui::TextWrapped("%s",tr("Three corrections arrived too late.","Trois corrections sont arrivées trop tard."));
+            if (state.livePasses<=1)
+                ui::TextWrapped("%s",tr("Try a lower render scale.","Essayez une échelle de rendu plus basse."));
+            else if (state.suggestedPasses==1)
+                ui::TextWrapped("%s",tr("Try a single pass.","Essayez une seule passe."));
+            else
+                ui::TextWrapped(tr("Try %d passes.","Essayez %d passes."),state.suggestedPasses);
+            ui::PopStyleColor();
+            ui::PopFont();
+        }
+    }
+
+    void adaptiveControls(bool running) {
+        toggle(tr("Adaptive neural cadence","Cadence neuronale adaptative"),settings.adaptiveCadence,
+               tr("Run the model every 1 to 4 distinct inputs according to load.\n"
+                  "Use Target FPS or let hardware calibration choose the target.\n"
+                  "Uses decoupled rendering and pauses Half Rate.",
+                  "Traiter une image distincte sur 1 à 4 selon la charge.\n"
+                  "Choisir la cible i/s ou activer la calibration pour la régler automatiquement.\n"
+                  "Utilise le rendu découplé et suspend la demi-cadence."));
+#ifdef LENS_UI_TEST
+        cadencePoint=itemCenter();
+        if (reveal==Reveal::Calibration) ui::SetScrollHereY(.5f);
+#endif
+        if (settings.adaptiveCadence) {
+            toggle(tr("Motion priority","Priorité au mouvement"),settings.motionPriority,
+                   tr("Use fewer passes during fast motion or when processing falls behind.\n"
+                      "Still images get the full pass count. Your limit stays unchanged.",
+                      "Réduire les passes pendant les mouvements rapides ou si le calcul prend du retard.\n"
+                      "Les images fixes gardent toutes les passes. La limite reste inchangée."));
+#ifdef LENS_UI_TEST
+            priorityPoint=itemCenter();
+#endif
+        }
+        toggle(tr("Hardware calibration","Calibration matérielle"),settings.autoCalibrate,
+               tr("Set the target from display refresh, up to 120 fps.\n"
+                  "Adjust scale to GPU time and available VRAM within your maximum.\n"
+                  "Uses decoupled rendering. Adaptive cadence remains optional.",
+                  "Adapter la cible à la fréquence de l’écran, jusqu’à 120 i/s.\n"
+                  "Ajuster l’échelle selon le temps GPU, la VRAM et le plafond choisi.\n"
+                  "Utilise le rendu découplé. La cadence adaptative reste facultative."));
+#ifdef LENS_UI_TEST
+        calibrationPoint=itemCenter();
+#endif
+        if (!automaticRendering() || !settings.effect) return;
+        ui::PushFont(captionFont);
+        if (!decoupling() || (state.live && state.paused))
+            caption(tr("Automatic controls paused","Réglages auto en pause"));
+        else if (!running || !state.decoupled || (settings.autoCalibrate && state.calibratedFps<=0))
+            caption(tr("Waiting for live frames","En attente d’images en direct"));
+        else {
+            const int fps=settings.autoCalibrate ? state.calibratedFps : settings.targetFps;
+            ui::TextColored(cyan,tr("Target %d fps","Cible %d i/s"),fps);
+            if (settings.adaptiveCadence) {
+                ui::SameLine();
+                ui::TextColored(cyan,tr("· Model 1/%d","· Modèle 1/%d"),state.neuralStride);
+                if (ui::IsItemHovered())
+                    ui::SetTooltip("%s",tr("Requested model cadence. See Statistics for completed jobs per second.",
+                                           "Cadence demandée. Les statistiques indiquent les calculs terminés par seconde."));
+                if (settings.motionPriority && state.corrected && state.correctionPasses>0) {
+                    ui::TextColored(cyan,tr("Correction %d/%d passes","Correction %d/%d"),
+                                    state.correctionPasses,state.livePasses);
+                    if (ui::IsItemHovered())
+                        ui::SetTooltip("%s",tr("Passes in the current correction out of the selected maximum.",
+                                               "Passes de la correction actuelle sur le maximum choisi."));
+                }
+            }
+            if (settings.autoCalibrate) {
+                ui::TextColored(state.memoryLimited ? warn : muted,"%s · %u %s",
+                    state.memoryLimited ? tr("VRAM limited","VRAM limitée") :
+                    state.calibrating ? tr("Calibrating","Calibration") : tr("Calibrated","Calibré"),
+                    state.vram,tr("MiB VRAM","Mio VRAM"));
+            }
+        }
+        ui::PopFont();
     }
 
     void constrainZoom() {
@@ -1771,9 +2023,9 @@ struct Panel {
         slider("Zoom",view.zoom,1,16,"%.1f ×");
         constrainZoom();
         if (view.zoom>1) {
-            ui::PushFont(captionFont);
-            caption(tr("Click to center · Right-drag to pan","Clic pour centrer · Glisser au clic droit"));
-            ui::PopFont();
+            const float edge=.5f/view.zoom;
+            slider(tr("Center X","Centre X"),view.centerX,edge,1-edge,"%.3f");
+            slider(tr("Center Y","Centre Y"),view.centerY,edge,1-edge,"%.3f");
             if (button(tr("Fit image","Image entière"),-1,0,28)) {
                 view.zoom=1;
                 view.centerX=view.centerY=.5f;
@@ -1792,19 +2044,13 @@ struct Panel {
         ui::PopFont();
         auto group=[&](const char* label) {
             space(4);
-            ui::PushFont(bold);
-            ui::TextColored(cyan,"%s",label);
-            const auto corner=ui::GetItemRectMax();
-            dashes(ui::GetWindowDrawList(),corner.x+u(10),
-                   ui::GetCursorScreenPos().x+ui::GetContentRegionAvail().x,
-                   corner.y-ui::GetFontSize()*.5f,rail);
-            ui::PopFont();
+            section(label);
         };
         auto presets=[&](int& count) {
             const float size=(avail()-32.f)/5.f;
             for (const int n : {1,3,5,10,20}) {
                 if (n!=1) ui::SameLine();
-                if (button(std::format("{}×",n).c_str(),n==20 ? -1.f : size,count==n ? 2 : 0,29)) count=n;
+                if (button(std::to_string(n).c_str(),n==20 ? -1.f : size,count==n ? 2 : 0,29)) count=n;
             }
         };
         space(1);
@@ -1812,16 +2058,32 @@ struct Panel {
             ui::BeginDisabled(lens.active() || finishing);
             toggle(tr("Remote desktop","Bureau à distance"),streaming,
                    tr("Keep DLSS5IT visible in Moonlight, Parsec and screen sharing.\n"
-                      "Processes one app at a time. Turn off to process the entire desktop locally.",
+                      "Processes one app at a time. Turn off to capture the local desktop with WGC or DXGI.",
                       "Garder DLSS5IT visible dans Moonlight, Parsec et les partages d’écran.\n"
-                      "Une application à la fois. Désactiver pour traiter le bureau complet en local."));
+                      "Une application à la fois. Désactiver pour capturer le bureau local via WGC ou DXGI."));
             ui::EndDisabled();
-            ui::BeginDisabled(!streaming && mode!=ViewMode::Track);
-            toggle(tr("Prefer direct GPU input","Priorité au GPU direct"),lens.preferDirect,
-                   tr("Read a shared texture from compatible apps. Other sources use Windows capture.",
-                      "Lire la texture partagée des applications compatibles. Les autres utilisent la capture Windows."));
-            ui::EndDisabled();
-            toggle(tr("Neural rendering","Traitement neuronal"),settings.effect,
+            if (!streaming && mode!=ViewMode::Track) {
+                const bool held=state.live && (state.frozen || state.loopPaused);
+                ui::BeginDisabled(held);
+                toggle(tr("Prefer DXGI capture","Priorité à la capture DXGI"),settings.preferDuplication,
+                       held ? tr("Resume capture before switching sources.",
+                                 "Reprendre la capture pour changer de source.") :
+                       tr("Use DXGI Desktop Duplication for local monitor capture.\n"
+                          "Falls back to Windows capture (WGC) when unavailable.\n"
+                          "The status bar shows the active source.",
+                          "Utiliser DXGI Desktop Duplication pour le moniteur local.\n"
+                          "Repli sur la capture Windows (WGC) en cas d’indisponibilité.\n"
+                          "La barre d’état indique la source active."));
+                ui::EndDisabled();
+#ifdef LENS_UI_TEST
+                duplicationPoint=itemCenter();
+#endif
+            } else {
+                toggle(tr("Prefer direct GPU input","Priorité au GPU direct"),lens.preferDirect,
+                       tr("Read a shared texture from compatible apps. Other sources use Windows capture.",
+                          "Lire la texture partagée des applications compatibles. Les autres utilisent la capture Windows."));
+            }
+            toggle(tr("Neural rendering · DLSS NR","Rendu neuronal · DLSS NR"),settings.effect,
                    tr("Turn off to see the original source.","Désactiver pour afficher la source brute."));
             bindingControl();
             ui::BeginDisabled(!settings.effect);
@@ -1834,7 +2096,6 @@ struct Panel {
                 ui::TextColored(warn,tr("Frame rate may drop significantly.","Le débit peut fortement baisser."));
                 ui::PopFont();
             }
-            resolution();
             frameRateControls();
             group(tr("MOTION AND HUD","MOUVEMENT ET INTERFACE"));
 #ifndef LENS_OPTICAL
@@ -2038,8 +2299,12 @@ struct Panel {
             if (!state.live) {
                 caption(tr("SDR    ·    Capture on demand","SDR    ·    Capture à l’ouverture"));
             } else if (state.live && state.firstFrame) {
-                ui::TextColored(state.directGpu ? accent : muted,"%s",state.directGpu ?
-                                tr("Direct GPU","GPU direct") : tr("Windows capture","Capture Windows"));
+                ui::TextColored(state.directGpu || state.desktopDuplication ? accent : muted,"%s",
+                                captureName(state.directGpu,state.desktopDuplication));
+                if (!streaming && mode!=ViewMode::Track && settings.preferDuplication &&
+                    !state.desktopDuplication && !state.directGpu && ui::IsItemHovered())
+                    ui::SetTooltip("%s",tr("DXGI unavailable. Windows capture (WGC) is active.",
+                                           "DXGI indisponible. Capture Windows (WGC) active."));
                 ui::SameLine(0,u(18));
                 ui::Text("%s  %u × %u    ·    %s  %u × %u",tr("Render","Calcul"),state.width,state.height,
                          tr("Display","Affichage"),state.presentedWidth,state.presentedHeight);
@@ -2222,6 +2487,7 @@ int run(HINSTANCE instance, std::wstring_view mode) {
         if (mode==L"--peer-test") peerTest=std::make_unique<PeerSmoke>(p);
         if (mode==L"--window-test") windowTest=std::make_unique<WindowSmoke>(p);
         if (mode==L"--smoke" || mode==L"--preview-test") test=std::make_unique<Smoke>(p,mode==L"--smoke");
+        p.testReadback=bool(test || peerTest || windowTest);
 #else
         (void)mode;
 #endif

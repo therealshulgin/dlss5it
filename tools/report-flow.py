@@ -28,9 +28,9 @@ def read_metrics(folder, pairs):
     keys = {(clip, path, i) for clip, path in pairs for i in range(10)}
     with (folder / "metrics.csv").open(newline="", encoding="utf-8-sig") as src:
         reader = csv.reader(src, strict=True)
-        require(next(reader, []) == FIELDS, f"{folder} — colonnes inattendues")
+        require(next(reader, []) == FIELDS, f"{folder} · colonnes inattendues")
         for values in reader:
-            where = f"{folder} — ligne {reader.line_num}"
+            where = f"{folder} · ligne {reader.line_num}"
             require(len(values) == len(FIELDS), f"{where} incomplète")
             clip, path, frame = key = (values[0], values[1], int(values[2]))
             require(key in keys and key not in rows, f"{where} inattendue ou dupliquée")
@@ -49,7 +49,7 @@ def read_metrics(folder, pairs):
             if path == "zero":
                 require(v["mae_zero"] == 0, f"{where} divergence du témoin zéro")
             rows[key] = v
-    require(len(rows) == len(keys), f"{folder} — {len(rows)}/{len(keys)} relevés")
+    require(len(rows) == len(keys), f"{folder} · {len(rows)}/{len(keys)} relevés")
     return rows
 
 
@@ -114,7 +114,7 @@ def report(first, second):
     out = [f"Comparaison de `{first.name}` et `{second.name}`. {len(a)} évaluations consignées par série. "
            f"{len(imgs)-len(changed)}/{len(imgs)} PNG identiques octet pour octet."]
     if changed:
-        out.append("Fichiers différents dans la seconde série — " + ", ".join(changed) + ".")
+        out.append("Fichiers différents dans la seconde série · " + ", ".join(changed) + ".")
     for flow, label in ((None, "Autres chemins"), ("nvof", "Optical Flow"), ("locked", "Stabilisation")):
         keys = [k for k in a if (k[1] == flow if flow else k[1] not in ("nvof", "locked"))]
         if not keys:
@@ -123,7 +123,7 @@ def report(first, second):
         n = sum(any(d.values()) for d in diffs)
         peak = ", ".join(f"`{f}` " + format(max(d[f] for d in diffs), ".6g").replace(".", ",") for f in OUTPUTS)
         out.append(f"{label} · {n}/{len(keys)} lignes avec écart de sortie hors temps."
-                   + (f" Écarts absolus maximaux — {peak}." if n else ""))
+                   + (f" Écarts absolus maximaux · {peak}." if n else ""))
     out += ["", "À la coupe, la sortie Optical Flow après réinitialisation retrouve le témoin sans historique "
             "dans les deux séries. L’écart absolu moyen en RGB flottant du témoin sans réinitialisation vaut "
             + " puis ".join(fmt(r["cut", "uncut", 5]["mae_clean"], 7) for r in (a, b)) + ".",
@@ -136,7 +136,7 @@ def report(first, second):
     for clip, field, label in areas:
         zero, estimated, flow = [statistics.fmean(a[clip, p, i][field] for i in range(1, 10))
                                  for p in ("zero", "estimated", "nvof")]
-        delta = [fmt(100 * (flow / x - 1), 1) + " %" if x else "—" for x in (zero, estimated)]
+        delta = [fmt(100 * (flow / x - 1), 1) + " %" if x else "-" for x in (zero, estimated)]
         out.append("| " + " | ".join([label, fmt(zero), fmt(estimated), fmt(flow), *delta]) + " |")
     out += ["", "Pixels du bandeau avec R > 220 à la trame 9, x de 170 à 430 et y de 12 à 49 inclus.",
             "", "| Série | Original | Vecteurs nuls | Estimation logicielle | Optical Flow |", "|---|---:|---:|---:|---:|"]
@@ -148,7 +148,7 @@ def report(first, second):
         for clip, field, label in (*areas, ("cut", "aligned_rgb", "Plans fixes hors coupe")):
             values = [statistics.fmean(a[clip, p, i][field] for i in range(1, 10)
                                        if clip != "cut" or i != 5) for p in ("estimated", "nvof", "locked")]
-            delta = fmt(100 * (values[2] / values[0] - 1), 1) + " %" if values[0] else "—"
+            delta = fmt(100 * (values[2] / values[0] - 1), 1) + " %" if values[0] else "-"
             out.append("| " + " | ".join([label, *map(fmt, values), delta]) + " |")
         out += ["", f"Pixels clairs après stabilisation, {counts['locked']} puis {again['locked']}."]
     return "\n".join(out) + "\n"

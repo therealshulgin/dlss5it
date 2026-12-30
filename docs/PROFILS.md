@@ -1,4 +1,4 @@
-# Profils par application · DLSS5IT 1.6
+# Profils par application · DLSS5IT
 
 [Guide de Direct](STUDIO.md) · [Feuille de route](../ROADMAP.md#version-1-4)
 
@@ -16,7 +16,7 @@ Le profil d’une application se charge quand on choisit une fenêtre de cette a
 ## Ce qui change au passage d’une application à l’autre
 
 - Le profil contient les réglages de rendu et de modèle, le comparateur, la boucle, les effets, les zones du HUD, la cadence, les options expérimentales, les indicateurs et le raccourci de l’effet. Le format 8 ajoute le rendu découplé et le budget de génération. Tous deux démarrent désactivés lors de la migration.
-- Le facteur [NVIDIA DLSS-G](DLSS-G.md), le MFG adaptatif et la génération découplée valent uniquement pour la session en cours. Après un redémarrage, choisir à nouveau ces options dans **Direct → Rendu**.
+- Dans la version 1.7, les profils conservent le choix [**AMD FSR 3.1**](FSR-FG.md) ou **Désactivée**. La sélection de [NVIDIA DLSS-G](DLSS-G.md), son facteur, le MFG adaptatif et la génération découplée valent uniquement pour la session en cours. Sélectionner de nouveau NVIDIA dans [Direct → Génération d’images](STUDIO.md#moteurs) après redémarrage. Dans la version 1.6, les profils conservent le réglage de génération locale et les commandes se trouvent dans **Rendu**.
 - La langue, le mode de capture, la géométrie, l’opacité, le choix de la capture directe et les trois profils locaux restent indépendants. Si Windows refuse le raccourci demandé, DLSS5IT conserve le précédent et affiche un avertissement.
 - Le rappel se fait une fois en changeant d’exécutable. Déplacer ou redimensionner la fenêtre, changer son titre ou basculer entre deux fenêtres du même exécutable conserve les ajustements en cours.
 - Quitter une application liée rétablit les réglages précédents ou charge le profil de la nouvelle cible. Les ajustements d’essai se perdent si on quitte la cible sans cliquer sur **Sauver**. Ils ne remplacent pas le profil global à la fermeture.
@@ -28,6 +28,23 @@ Si une autre application occupe le raccourci global au moment du retour, la touc
 Le suivi utilise la fenêtre sélectionnée, y compris avant le démarrage de la capture. En **Fenêtre flottante** et **Plein écran**, activer **Bureau à distance** pour qu’une fenêtre précise serve de cible. Le profil de cette cible est accessible pendant la capture. En capture de moniteur, DLSS5IT n’attribue aucun profil au bureau entier et ne déduit pas la cible à partir de la fenêtre au premier plan.
 
 Un émulateur partage un seul profil entre ses jeux si tous utilisent le même exécutable. Deux copies installées dans des répertoires différents ont chacune leur profil. Déplacer l’exécutable oblige à refaire le lien. Si Windows refuse l’identification du processus, les réglages manuels restent disponibles. Le test sur deux jeux tiers en alternance reste à réaliser.
+
+## Options de la 1.7
+
+Le format **13** ajoute la protection automatique du HUD. Elle reste désactivée lors de la lecture des formats 1 à 12. Les rectangles manuels conservent leur état. Le format 12 a introduit le choix de génération dans les préférences globales, les trois profils nommés et les profils par application. Le budget de génération et le filtre de résolution sont indépendants. Sauver un profil pendant une session NVIDIA conserve le choix FSR ou Désactivée qui précédait la sélection de NVIDIA.
+
+| Situation dans la version 1.7 | Réglage de génération |
+| --- | --- |
+| Premier démarrage, réinitialisation ou ancien profil des formats 1 à 5 | AMD FSR 3.1 à 2× si disponible |
+| Ancien profil des formats 6 à 11 avec GPU local en Auto ou 2× à 6× | Migration vers AMD FSR 3.1 à 2× si disponible |
+| Ancien profil des formats 6 à 11 avec génération explicitement désactivée (`mfg=1`) | Désactivée |
+| Profil au format 12 ou 13 | AMD FSR 3.1 à 2× ou Désactivée selon le choix enregistré |
+
+Sans prise en charge de FSR, Direct laisse la génération désactivée et conserve la préférence FSR pour le prochain démarrage. Il ne sélectionne jamais NVIDIA automatiquement. **Réinitialiser les réglages** préserve les profils nommés.
+
+Le format 9 ajoute la préférence DXGI, la cadence adaptative et la calibration aux réglages globaux et aux profils. Le format 10 ajoute la priorité au mouvement, désactivée à la lecture des versions précédentes. Elle reste mémorisée si la cadence adaptative est coupée et reprend uniquement avec elle. Le profil conserve le nombre maximal de passes. Les mesures de session restent en mémoire. La préférence DXGI reste inactive en suivi de fenêtre et en diffusion. Vérifier la [source effective](ADAPTATION.md) avant de comparer deux profils.
+
+Le format 11 ajoute le choix **Bilinéaire GPU** ou [**DLSS Super Resolution**](SUPER-RESOLUTION.md) aux préférences et aux profils. La migration conserve l’échelle et choisit le bilinéaire jusqu’à activation explicite de SR. Un profil demandant SR reste lisible sur une autre machine, même si sa DLL manque. L’état actif reste propre à la session.
 
 ## Stockage local
 

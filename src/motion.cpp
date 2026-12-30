@@ -20,7 +20,7 @@ constexpr char shader[] = R"HLSL(
 Texture2D<float4> current : register(t0);
 Texture2D<float4> previous : register(t1);
 RWTexture2D<float2> vectors : register(u0);
-RWStructuredBuffer<float> score : register(u1);
+RWStructuredBuffer<uint> score : register(u1);
 SamplerState linearClamp : register(s0);
 
 // A single group compares 256 patches of the raw images, with 4x4 taps per
@@ -46,16 +46,30 @@ void detect(uint3 id : SV_GroupThreadID, uint index : SV_GroupIndex) {
         if (index < stride) change[index] += change[index + stride];
     }
     if (index == 0) {
-        score[0] = change[0].x / 256;
-        score[1] = saturate(change[0].y / 256);
+        score[0] = asuint(change[0].x / 256);
+        score[1] = asuint(saturate(change[0].y / 256));
+        score[2] = 0;
     }
+}
+
+// Capture APIs may timestamp the exact same crop again on the next refresh.
+// A zero sampled activity is only a hint. Inspect the full source resolution
+// before suppressing a publication, even with sub-resolution motion vectors.
+[numthreads(16, 16, 1)]
+void comparePixels(uint3 id : SV_DispatchThreadID) {
+    if (score[1] != 0) return;
+    uint w, h;
+    current.GetDimensions(w, h);
+    if (id.x >= w || id.y >= h) return;
+    if (any(current.Load(int3(id.xy,0)).rgb != previous.Load(int3(id.xy,0)).rgb))
+        InterlockedOr(score[2], asuint(1.0f));
 }
 
 // All candidates read the same cache, independent of the capture resolution.
 // Work in the model's grid, so no additional MVecScale is needed at half size.
 // Anchors can lag by several frames. Cover [-15,15] instead of [-7,7]
 // with four candidates per lane, keeping the same 64 comparisons per lane.
-#ifdef ANCHOR
+#if defined(ANCHOR) || defined(LOCAL_WIDE)
 static const uint span = 2;
 #else
 static const uint span = 1;
@@ -65,7 +79,11 @@ static const uint pitch = 2 * span;
 static const uint taps = 256 / (pitch * pitch);
 groupshared float past[extent * extent];
 groupshared float tile[256];
+#ifdef LOCAL_WIDE
+groupshared uint2 packed[256];
+#else
 groupshared uint packed[256];
+#endif
 groupshared uint stationary;
 
 float luma(Texture2D<float4> tex, float2 uv) {
@@ -98,19 +116,66 @@ void matchBlock(uint3 group : SV_GroupID, uint3 id : SV_GroupThreadID, uint inde
             }
         }
         uint cost = uint(sad * 4096) + (taps / 2) * (abs(mv.x) + abs(mv.y));
+#ifdef LOCAL_WIDE
+        if (all(q > 0) && any(abs(mv)>7))
+#else
         if (all(mv == 0)) stationary = cost;
-        if (all(q > 0)) minimum = min(minimum,(cost << 10) | (q.y << 5) | q.x);
+        if (all(q > 0))
+#endif
+            minimum = min(minimum,(cost << 10) | (q.y << 5) | q.x);
     }
+#ifdef LOCAL_WIDE
+    // Keep the original 64-tap search around the centre unchanged. The
+    // outer ring uses only 16 taps per candidate to nominate a challenger.
+    uint2 local=id.xy+8;
+    int2 delta=int2(id.xy)-8;
+    float smallSad=0;
+    [unroll] for (uint sy=0; sy<16; sy+=2) {
+        [unroll] for (uint sx=0; sx<16; sx+=2) {
+            uint x=sx+((sy/2)%2), y=sy+((sx/2)%2);
+            smallSad+=abs(tile[y*16+x]-past[(y+local.y)*extent+x+local.x]);
+        }
+    }
+    uint smallCost=uint(smallSad*4096)+32*(abs(delta.x)+abs(delta.y));
+    if (all(delta==0)) stationary=smallCost;
+    uint inner=(smallCost<<10)|(local.y<<5)|local.x;
+    packed[index]=uint2(all(id.xy>0) ? inner : 0xffffffffu,minimum);
+#else
     packed[index] = minimum;
+#endif
     [unroll] for (uint stride = 128; stride; stride /= 2) {
         GroupMemoryBarrierWithGroupSync();
         if (index < stride) packed[index] = min(packed[index], packed[index + stride]);
     }
     GroupMemoryBarrierWithGroupSync();
+#ifdef LOCAL_WIDE
+    uint best=packed[0].x&1023;
+    float error=(packed[0].x>>10)/(64*4096.0);
+    float still=stationary/(64*4096.0);
+    int2 offset=int2(best%32,best/32)-16;
+    // Verify the long displacement over the entire block. In particular,
+    // a few matching samples in a repeating texture must not dislodge a
+    // good near match. Every lane participates, including edge padding.
+    uint outer=packed[0].y&1023;
+    uint2 farCell=uint2(outer%32,outer/32);
+    int2 largeOffset=int2(farCell)-16;
+    tile[index]=abs(tile[index]-past[(id.y+farCell.y)*extent+id.x+farCell.x]);
+    [unroll] for (uint spanLeft=128; spanLeft; spanLeft/=2) {
+        GroupMemoryBarrierWithGroupSync();
+        if (index<spanLeft) tile[index]+=tile[index+spanLeft];
+    }
+    GroupMemoryBarrierWithGroupSync();
+    float largeError=tile[0]/256+(abs(largeOffset.x)+abs(largeOffset.y))/8192.;
+    if (largeError<error*.90 && largeError<.065) {
+        offset=largeOffset;
+        error=largeError;
+    }
+#else
     uint best = packed[0] & 1023;
     float error = (packed[0] >> 10) / (taps * 4096.0);
     float still = stationary / (taps * 4096.0);
     int2 offset = int2(best % 32, best / 32) - int(8 * span);
+#endif
     // Suppress poor matches, textureless blocks and uncovered borders.
     if (error > 0.08 || error >= still * 0.8 ||
         any(int2(pixel) + offset < 0) || any(int2(pixel) + offset >= int2(size))) offset = 0;
@@ -136,7 +201,7 @@ void validate(ID3D12Resource* raw, unsigned width, unsigned height) {
 }
 
 // Read the cut score and activity together on the existing fence.
-using Scores = float[2];
+using Scores = float[3];
 Texture scoreBuffer(ID3D12Device* device, bool cpu) {
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = cpu ? D3D12_HEAP_TYPE_READBACK : D3D12_HEAP_TYPE_DEFAULT;
@@ -160,7 +225,7 @@ struct Motion::Impl {
     const bool paired;
     ComPtr<ID3D12DescriptorHeap> slots;
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> detect, match;
+    ComPtr<ID3D12PipelineState> detect, match, wideMatch, comparePixels;
     Texture previous, vectors, score, readback;
     unsigned width = 0, height = 0;
     uint64_t pendingScore=0;
@@ -197,24 +262,29 @@ struct Motion::Impl {
         check(hr, "serialize root", errors.Get());
         check(device->CreateRootSignature(0, bytes->GetBufferPointer(), bytes->GetBufferSize(),
                                           IID_PPV_ARGS(&root)), "create root");
-        const auto compile = [&](const char* entry, ID3D12PipelineState** pipeline) {
-            const D3D_SHADER_MACRO wide[] = {{"ANCHOR","1"}, {nullptr,nullptr}};
-            hr = D3DCompile(shader, sizeof(shader)-1, "motion.hlsl", paired ? wide : nullptr, nullptr, entry, "cs_5_1",
-                            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
-                            bytes.ReleaseAndGetAddressOf(), errors.ReleaseAndGetAddressOf());
-            check(hr, entry, errors.Get());
-            D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
-            desc.pRootSignature = root.Get();
-            desc.CS = {bytes->GetBufferPointer(), bytes->GetBufferSize()};
-            check(device->CreateComputePipelineState(&desc, IID_PPV_ARGS(pipeline)), "create pipeline");
-        };
         compile("detect", detect.GetAddressOf());
         compile("matchBlock", match.GetAddressOf());
     }
 
+    void compile(const char* entry,ID3D12PipelineState** pipeline,bool wide=false) {
+        const D3D_SHADER_MACRO mode[] = {{wide ? "LOCAL_WIDE" : "ANCHOR","1"}, {nullptr,nullptr}};
+        ComPtr<ID3DBlob> bytes,errors;
+        const auto hr=D3DCompile(shader,sizeof(shader)-1,"motion.hlsl",(paired || wide) ? mode : nullptr,nullptr,
+                                entry,"cs_5_1",D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3,
+                                0,bytes.GetAddressOf(),errors.GetAddressOf());
+        check(hr,entry,errors.Get());
+        D3D12_COMPUTE_PIPELINE_STATE_DESC desc{};
+        desc.pRootSignature=root.Get();
+        desc.CS={bytes->GetBufferPointer(),bytes->GetBufferSize()};
+        check(gpu.device()->CreateComputePipelineState(&desc,IID_PPV_ARGS(pipeline)),"create pipeline");
+    }
+
     MotionResult analyze(ID3D12Resource* raw, unsigned w, unsigned h, bool reset, bool estimate,
-                         ID3D12Resource* anchor = nullptr,ID3D12GraphicsCommandList* batch = nullptr) {
+                         ID3D12Resource* anchor = nullptr,ID3D12GraphicsCommandList* batch = nullptr,
+                         bool wide = false, bool compareExact = false) {
         pendingScore=0;
+        if (wide && estimate && !wideMatch) compile("matchBlock",wideMatch.GetAddressOf(),true);
+        if (compareExact && !comparePixels) compile("comparePixels",comparePixels.GetAddressOf());
         const auto d = raw->GetDesc();
         if (!anchor && (!previous || previous->GetDesc().Width != d.Width || previous->GetDesc().Height != d.Height ||
             previous->GetDesc().Format != d.Format)) {
@@ -253,9 +323,17 @@ struct Motion::Impl {
             transition(cmd, score.Get(), idle, write);
             cmd->SetPipelineState(detect.Get());
             cmd->Dispatch(1, 1, 1);
+            if (compareExact) {
+                D3D12_RESOURCE_BARRIER fence{};
+                fence.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;
+                fence.UAV.pResource=score.Get();
+                cmd->ResourceBarrier(1,&fence);
+                cmd->SetPipelineState(comparePixels.Get());
+                cmd->Dispatch((UINT(d.Width)+15)/16, (d.Height+15)/16, 1);
+            }
             if (estimate) {
                 transition(cmd, vectors.Get(), idle, write);
-                cmd->SetPipelineState(match.Get());
+                cmd->SetPipelineState(wide ? wideMatch.Get() : match.Get());
                 cmd->Dispatch((w+15)/16, (h+15)/16, 1);
                 transition(cmd, vectors.Get(), write, idle);
             }
@@ -278,12 +356,12 @@ struct Motion::Impl {
             return {vectors.Get()};
         }
         const double elapsed=gpu.finish();
-        auto result=reset ? MotionResult{} : resolve(estimate);
+        auto result=reset ? MotionResult{} : resolve(estimate,compareExact);
         result.ms=elapsed;
         return result;
     }
 
-    MotionResult resolve(bool estimate) const {
+    MotionResult resolve(bool estimate,bool compareExact=false) const {
         MotionResult result;
         const D3D12_RANGE readRange{0, sizeof(Scores)}, noWrites{};
         void* ptr = nullptr;
@@ -293,6 +371,7 @@ struct Motion::Impl {
         readback->Unmap(0, &noWrites);
         result.score = values[0];
         result.activity = values[1];
+        result.unchanged = compareExact && !values[1] && !values[2];
         result.cut = result.score >= cutThreshold;
         if (estimate && !result.cut) result.vectors = vectors.Get();
         return result;
@@ -302,10 +381,11 @@ struct Motion::Impl {
 Motion::Motion(Gpu& gpu) : gpu_(gpu) {}
 Motion::~Motion() = default;
 
-MotionResult Motion::analyze(ID3D12Resource* raw, unsigned width, unsigned height, bool reset, bool estimate) {
+MotionResult Motion::analyze(ID3D12Resource* raw, unsigned width, unsigned height, bool reset, bool estimate,
+                             bool wide,bool compareExact) {
     validate(raw,width,height);
     if (!impl_ || impl_->paired) impl_ = std::make_unique<Impl>(gpu_,false);
-    return impl_->analyze(raw, width, height, reset, estimate);
+    return impl_->analyze(raw, width, height, reset, estimate,nullptr,nullptr,wide,compareExact);
 }
 
 MotionResult Motion::analyzePair(ID3D12Resource* anchor, ID3D12Resource* raw, unsigned width, unsigned height) {

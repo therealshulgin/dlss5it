@@ -65,7 +65,7 @@ public:
     }
 
     // Intermediates are ephemeral. Keep the actual endpoint in surface for
-    // screenshots, preview and the next interpolation pair.
+    // screenshots and the next interpolation pair.
     [[nodiscard]] Gpu::Submission submit(ID3D12GraphicsCommandList* list,ID3D12Resource* frame=nullptr) {
         if (gpu.pending()) throw std::logic_error("Presentation copy already in flight");
         if (!frame) frame=surface.Get();

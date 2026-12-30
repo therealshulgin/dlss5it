@@ -2,11 +2,13 @@
 #include "frames.hpp"
 
 #include <DirectXPackedVector.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -63,7 +65,9 @@ struct Fixture {
         gpu.upload(raw.Get(),capture);
         gpu.upload(fresh.Get(),bytes(result));
         gpu.upload(vectors.Get(),bytes(field));
+        const auto submissions=gpu.submissions();
         auto* output=resolver.resolve(raw.Get(),fresh.Get(),withMotion ? vectors.Get() : nullptr,amount);
+        require(gpu.submissions()==submissions+1,"Resolve added a second GPU submission");
         require(output && output==resolver.output() && output!=fresh.Get(),"Invalid borrowed output");
         auto frame=readFrame(gpu,output);
         require(frame.png.width==w && frame.png.height==h,"Resolve dimensions changed");
@@ -80,6 +84,127 @@ struct Fixture {
         return frame;
     }
 };
+
+// A striped panel scrolls twelve model pixels per frame. A stripe's centre
+// has the *same* raw colour as the revealed background, but a different NR
+// correction. A centre-only check leaks that correction onto the background.
+// The top strip is a faint animation, the bottom one is static with NR jitter.
+void reveal(Gpu& gpu,Stabilizer& resolver,unsigned scale,bool baseline) {
+    constexpr unsigned w=160,h=48,step=12;
+    Fixture f(gpu,w,h,scale);
+    uint64_t exposed=0,ghosts=0,error=0,animationError=0,animated=0,shimmer=0,steady=0;
+    Image last;
+    for (unsigned t=0;t<=8;++t) {
+        const unsigned left=24+t*step;
+        const int ramp=100+3*int(t);
+        for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
+            const bool panel=x>=left && x<left+step;
+            if (y<8) f.pixel(x,y,ramp,10,0,0);
+            else if (y>=h-8) f.pixel(x,y,125,t%2 ? 3 : -3,0,0);
+            else f.pixel(x,y,x%3==1 ? 100 : (panel ? 40 : 164),
+                         panel && x%3==1 ? 18 : 0,panel ? -float(step) : 0,0);
+        }
+        auto out=f.run(resolver,1.f,t!=0,t==0).png;
+        if (t) {
+            for (unsigned y=9;y<h-9;++y) for (unsigned x=left-step+1;x<left;x+=3) {
+                const int level=out.rgba[4*(y*w+x)];
+                ++exposed;
+                ghosts+=level!=100;
+                error+=std::abs(level-100);
+                require(out.rgba[4*(y*w+x+step)]==118,"Aligned moving detail was lost");
+            }
+            for (unsigned y=1;y<7;++y) for (unsigned x=0;x<w;++x) {
+                const auto top=4*(y*w+x);
+                const auto bottom=4*((h-1-y)*w+x);
+                animationError+=std::abs(int(out.rgba[top])-(ramp+10));
+                ++animated;
+                shimmer+=std::abs(int(out.rgba[bottom])-last.rgba[bottom]);
+                ++steady;
+            }
+        }
+        last=std::move(out);
+    }
+    std::cout<<"reveal scale="<<scale<<"x exposed="<<exposed<<" trailing="<<ghosts
+             <<" reveal_mae="<<double(error)/exposed<<" ramp_mae="<<double(animationError)/animated
+             <<" static_variation="<<double(shimmer)/steady<<" raw_jitter=6\n";
+    require(exposed==960 && animated==7680 && steady==7680,"Incomplete reveal fixture");
+    require(shimmer<4*steady,"Stationary detail no longer stabilized");
+    if (baseline) require(ghosts && animationError,"Expected the pre-change resolve");
+    else require(!ghosts && !animationError,"Trailing edge or low-contrast animation smeared");
+}
+
+void mixedFootprint(Gpu& gpu,Stabilizer& resolver,bool baseline) {
+    // At a half-pixel translation both the centre and adjacent bilinear
+    // samples average to the new background, masking two different surfaces.
+    constexpr unsigned w=128,h=64;
+    Fixture f(gpu,w,h,1);
+    for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x)
+        f.pixel(x,y,x%2 ? 148 : 52,24,0,0);
+    f.run(resolver,1.f,false,true);
+    for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x)
+        f.pixel(x,y,100,0,-10.5f,0);
+    const auto out=f.run(resolver,1.f);
+    unsigned stale=0,checked=0;
+    for (unsigned y=0;y<h;++y) for (unsigned x=12;x<w;++x) {
+        ++checked;
+        stale+=out.png.rgba[4*(y*w+x)]!=100;
+    }
+    std::cout<<"subpixel reveal checked="<<checked<<" trailing="<<stale<<'\n';
+    require(baseline ? stale==checked : !stale,"Subpixel disocclusion regression");
+    // Same geometry, now with compatible corrections. Subpixel motion in
+    // itself is not a reason to forfeit denoising on a moving surface.
+    for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x)
+        f.pixel(x,y,x%2 ? 148 : 52,-3,0,0);
+    f.run(resolver,1.f,false,true);
+    for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x)
+        f.pixel(x,y,100,3,-10.5f,0);
+    const auto aligned=f.run(resolver,1.f);
+    for (unsigned y=0;y<h;++y) for (unsigned x=12;x<w;++x) {
+        const int level=aligned.png.rgba[4*(y*w+x)];
+        require(level>97 && level<103,"Subpixel smoothing control lost");
+    }
+    if (!baseline) {
+        for (unsigned y=0;y<h;++y) for (unsigned x=0;x<w;++x) {
+            const float bad=x%2 ? std::numeric_limits<float>::quiet_NaN() :
+                                  std::numeric_limits<float>::infinity();
+            f.pixel(x,y,100,3,y%2 ? bad : 0,y%2 ? 0 : bad);
+        }
+        f.run(resolver,1.f,true,true);
+    }
+}
+
+void staticDownsample(Gpu& gpu,Stabilizer& resolver) {
+    Fixture f(gpu,96,60,2);
+    for (unsigned y=0;y<f.h;++y) for (unsigned x=0;x<f.w;++x) {
+        f.pixel(x,y,100,3,0,0);
+        // The 2x2 mean is a quarter-level above the representable raw
+        // history colour. It must not be added as motion every frame.
+        const auto p=(2*y)*(2*f.w)+2*x;
+        ++f.capture[4*p+2];
+    }
+    for (unsigned t=0;t<8;++t) f.run(resolver,1.f,t!=0,true);
+    std::cout<<"Static downsample, eight frames exact FP16\n";
+}
+
+void timing(Gpu& gpu,Stabilizer& resolver) {
+    // Repeat a periodic texture at a matching twelve-pixel displacement.
+    // Upload and CPU readback are outside the timed interval.
+    Fixture f(gpu,1920,1080,1);
+    for (unsigned y=0;y<f.h;++y) for (unsigned x=0;x<f.w;++x)
+        f.pixel(x,y,60+int((x*11+y*5)%12)*10,3,-12,0);
+    gpu.upload(f.raw.Get(),f.capture);
+    gpu.upload(f.fresh.Get(),bytes(f.result));
+    gpu.upload(f.vectors.Get(),bytes(f.field));
+    std::vector<double> samples;
+    for (int i=-8;i<60;++i) {
+        const double start=gpu.elapsedMs();
+        resolver.resolve(f.raw.Get(),f.fresh.Get(),f.vectors.Get(),.6f);
+        if (i>=0) samples.push_back(gpu.elapsedMs()-start);
+    }
+    std::sort(samples.begin(),samples.end());
+    std::cout<<"1920x1080 temporal GPU_ms n=60 p50="<<(samples[29]+samples[30])*.5
+             <<" p95="<<samples[56]<<'\n';
+}
 
 void translation(Gpu& gpu,Stabilizer& resolver,unsigned w,unsigned h,unsigned scale) {
     Fixture test(gpu,w,h,scale);
@@ -182,15 +307,22 @@ void invalid(Gpu& gpu,Stabilizer& resolver) {
 }
 } // namespace
 
-int main() {
+int main(int argc,char** argv) {
     try {
+        const bool baseline=argc==2 && std::string_view(argv[1])=="--baseline";
+        const bool measure=argc==2 && std::string_view(argv[1])=="--timing";
+        require(argc==1 || baseline || measure,"Usage: stabilizer-tests [--baseline|--timing]");
         lens::Gpu gpu(false);
         lens::Stabilizer resolver(gpu);
         require(!resolver.output(),"Unseeded stabilizer exposed history");
         translation(gpu,resolver,129,83,1);
         translation(gpu,resolver,113,79,2);
+        for (unsigned scale : {1u,2u}) reveal(gpu,resolver,scale,baseline);
+        mixedFootprint(gpu,resolver,baseline);
+        staticDownsample(gpu,resolver);
         rejection(gpu,resolver);
         invalid(gpu,resolver);
+        if (baseline || measure) timing(gpu,resolver);
         std::cout<<"Temporal resolve, integrity and invalid inputs OK\n";
         return 0;
     } catch (const std::exception& e) {
