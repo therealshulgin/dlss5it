@@ -2,6 +2,7 @@
 #include "nr_size.hpp"
 #include <stdexcept>
 #ifdef LENS_FSR
+#include "far_motion.hpp"
 #include <ffx_api/ffx_api_loader.h>
 #include <ffx_api/dx12/ffx_api_dx12.h>
 #include <ffx_api/ffx_framegeneration.h>
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <format>
 #include <numbers>
+#include <optional>
 #include <utility>
 #endif
 
@@ -68,6 +70,9 @@ struct FsrFg::Impl {
     HMODULE library=nullptr;
     ffxFunctions api{};
     ffxContext context=nullptr;
+    // Built with the runtime at startup: no frame waits for a pipeline.
+    std::optional<FarMotion> motion;
+    std::optional<OverlayGuard> guard;
     Texture midpoint;
     uint64_t frameID=0;
     unsigned width=0,height=0,rw=0,rh=0;
@@ -81,6 +86,8 @@ struct FsrFg::Impl {
         primed=false;
         frameID=0;
         midpoint.Reset();
+        motion->clear();
+        guard->clear();
         if (auto old=std::exchange(context,nullptr))
             checkFfx(api.DestroyContext(&old,nullptr),"destroy");
     }
@@ -107,8 +114,8 @@ struct FsrFg::Impl {
         width=w; height=h; rw=iw; rh=ih;
     }
 
-    void dispatch(ID3D12Resource* source,ID3D12Resource* vectors,ID3D12Resource* depth,
-                  float ms,bool reset,std::span<const HudRegion> regions,Blend* autoHud=nullptr) {
+    void record(ID3D12GraphicsCommandList* list,ID3D12Resource* source,ID3D12Resource* vectors,
+                ID3D12Resource* depth,float ms,bool reset) {
         ++frameID;
         ffxConfigureDescFrameGeneration config{};
         config.header.type=FFX_API_CONFIGURE_DESC_TYPE_FRAMEGENERATION;
@@ -117,7 +124,6 @@ struct FsrFg::Impl {
         config.generationRect={0,0,int(width),int(height)};
         config.frameID=frameID;
         checkFfx(api.Configure(&context,&config.header),"configure");
-        auto* list=gpu.begin();
         for (auto* t:{source,vectors,depth}) transition(list,t,idle,read);
         transition(list,midpoint.Get(),idle,write);
         // The game camera is unavailable. Use a fixed basis with no camera
@@ -155,9 +161,6 @@ struct FsrFg::Impl {
         checkFfx(api.Dispatch(&context,&fg.header),"interpolate");
         transition(list,midpoint.Get(),write,idle);
         for (auto* t:{source,vectors,depth}) transition(list,t,read,idle);
-        if (!regions.empty()) Blend::restoreHud(list,source,midpoint.Get(),regions);
-        if (autoHud && !reset) autoHud->recordAutoHud(list,source,midpoint.Get());
-        gpu.finish();
     }
 };
 
@@ -167,32 +170,48 @@ FsrFg::FsrFg(Gpu& gpu,const std::filesystem::path& root):p(std::make_unique<Impl
     const auto& api=p->api;
     if (!api.CreateContext || !api.DestroyContext || !api.Dispatch || !api.Configure || !api.Query)
         throw std::runtime_error("Incomplete FidelityFX API");
+    p->motion.emplace(gpu);
+    p->guard.emplace(gpu);
 }
 
 void FsrFg::clear() { p->clear(); }
 void FsrFg::invalidate() { p->primed=false; }
 
 ID3D12Resource* FsrFg::interpolate(ID3D12Resource* previous,ID3D12Resource* current,
-                                  ID3D12Resource* vectors,ID3D12Resource* depth,
+                                  CapturePair captures,ID3D12Resource* depth,
                                   double intervalMs,std::span<const HudRegion> regions,Blend* autoHud) {
-    if (!current || !vectors || !(intervalMs>0 && intervalMs<=150.))
+    if (!current || !captures.previous || !captures.current || !depth || !(intervalMs>0 && intervalMs<=150.))
         throw std::invalid_argument("Invalid FSR pair");
-    const auto image=current->GetDesc(), motion=vectors->GetDesc();
-    const auto w=unsigned(image.Width),h=image.Height,rw=unsigned(motion.Width),rh=motion.Height;
+    const auto image=current->GetDesc(), map=depth->GetDesc();
+    const auto w=unsigned(image.Width),h=image.Height,rw=unsigned(map.Width),rh=map.Height;
     expectTexture(previous,w,h,rgba8);
     expectTexture(current,w,h,rgba8);
-    expectTexture(vectors,rw,rh,DXGI_FORMAT_R16G16_FLOAT);
     expectTexture(depth,rw,rh,DXGI_FORMAT_R32_FLOAT);
+    const float ms=float(intervalMs);
     try {
         p->configure(w,h,rw,rh);
         // No AMD work is submitted when no display slot is available.
         // Re-seed with the actual retained color after any skipped interval.
-        if (!p->primed) p->dispatch(previous,vectors,depth,float(intervalMs),true,{});
-        p->dispatch(current,vectors,depth,float(intervalMs),false,regions,autoHud);
+        auto* list=p->gpu.begin();
+        auto* vectors=p->motion->record(list,captures.previous,captures.current,rw,rh);
+        if (!p->primed) {
+            p->record(list,previous,vectors,depth,ms,true);
+            p->gpu.finish();
+            list=p->gpu.begin();
+        }
+        p->record(list,current,vectors,depth,ms,false);
+        auto* midpoint=p->midpoint.Get();
+        // The two HUD options know more than one pair can tell. They come last.
+        p->guard->record(list,captures,previous,current,vectors,midpoint);
+        if (!regions.empty()) Blend::restoreHud(list,current,midpoint,regions);
+        if (autoHud) autoHud->recordAutoHud(list,current,midpoint);
+        p->gpu.finish();
         p->primed=true;
-        return p->midpoint.Get();
+        return midpoint;
     } catch (...) {
         p->gpu.discard();
+        p->motion->clear(); // It tracks states, and those barriers never ran.
+        p->guard->forget();
         p->primed=false;
         throw;
     }
@@ -204,7 +223,7 @@ FsrFg::FsrFg(Gpu&,const std::filesystem::path&) {
 }
 void FsrFg::clear() {}
 void FsrFg::invalidate() {}
-ID3D12Resource* FsrFg::interpolate(ID3D12Resource*,ID3D12Resource*,ID3D12Resource*,ID3D12Resource*,
+ID3D12Resource* FsrFg::interpolate(ID3D12Resource*,ID3D12Resource*,CapturePair,ID3D12Resource*,
                                   double,std::span<const HudRegion>,Blend*) {
     throw std::logic_error("FSR 3.1 FG is not compiled");
 }

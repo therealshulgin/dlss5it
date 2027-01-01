@@ -89,6 +89,8 @@ Le script appelle le banc avec `--passes` et crée un `manifest.json` avec les e
 | `-Intensity`, `-Tone`, `-Structure` | −10 à 10, valeur initiale 1. Bornes du banc, sans garantie d’effet au-delà de 1. |
 | `-Mask`, `-Style` | Masque automatique 0 ou 1, style 0, 1 ou 2 |
 
+Pour essayer le [réseau rapide](TECHNIQUE.md#reseau) des fichiers de modèle récents, ajouter `--fast 1` à un appel direct de `lens-bench.exe`. Le banc s’arrête avec un message si le fichier ne le contient pas ou si le modèle le refuse. `run.log` note `fast=1`.
+
 ### Observations sur les premières séries
 
 Chaque scène a produit 40 évaluations et 44 PNG numérotés avec l’étape initiale de chaque série. La passe 1 est identique dans les quatre séries et les dix images traitées de T1 sont identiques dans chaque scène. Un rejeu du canal dans un autre processus a reproduit chaque PNG des quatre séries.
@@ -115,7 +117,7 @@ Dans Wesnoth, le compteur de vie « 33/39 » passe sous la moitié de son nombre
 
 Dans [Direct](STUDIO.md#comparer), le gain agit sur la composition affichée et enregistrée en PNG. Les passes suivantes reçoivent le résultat brut du modèle. Le banc `lab.ps1` fournit la référence sans amplification. L’option `-Intensity` règle la force interne du modèle.
 
-Le [shader](../src/blend.cpp) calcule `original + g × (sortie − original)` en lumière linéaire. Sur une même passe, choisir **0** pour retrouver l’original, **1** pour voir la sortie du modèle et **2** pour doubler l’écart en lumière linéaire. À 2, des composantes peuvent sortir de la plage SDR et être écrêtées dans le PNG.
+Le [shader](../src/blend.hlsl) calcule `original + g × (sortie − original)` en lumière linéaire. Sur une même passe, choisir **0** pour retrouver l’original, **1** pour voir la sortie du modèle et **2** pour doubler l’écart en lumière linéaire. À 2, des composantes peuvent sortir de la plage SDR et être écrêtées dans le PNG.
 
 Le [test GPU de mélange](../tests/blend_tests.cpp) a réussi sur RTX 4090. À 0 et à 1, il compare bit à bit les composantes RGBA16F de deux images opaques avec les résultats attendus, à résolution égale. L’essai distinct à gain 2 vérifie la formule sur deux gris à un niveau près en 8 bits et la conservation des valeurs supérieures à 1 en sortie flottante. Pour rejouer ce contrôle sans charger le modèle, utiliser `-GpuTests` lors de la [compilation](#compiler-et-tester).
 

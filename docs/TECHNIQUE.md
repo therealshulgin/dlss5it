@@ -1,10 +1,10 @@
 # DLSS5IT · Dossier technique
 
-**Version 1.7** · [Capture du moniteur par DXGI, cadence neuronale et calibration](ADAPTATION.md). Le guide décrit la sélection de la source, le traitement des résultats asynchrones et le budget de calcul par écran.
+**Depuis la 1.7** · [Capture du moniteur par DXGI, cadence neuronale et calibration](ADAPTATION.md). Le guide décrit la sélection de la source, le traitement des résultats asynchrones et le budget de calcul par écran.
 
 Le [panneau Direct](STUDIO.md#moteurs) distingue le générateur demandé et les intermédiaires réellement envoyés. Dans [`Status`](../src/studio.hpp), `activeGenerator` identifie le moteur du groupe envoyé et `activeMultiplier` son facteur. Un envoi de l’image réelle seule vaut 1× avec `FrameGenerator::Off`. Les envois acceptés par DXGI ne permettent pas de compter les images visibles sur l’écran.
 
-[Accueil](../README.md) · [Guide utilisateur](STUDIO.md) · [Feuille de route](../ROADMAP.md) · [Version 1.7](https://github.com/therealshulgin/dlss5it/releases/tag/v1.7)
+[Accueil](../README.md) · [Guide utilisateur](STUDIO.md) · [Feuille de route](../ROADMAP.md) · [Version 1.8](https://github.com/therealshulgin/dlss5it/releases/tag/v1.8)
 
 **DLSS5IT traite les images capturées par Windows ou partagées directement sur le GPU par une source compatible.** La fenêtre flottante restitue l’image traitée au même emplacement que la source, avec une opacité réglable de 0 à 100 %. Une fois verrouillée, elle laisse passer les clics. L’impression de transparence dépend de l’alignement spatial et du délai entre la capture et la présentation. Le modèle reçoit l’image finale avec son texte et son interface. Il n’a pas accès à la scène 3D du jeu.
 
@@ -12,21 +12,21 @@ Les [mesures de latence](LATENCE.md) distinguent les essais sur le jeu de test G
 
 [Modes](#usages) · [Inventaire](#inventaire) · [Architecture](#architecture) · [Capture et rendu](#capture) · [Modèle](#modele) · [Expériences](#experiences) · [Protocole](#protocole) · [Mesures](#mesures) · [Limites et reprise](#risques)
 
-### Interpolation dans la version 1.7
+### Interpolation depuis la version 1.7
 
-À la première ouverture, DLSS5IT 1.7 sélectionne AMD FSR 3.1 FG à 2× quand le composant vérifié est disponible. La [préférence](../src/preferences.hpp) enregistrée au format 13 survit à son absence. Le [sélecteur de Direct](../src/live_controls.hpp) transmet alors une génération désactivée. Le choix NVIDIA vaut pour la session en cours. La diffusion se compile avec `LENS_FSR=ON`, `LENS_LOCAL_FG=OFF` et `BUILD_TESTING=OFF`. Les compilations de test conservent l’interpolation GPU locale pour les mesures. Le panneau ne l’affiche que sur demande explicite avec `LENS_LOCAL_FG=ON`. La demi-cadence et la reprojection en rendu découplé restent disponibles.
+À la première ouverture, DLSS5IT sélectionne AMD FSR 3.1 FG à 2× quand le composant vérifié est disponible. La [préférence](../src/preferences.hpp) enregistrée au format 14 survit à son absence. Le [sélecteur de Direct](../src/live_controls.hpp) transmet alors une génération désactivée. Le choix NVIDIA vaut pour la session en cours. La diffusion se compile avec `LENS_FSR=ON`, `LENS_LOCAL_FG=OFF` et `BUILD_TESTING=OFF`. Les compilations de test conservent l’interpolation GPU locale pour les mesures. Le panneau ne l’affiche que sur demande explicite avec `LENS_LOCAL_FG=ON`. La demi-cadence et la reprojection en rendu découplé restent disponibles.
 
-Le [moteur FSR 3.1 FG](FSR-FG.md) et le [générateur GPU local](CADENCE.md#trajectoires) partagent la planification, l’interruption dès qu’une capture plus récente devient prioritaire et la même sortie. AMD prend en charge le milieu de la paire. Le générateur local garde la plage 2× à 6× et prépare une seule fois les trajectoires utiles à toutes les phases. Le module NVIDIA DLSS-G conserve sa propre file. La reconstruction de la réelle avec DLSS SR reste indépendante.
+Le [moteur FSR 3.1 FG](FSR-FG.md) et le [générateur GPU local](CADENCE.md#trajectoires) partagent la planification, l’interruption dès qu’une capture plus récente devient prioritaire et la même sortie. AMD prend en charge le milieu de la paire. Depuis la 1.8, le module FSR trouve ses propres vecteurs avec [FarMotion](../src/far_motion.hpp) et protège l’interface fixe avec [OverlayGuard](../src/overlay_guard.hpp), à partir des deux captures d’origine. [Fonctionnement et limites](FSR-FG.md#mouvement-rapide). Le générateur local garde la plage 2× à 6× et prépare une seule fois les trajectoires utiles à toutes les phases. Le module NVIDIA DLSS-G conserve sa propre file. La reconstruction de la réelle avec DLSS SR reste indépendante.
 
 Quand une source réémet les mêmes pixels avec une nouvelle date, le chemin séquentiel par blocs peut conserver la paire existante. Après le test d’activité sur 4 096 points, `Motion::analyze` compare le RVB de chaque texel à la taille de capture si l’activité échantillonnée est nulle. Un drapeau de quatre octets rejoint les deux scores sur la même soumission GPU. Le test ne lit aucune image sur le CPU. L’instant de la dernière vraie modification reste la référence pour la cadence. Les changements de paramètres, les reprises, les interruptions et les corrections en attente sur une image fixe restent prioritaires. Le chemin [FSR avec Optical Flow NVIDIA](FSR-FG.md) vérifie lui aussi les répétitions. La présentation DLSS-G conserve sa propre cadence.
 
 Les objectifs de fluidité sur mouvements rapides, de stabilité des contours et de coût réduit des intermédiaires suivantes sont inspirés de [l’annonce publique de LSFG 4](https://steamcommunity.com/app/993090/allnews/). Le code HLSL est propre au projet. Aucun logiciel, modèle ou fichier de Lossless Scaling n’est requis. Les [mesures](VALIDATION.md#fsr31) comparent les versions du générateur de DLSS5IT.
 
-## Version 1.7
+## Version 1.8
 
-La 1.7 charge les [modèles communautaires compatibles](STUDIO.md#changer-de-modèle-communautaire) dès la première demande de rendu neuronal. Les contrôles portent sur le format x64 et l’interface NGX D3D12 requise. L’empreinte SHA-256 et le statut Authenticode restent disponibles pour le diagnostic.
+La 1.8 charge les [modèles communautaires compatibles](STUDIO.md#changer-de-modèle-communautaire) dès la première demande de rendu neuronal. Les contrôles portent sur le format x64 et l’interface NGX D3D12 requise. L’empreinte SHA-256 et le statut Authenticode restent disponibles pour le diagnostic.
 
-CMake fixe la version à `1.7` pour les métadonnées Windows et la ligne de commande. Le nom transmis à NGX est `dlss5it-1.7`. Le marqueur interne [AdapterV3](../src/nr.hpp) modifie les symboles importés pour détecter au démarrage un adaptateur compilé avant l’ajout de la plage de chronométrage de la profondeur. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même compilation.
+CMake fixe la version à `1.8` pour les métadonnées Windows et la ligne de commande. Le nom transmis à NGX est `dlss5it-1.8`. Le marqueur interne [AdapterV4](../src/nr.hpp), AdapterV3 dans la 1.7, modifie les symboles importés pour détecter au démarrage un adaptateur compilé avant l’ajout du choix du réseau. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même compilation.
 
 - [Génération NVIDIA sur textures](DLSS-G.md). La compilation de l’archive active `LENS_DLSSG=ON`. En mode NVIDIA, NGX calcule les intermédiaires et DLSS5IT les présente sur sa propre sortie DXGI. Le jeu peut garder le focus. Le facteur, le MFG adaptatif et la génération découplée sont des choix de session. Les [correctifs de la revue](VALIDATION.md#correctifs-f55fa91) couvrent notamment la reprise après surcharge, le coût GPU de sortie et la protection du HUD.
 - [Mesures et soumission GPU](PIPELINE.md). Une file de 1 024 observations alimente le graphique et l’export local. Le dernier lot peut avancer pendant la préparation de la prochaine capture Windows. La clôture précède la présentation et la réutilisation des ressources.
@@ -38,7 +38,7 @@ Les [contrôles de la 1.4](VALIDATION.md#version-1-4) précisent les limites des
 
 ## Cadence, partage GPU et comparaison
 
-L’[archive Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.7/DLSS5IT-1.7-windows-x64.zip) fournit `DLSS5IT.exe`, son adaptateur `lens-nvngx.dll` et la source autonome `DLSS5IT-Source.exe`. La bibliothèque AMD se trouve dans `local/fsr/amd_fidelityfx_dx12.dll` et sa licence dans `licenses/LICENSE-AMD.txt`. L’extension facultative `ReShade/DLSS5IT-Game.addon64` et sa licence `ReShade/LICENSE-ReShade.txt` sont regroupées dans le sous-dossier `ReShade`. Le [modèle](../README.md#add-your-own-dll), la [DLL de génération NVIDIA](../README.md#nvidia-frame-generation), la [DLL de reconstruction](SUPER-RESOLUTION.md) et ReShade lui-même restent à fournir séparément.
+L’[archive Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.8/DLSS5IT-1.8-windows-x64.zip) fournit `DLSS5IT.exe`, son adaptateur `lens-nvngx.dll` et la source autonome `DLSS5IT-Source.exe`. La bibliothèque AMD se trouve dans `local/fsr/amd_fidelityfx_dx12.dll` et sa licence dans `licenses/LICENSE-AMD.txt`. L’extension facultative `ReShade/DLSS5IT-Game.addon64` et sa licence `ReShade/LICENSE-ReShade.txt` sont regroupées dans le sous-dossier `ReShade`. Le [modèle](../README.md#add-your-own-dll), la [DLL de génération NVIDIA](../README.md#nvidia-frame-generation), la [DLL de reconstruction](SUPER-RESOLUTION.md) et ReShade lui-même restent à fournir séparément.
 
 **Cadence de rendu.** Les trois modes permettent d’activer séparément l’échelle automatique, la demi-cadence et la génération d’images. AMD propose 2× et NVIDIA jusqu’à 6× selon le moteur détecté. Pour les essais du générateur GPU local, le [contrôleur de MFG-Unlocker](../third_party/MFG-Unlocker) détermine le nombre d’intermédiaires en mode Auto. L’interpolateur local calcule ces images sur D3D12 sans dépendre de DLSS-G ni de XeFG. Le [banc de cadence](CADENCE.md#banc-anime) mesure le coût de cette interpolation sur une source contrôlée.
 
@@ -52,7 +52,7 @@ L’[archive Windows x64](https://github.com/therealshulgin/dlss5it/releases/dow
 
 Le [convertisseur](../src/game_frame.hpp) conserve les codes SDR des tampons BGRA8 ou RGBA8 à un échantillon. Pour le RGBA, la liste de commandes est enregistrée pour une taille donnée, puis rejouée avec restauration de l’état D3D11. Le convertisseur libère toute référence au tampon du jeu avant le retour de l’événement. Les deux shaders compilés restent en cache durant la vie du module. La prise de temps précède la conversion. Le [banc de jeu](../tests/game_benchmark.hpp) utilise un repère distinct, relevé par le jeu juste avant son appel à `Present`.
 
-**Comparaison dans Direct.** Le [moteur](../src/studio.cpp) traite l’image courante ou figée avec les mêmes commandes. Pour N passes, la référence peut être l’original ou l’une des N − 1 premières sorties. Le tracé des zones du HUD suspend temporairement l’affichage de la comparaison. Le [shader de composition](../src/blend.cpp) affiche le rideau, les deux images côte à côte ou les écarts amplifiés. Le panneau partage les paramètres de cadrage entre les deux vues. [Procédure d’utilisation](STUDIO.md#comparer).
+**Comparaison dans Direct.** Le [moteur](../src/studio.cpp) traite l’image courante ou figée avec les mêmes commandes. Pour N passes, la référence peut être l’original ou l’une des N − 1 premières sorties. Le tracé des zones du HUD suspend temporairement l’affichage de la comparaison. Le [shader de composition](../src/blend.hlsl) affiche le rideau, les deux images côte à côte ou les écarts amplifiés. Le panneau partage les paramètres de cadrage entre les deux vues. [Procédure d’utilisation](STUDIO.md#comparer).
 
 <a id="usages"></a>
 
@@ -83,10 +83,10 @@ Les trois modes du panneau **Direct** partagent le même moteur de traitement. L
 | Système | Windows 11 25H2, build 26200.10251, x64 |
 | GPU | GeForce RTX 4090, 24 564 Mio signalés par `nvidia-smi`, pilote 621.01 |
 | Outils | Visual Studio Build Tools 2022, MSVC 19.44, CMake 3.31.6, Windows SDK 10.0.26100.0 |
-| Shaders | Cible `cs_5_1`. CMake précompile [la synthèse](../src/synthesis.hlsl) avec `fxc.exe` du SDK Windows. Le code généré dans `synthesis_cs.hpp` est intégré au binaire. Les autres shaders utilisent `D3DCompile`. |
+| Shaders | Cible `cs_5_1`. CMake précompile la [composition](../src/blend.hlsl), la [synthèse](../src/synthesis.hlsl), la [recherche longue portée](../src/far_motion.hlsl) et la [protection de l’interface fixe](../src/overlay_guard.hlsl) avec `fxc.exe` du SDK Windows. Le code généré est intégré au binaire. Les autres shaders utilisent `D3DCompile`. |
 | Intégration | API NGX 0x15, fonctionnalité 18, Dear ImGui 1.91.9b |
 
-Les [essais J1](BANC.md) sur RTX 4090 utilisaient la DLL communautaire 310.8.0.0. La version 1.7 accepte également d’autres modèles x64 qui prennent en charge la [fonctionnalité 18 de NGX sous D3D12](#modele). Le chargement ne dépend d’aucune liste de versions ou d’empreintes.
+Les [essais J1](BANC.md) sur RTX 4090 utilisaient la DLL communautaire 310.8.0.0. DLSS5IT accepte également d’autres modèles x64 qui prennent en charge la [fonctionnalité 18 de NGX sous D3D12](#modele). Le chargement ne dépend d’aucune liste de versions ou d’empreintes.
 
 Le [contrôle du fichier](../src/model_file.cpp) résout le chemin canonique, exige le nom `nvngx_dlssnr.dll` et vérifie l’en-tête PE x64. Le fichier reste ouvert durant la session avec partage en lecture seule. Le journal conserve l’empreinte SHA-256 et le statut Authenticode obtenu depuis le cache local pour identifier la DLL lors des essais. Ces informations servent uniquement au diagnostic. La DLL exécute du code dans le processus de DLSS5IT.
 
@@ -142,9 +142,11 @@ Le format local `DLSS5IT 6` ajoute à chaque profil les champs `autoScale target
 
 Le plein écran change la géométrie et le passage des clics sans modifier la visibilité du panneau. L’[indicateur](../src/effect_badge.hpp) est une fenêtre Win32 traversante sans activation. Elle suit le client du rendu et ne lit aucun pixel du jeu. Elle exige `WDA_EXCLUDEFROMCAPTURE` en capture locale et utilise `WDA_NONE` en capture d’une application pour la diffusion. Sa valeur provient de `Status::fps` et de `Status::gpuMs`, rafraîchie au plus quatre fois par seconde en régime stable. Le témoin exige une image traitée dans la génération courante.
 
+Le format `DLSS5IT 14` ajoute le choix du réseau à la fin de chaque profil. Les formats 1 à 13 gardent le réseau complet.
+
 Le format `DLSS5IT 4` mémorise la vue de comparaison, l’amplification des écarts, le zoom, le centre du cadrage et la passe de référence pour chaque profil et les réglages courants. À la lecture des formats 1 à 3, la réinjection entre passes est fixée à 1 pour conserver le comportement historique du direct. L’ancienne valeur ne s’appliquait qu’aux essais hors ligne. Le coefficient de boucle reste indépendant.
 
-Le format `DLSS5IT 3` a ajouté à la ligne des paramètres globaux la langue de l’interface (1 pour EN, 0 pour FR). La langue est enregistrée au changement et reste commune aux trois profils. La version 2 a introduit les options de mouvement, la force de stabilisation et jusqu’à quatre rectangles par profil. Les formats 1 et 2 restent lisibles et prennent l’anglais par défaut. Le fichier est limité à 8 192 octets. La lecture vérifie les domaines numériques, les dimensions, le marqueur final et l’absence de données supplémentaires. La version 1.7 lit en priorité `local/preferences-v13.txt`. En son absence, elle cherche les formats 12 à 1 du plus récent au plus ancien, y compris le format 8 de la 1.6. Seul `local/preferences-v13.txt` est remplacé après écriture et vidage d’un fichier temporaire voisin. Un fichier invalide suspend la sauvegarde automatique jusqu’à un enregistrement explicite. Aucun titre d’application, chemin d’image, identifiant de fenêtre ou pixel n’y figure. Le suivi requiert une nouvelle sélection après redémarrage.
+Le format `DLSS5IT 3` a ajouté à la ligne des paramètres globaux la langue de l’interface (1 pour EN, 0 pour FR). La langue est enregistrée au changement et reste commune aux trois profils. La version 2 a introduit les options de mouvement, la force de stabilisation et jusqu’à quatre rectangles par profil. Les formats 1 et 2 restent lisibles et prennent l’anglais par défaut. Le fichier est limité à 8 192 octets. La lecture vérifie les domaines numériques, les dimensions, le marqueur final et l’absence de données supplémentaires. L’application lit en priorité `local/preferences-v14.txt`. En son absence, elle cherche les formats 13 à 1 du plus récent au plus ancien, y compris le format 13 de la 1.7 et le format 8 de la 1.6. Seul `local/preferences-v14.txt` est remplacé après écriture et vidage d’un fichier temporaire voisin. Un fichier invalide suspend la sauvegarde automatique jusqu’à un enregistrement explicite. Aucun titre d’application, chemin d’image, identifiant de fenêtre ou pixel n’y figure. Le suivi requiert une nouvelle sélection après redémarrage.
 
 <a id="capture"></a>
 
@@ -152,7 +154,7 @@ Le format `DLSS5IT 3` a ajouté à la ligne des paramètres globaux la langue de
 
 ### Coordonnées et exclusion
 
-Les [ressources Windows](../src/app.rc) intègrent l’icône de l’application. Le [panneau](../src/app.cpp) privilégie les fontes Windows Cascadia Mono et Consolas. La nouvelle présentation s’inspire de [Radicle](https://radicle.dev/). Le rose indique l’action principale, le lilas les sélections et le cyan les rubriques. Dans la version 1.7, la sélection du moteur de génération et le réglage de la résolution occupent l’espace auparavant réservé à l’illustration et à l’aperçu.
+Les [ressources Windows](../src/app.rc) intègrent l’icône de l’application. Le [panneau](../src/app.cpp) privilégie les fontes Windows Cascadia Mono et Consolas. La nouvelle présentation s’inspire de [Radicle](https://radicle.dev/). Le rose indique l’action principale, le lilas les sélections et le cyan les rubriques. Depuis la version 1.7, la sélection du moteur de génération et le réglage de la résolution occupent l’espace auparavant réservé à l’illustration et à l’aperçu.
 
 Le lancement exige le contexte [Per Monitor V2](https://learn.microsoft.com/en-us/windows/win32/hidpi/high-dpi-desktop-application-development-on-windows). Les coordonnées du rectangle sont des pixels physiques du bureau virtuel. Elles peuvent être négatives. Après `WM_DPICHANGED` ou `WM_DISPLAYCHANGE`, le panneau réévalue sa taille de police selon la densité et l’espace disponible. La lentille masque l’ancienne présentation et change de génération. Le panneau ne l’affiche de nouveau qu’après confirmation d’une image de la génération courante.
 
@@ -200,15 +202,21 @@ Pendant une série longue en direct, le moteur vérifie les arrivées WGC entre 
 
 Le chemin SDR traite les composantes RGB comme des valeurs sRGB. Les textures de travail RGBA16F conservent les valeurs encodées. Pour le redimensionnement bilinéaire et le mélange, le shader décode les composantes, calcule en lumière linéaire et réencode. À dimensions identiques, il lit directement le pixel. L’écriture FP16 arrondit les mantisses des valeurs normales au plus proche avec départage au pair. La sortie d’affichage borne les valeurs sur 8 bits et force l’opacité.
 
-L’échelle interne du direct va de 12,5 à 100 %. Chaque dimension est arrondie indépendamment puis bornée entre 64 et 8 192 px. Sur une source de 3 840 × 2 160, les préréglages ⅓, ½, ⅔ et 1 donnent 720p, 1080p, 1440p et 2160p. Le [modèle DLSS NR](../src/nr.cpp) garde la même résolution en entrée et en sortie avec `DLSSNR.Upscaling = 0`. La version 1.7 peut ensuite exécuter [DLSS Super Resolution](SUPER-RESOLUTION.md). En l’absence de reconstruction, le [shader de composition](../src/blend.cpp) remet le résultat à la taille du rectangle par interpolation bilinéaire si nécessaire.
+L’échelle interne du direct va de 12,5 à 100 %. Chaque dimension est arrondie indépendamment puis bornée entre 64 et 8 192 px. Sur une source de 3 840 × 2 160, les préréglages ⅓, ½, ⅔ et 1 donnent 720p, 1080p, 1440p et 2160p. Le [modèle DLSS NR](../src/nr.cpp) garde la même résolution en entrée et en sortie avec `DLSSNR.Upscaling = 0`. Depuis la 1.7, [DLSS Super Resolution](SUPER-RESOLUTION.md) peut prendre la suite. Sans reconstruction, la 1.7 agrandissait toute l’image du modèle par interpolation bilinéaire. Depuis la 1.8, le [shader de composition](../src/blend.hlsl) garde la capture à la taille du rectangle et y ajoute les changements du modèle. Seule la boucle de Direct agrandit encore l’image entière.
 
-[DLSS SR](../src/super_resolution.cpp) et [DLSS-G par textures](../src/texture_fg.cpp) partagent une [session NGX](../src/ngx_session.hpp) par périphérique D3D12. L’accès aux fonctions NGX est sérialisé, les attentes GPU ont lieu hors du verrou. Chaque fonction garde ses paramètres et son historique. Le [contrôleur de Direct](../src/live_upscaler.hpp) mémorise un refus pour les dimensions courantes et conserve la dernière texture afin de réafficher une image fixe sans nouvelle évaluation.
+<a id="detail"></a>
+
+**Détail d’origine sous 100 %.** Le shader réduit la capture exactement comme l’entrée du modèle, puis agrandit seulement l’écart entre le résultat et cette réduction. Pour une capture C, sa réduction R et un résultat X, il affiche `C + A(X − R) + p × (C − A(R))`, où A est l’agrandissement bilinéaire. La pente p est commune aux trois canaux. Elle vient de la régression de `X − R` sur R dans les quatre texels voisins, avec une borne entre −1 et 0. Elle reste à 0 quand le modèle garde le contraste local. Elle se rapproche de −1 quand il l’efface, ce qui limite les contours sombres dès trois passes. Le détail n’est jamais amplifié.
+
+Un modèle qui ne change rien restitue la capture exacte. Le calcul couvre le résultat, la passe de référence, les écarts, la protection automatique du HUD et l’export PNG. En demi-cadence et en rendu découplé, le [shader de réutilisation](../src/synthesis.hlsl) part de la même réduction pour ne pas confondre un changement du modèle avec une différence de filtrage. À 100 %, les pixels sont ceux de la version 1.7.
+
+[DLSS SR](../src/super_resolution.cpp) et [DLSS-G par textures](../src/texture_fg.cpp) partagent une [session NGX](../src/ngx_session.hpp) par périphérique D3D12. Le moteur de Direct la rejoint et la garde ouverte jusqu’à la fermeture de l’application. L’accès aux fonctions NGX est sérialisé, y compris pour les appels du module NR au même noyau. Les attentes GPU ont lieu hors du verrou. Chaque fonction garde ses paramètres et son historique. Le [contrôleur de Direct](../src/live_upscaler.hpp) mémorise un refus pour les dimensions courantes et conserve la dernière texture afin de réafficher une image fixe sans nouvelle évaluation.
 
 Le [contrôle de taille](../src/nr_size.hpp) écarte la paire exacte 64 × 64 à la suite d’un [incident D3D12](VALIDATION.md#stabilite). L’échelle automatique évite cette paire tant que le plafond manuel le permet. Sinon, le moteur présente la source et garde les réglages accessibles. L’adaptateur contrôle également la capacité à la création et les dimensions des textures avant l’évaluation.
 
 La préparation de l’entrée et la première passe neuronale partagent une liste de commandes D3D12. En direct, sans stabilisation, la dernière passe, la composition et la copie vers DXGI partagent aussi une liste. Une seule soumission suffit donc au rendu courant à une passe sans analyse de mouvement. Deux tables de descripteurs distinctes évitent que la composition écrase les liaisons de la préparation. Les horodatages GPU délimitent la partie neuronale à l’intérieur de ce lot. La stabilisation nécessite la sortie de la dernière passe avant la composition et conserve sa propre soumission.
 
-La chaîne de la lentille utilise cinq tampons RGBA8 en `FLIP_DISCARD`. Le moteur attend toujours la fin de la copie avant `Present(0, 0)`. Le cinquième tampon coûte environ 8 Mio en 1080p et 32 Mio en 4K. Le [banc de latence](LATENCE.md#flottante) mesure aussi l’âge des images en multipasse. Le panneau D3D11 a sa propre chaîne avec `Present(1, 0)`. Dans la version 1.7, le panneau n’exige plus de lecture GPU vers CPU de l’image toutes les 250 ms, ni de texture D3D11 pour l’aperçu. Le tracé des zones du HUD utilise une grille de coordonnées normalisées. Une source immobile permet de redessiner à partir des textures conservées.
+La chaîne de la lentille utilise cinq tampons RGBA8 en `FLIP_DISCARD`. Le moteur attend toujours la fin de la copie avant `Present(0, 0)`. Le cinquième tampon coûte environ 8 Mio en 1080p et 32 Mio en 4K. Le [banc de latence](LATENCE.md#flottante) mesure aussi l’âge des images en multipasse. Le panneau D3D11 a sa propre chaîne avec `Present(1, 0)`. Depuis la version 1.7, le panneau n’exige plus de lecture GPU vers CPU de l’image toutes les 250 ms, ni de texture D3D11 pour l’aperçu. Le tracé des zones du HUD utilise une grille de coordonnées normalisées. Une source immobile permet de redessiner à partir des textures conservées.
 
 <a id="modele"></a>
 
@@ -220,10 +228,20 @@ Les essais initiaux ont relevé `0xBAD00002` à l’initialisation depuis le pro
 
 Le Studio charge le modèle à la première évaluation. L’effet désactivé présente explicitement la capture témoin. Une erreur de chargement est signalée à l’utilisateur. Le projet ne simule aucune passe neuronale.
 
-1. L’hôte initialise NGX par `NVSDK_NGX_D3D12_Init_with_ProjectID` avec le moteur personnalisé `dlss5it-1.7` et l’identifiant `6146f5c2-6180-4b79-9c46-a10897749730`. La [version du projet CMake](../CMakeLists.txt) détermine à la fois ce suffixe et la version affichée par Windows pour les exécutables et l’adaptateur. `AllocateParameters` fournit le bloc de paramètres.
-2. Il ouvre la DLL locale par son chemin absolu avec `LoadLibraryExW` et `LOAD_LIBRARY_SEARCH_SYSTEM32`. Avant d’initialiser le modèle, l’adaptateur vérifie la présence des cinq fonctions `NVSDK_NGX_D3D12_*` nécessaires, `Init_Ext`, `CreateFeature`, `EvaluateFeature`, `ReleaseFeature` et `Shutdown1`. La création de `NVSDK_NGX_Feature_Reserved18` demande `Balanced`, `DLSSNR.Hint.Render.Preset = 1`, `Upscaling = 0` et des rapports d’échelle de 1.
-3. `EvaluateFeature` réutilise le même objet tant que la capacité reste stable. En mode automatique, le plafond manuel fixe la capacité. Les changements de palier recréent les textures de travail et réinitialisent l’historique. Un changement de capacité recrée aussi la fonctionnalité.
-4. À la fermeture, le module NR traite `ReleaseFeature` et `Shutdown1` avant son déchargement. Le noyau NGX gère séparément `DestroyParameters` et son propre `Shutdown1`. Le journal conserve les codes de retour.
+1. L’hôte initialise NGX par `NVSDK_NGX_D3D12_Init_with_ProjectID` avec le moteur personnalisé `dlss5it-1.8` et l’identifiant `6146f5c2-6180-4b79-9c46-a10897749730`. La [version du projet CMake](../CMakeLists.txt) détermine à la fois ce suffixe et la version affichée par Windows pour les exécutables et l’adaptateur. `AllocateParameters` fournit le bloc de paramètres.
+2. Il ouvre la DLL locale par son chemin absolu avec `LoadLibraryExW` et `LOAD_LIBRARY_SEARCH_SYSTEM32`. Avant d’initialiser le modèle, l’adaptateur vérifie la présence des cinq fonctions `NVSDK_NGX_D3D12_*` nécessaires, `Init_Ext`, `CreateFeature`, `EvaluateFeature`, `ReleaseFeature` et `Shutdown1`. La création de `NVSDK_NGX_Feature_Reserved18` demande `Balanced`, `Upscaling = 0` et des rapports d’échelle de 1. `DLSSNR.Hint.Render.Preset` vaut 1 pour le réseau complet et 2 pour le [réseau rapide](#reseau).
+3. `EvaluateFeature` réutilise le même objet tant que la capacité reste stable. En mode automatique, le plafond manuel fixe la capacité. Les changements de palier recréent les textures de travail et réinitialisent l’historique. Un changement de capacité ou de réseau recrée aussi la fonctionnalité.
+4. À la fermeture, le module NR traite `ReleaseFeature` et `Shutdown1` pour le modèle avant de décharger sa DLL, puis `DestroyParameters` pour le noyau NGX. Le `Shutdown1` du noyau vaut pour tout le périphérique D3D12. Il détruit aussi les fonctions que DLSS SR et DLSS-G ont créées depuis l’exécutable. Le module NR ne l’appelle donc que si aucune session commune n’est ouverte. Sinon, la dernière référence de cette session ferme le noyau. Le [test du noyau partagé](../tests/shared_core_tests.cpp) couvre une erreur de calcul, un échec au démarrage et une fermeture normale, dans les deux modes de rendu. Le journal conserve les codes de retour.
+
+<a id="reseau"></a>
+
+### Choix du réseau
+
+Le fichier 310.8.0.0 contient un seul réseau. Le fichier 310.9.16.0 contient le même, octet pour octet, et un second plus petit. Le [contrôle du fichier](../src/model_file.cpp) cherche la ressource `WEIGHTS_CC_SMALL_FP8` sans exécuter la DLL ni relire son contenu, en moins d’une demi-milliseconde.
+
+La création ne permet pas de détecter le second réseau. Le fichier 310.8.0.0 répond succès à la valeur 2, note dans son journal qu’il revient au préréglage 1 et rend les mêmes pixels. La valeur 0 change de sens. Elle désigne le réseau complet dans 310.8.0.0 et le réseau rapide dans 310.9.16.0. L’adaptateur envoie donc toujours 1 ou 2, et 2 uniquement si la ressource est présente.
+
+Un refus à la création du réseau rapide est noté `nr.create.fast` dans le journal. L’adaptateur annule la liste de commandes, recrée la fonctionnalité avec le réseau complet et Direct continue. Il réessaie au changement de capacité suivant ou à la prochaine activation du choix. La fonctionnalité séparée d’Optical Flow utilise le même réseau que la chaîne principale.
 
 ### Paramètres d’évaluation
 
@@ -279,7 +297,7 @@ La charge peut réduire le débit. Le moteur conserve le nombre de passes demand
 
 ### C. Réinjection et boucle vivante
 
-Deux coefficients indépendants, compris entre 0 et 1, règlent le retour de la sortie vers l’entrée. Pour une capture S, une sortie finale précédente X et une sortie intermédiaire P, le [mélange](../src/blend.cpp) s’effectue en lumière linéaire avant réencodage.
+Deux coefficients indépendants, compris entre 0 et 1, règlent le retour de la sortie vers l’entrée. Pour une capture S, une sortie finale précédente X et une sortie intermédiaire P, le [mélange](../src/blend.hlsl) s’effectue en lumière linéaire avant réencodage.
 
 ```text
 entrée de la première passe = (1 − β) × S + β × X
@@ -297,7 +315,7 @@ Un changement de source, de génération, de rectangle libre, d’échelle, de f
 
 ### D. Gain de sortie et comparaison
 
-Le gain externe g, réglable de 0 à 4, agit à la composition. Pour la source S et la sortie X, le [shader](../src/blend.cpp) calcule `S + g × (X − S)` en lumière linéaire, quelle que soit la passe de référence. À 0, il affiche l’original tout en gardant le coût des évaluations si l’effet est actif. À 1, il restitue le résultat. Au-delà, les valeurs peuvent dépasser la plage d’affichage. La réinjection utilise toujours X avant le gain.
+Le gain externe g, réglable de 0 à 4, agit à la composition. Pour la source S et la sortie X, le [shader](../src/blend.hlsl) calcule `S + g × (X − S)` en lumière linéaire, quelle que soit la passe de référence. À 0, il affiche l’original tout en gardant le coût des évaluations si l’effet est actif. À 1, il restitue le résultat. Au-delà, les valeurs peuvent dépasser la plage d’affichage. La réinjection utilise toujours X avant le gain.
 
 Avec **Comparer**, choisir le gain 1 pour isoler les changements dus aux passes. Le **Rideau** juxtapose les deux vues au même emplacement. **Côte à côte** ajuste les deux images à deux zones de largeur identique en conservant leurs proportions. **Écarts** calcule les différences absolues par canal RVB après quantification SDR sur 8 bits, puis les amplifie jusqu’à saturation. Les zones protégées conservent les pixels de la source. Cette carte est distincte des mesures flottantes du banc.
 
@@ -399,6 +417,6 @@ Avec `BUILD_TESTING=ON`, les définitions `LENS_STUDIO_PROBES` et `LENS_UI_TEST`
 
 Dans les archives 1.0, le [scénario d’endurance](../tests/soak.hpp) alternait les trois modes, plusieurs charges, la boucle vivante et le retour du laboratoire. Ses quatre cycles de six séquences ont cumulé 1 802,625 s de traitement actif hors interruptions. Les [résultats](VALIDATION.md) détaillent les transitions, la mémoire et les ressources Windows relevées par le [script d’analyse](../tools/report-soak.py). La [matrice](COMPATIBILITE.md) distingue les mires, les applications et le programme de test exécuté sous Snes9x. Aucune partie sur un jeu commercial n’a été mesurée.
 
-Les archives, les DLL, les données personnelles et les résultats bruts restent hors Git. Le ZIP de la version 1.7 exclut le modèle tiers, les DLL NVIDIA, les extensions communautaires, les journaux et les réglages de l’utilisateur.
+Les archives, les DLL, les données personnelles et les résultats bruts restent hors Git. Le ZIP de la version 1.8 exclut le modèle tiers, les DLL NVIDIA, les extensions communautaires, les journaux et les réglages de l’utilisateur.
 
 **Suivi des vérifications** · [Feuille de route et critères d’acceptation](../ROADMAP.md).

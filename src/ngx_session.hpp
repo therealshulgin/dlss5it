@@ -21,9 +21,20 @@ public:
     // The static NGX SDK is not thread-safe. Serialize the API calls from
     // both recording queues, leaving GPU execution and fence waits outside.
     [[nodiscard]] static auto lockApi() { return std::unique_lock(mutex); }
+    // For the engine and its own copy of the SDK in lens-nvngx.dll. Null
+    // unless this session keeps the core alive: the engine then owns it.
+    std::mutex* core() const { return device ? &mutex : nullptr; }
     NgxSession()=default;
     NgxSession(const NgxSession&)=delete;
     NgxSession& operator=(const NgxSession&)=delete;
+    // Hold the session that SR or DLSS-G opened on this device, if any.
+    void join(Gpu& gpu) {
+        std::scoped_lock lock(mutex);
+        const auto it=contexts.find(gpu.device());
+        if (device || it==contexts.end()) return;
+        ++it->second.users;
+        device=gpu.device();
+    }
     NVSDK_NGX_Result acquire(Gpu& gpu,const std::filesystem::path& plugins,
                              const std::filesystem::path& cache) {
         std::scoped_lock lock(mutex);

@@ -1,6 +1,7 @@
 #pragma once
 #include "studio.hpp"
 #include "depth.hpp"
+#include <optional>
 #include <ostream>
 #include <roapi.h>
 
@@ -31,13 +32,14 @@ public:
         uint64_t serial=0;
         int64_t stamp=0;
         double nrMs=0, depthMs=0, gpuMs=0;
+        std::optional<bool> fast; // Whether the fast network ran, if requested.
     };
 
     NeuralStream(Gpu& device, const fs::path& model, const fs::path& cache, std::ostream& log,
-                 std::unique_ptr<ModelFile>& file, std::unique_ptr<Engine>& engine)
+                 std::unique_ptr<ModelFile>& file, std::unique_ptr<Engine>& engine, std::mutex* hostCore)
         : gpu_(device,Gpu::SeparateQueue{}), mixer_(gpu_), file_(std::move(file)), engine_(std::move(engine)) {
         if (engine_) engine_->bindQueue(gpu_,mixer_);
-        thread_=std::thread([this,model,cache,&log] { run(model,cache,log); });
+        thread_=std::thread([this,model,cache,&log,hostCore] { run(model,cache,log,hostCore); });
     }
     ~NeuralStream() { join(); }
     void restore(Gpu& device, Blend& mixer, std::unique_ptr<ModelFile>& file, std::unique_ptr<Engine>& engine) {
@@ -125,8 +127,9 @@ private:
         auto& j=job_;
         auto& f=j.frame;
         if (j.epoch!=epoch_) return;
-        engine.resizeWithin(j.w,j.h,j.maxW,j.maxH);
         const auto& c=j.settings;
+        engine.resizeWithin(j.w,j.h,j.maxW,j.maxH,c.model.fast);
+        f.fast=c.model.fast ? std::optional(engine.fast()) : std::nullopt;
         engine.setDepth(c.estimatedDepth ? depth.prepare(f.raw.Get(),j.w,j.h) : nullptr);
         if (!c.estimatedDepth) depth.clear();
         const auto before=gpu.elapsedMs(), preparation=gpu.preparationMs();
@@ -148,7 +151,7 @@ private:
         f.depthMs=gpu.preparationMs()-preparation;
     }
 
-    void run(const fs::path& model,const fs::path& cache,std::ostream& log) noexcept {
+    void run(const fs::path& model,const fs::path& cache,std::ostream& log,std::mutex* hostCore) noexcept {
         const auto hr=RoInitialize(RO_INIT_MULTITHREADED);
         try {
             if (FAILED(hr)) throw std::runtime_error("Neural thread initialization failed");
@@ -164,7 +167,7 @@ private:
                         file_=std::make_unique<ModelFile>(model);
                         log<<file_->info()<<'\n';
                     }
-                    engine_=std::make_unique<Engine>(gpu_,mixer_,*file_,cache,log);
+                    engine_=std::make_unique<Engine>(gpu_,mixer_,*file_,cache,log,hostCore);
                 }
                 std::exception_ptr failed;
                 try {

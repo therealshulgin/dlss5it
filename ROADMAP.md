@@ -1,6 +1,22 @@
-# DLSS5IT · De la 1.7 à la 2.0
+# DLSS5IT · De la 1.8 à la 2.0
 
-[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.7 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.7/DLSS5IT-1.7-windows-x64.zip) · [Version 1.6](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) · [Version 1.4.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+[Accueil](README.md) · [Dossier technique](docs/TECHNIQUE.md) · [Télécharger la version 1.8 pour Windows x64](https://github.com/therealshulgin/dlss5it/releases/download/v1.8/DLSS5IT-1.8-windows-x64.zip) · [Version 1.7](https://github.com/therealshulgin/dlss5it/releases/tag/v1.7) · [Version 1.6](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) · [Version 1.4.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4.1) · [Version 1.4](https://github.com/therealshulgin/dlss5it/releases/tag/v1.4) · [Version 1.3](https://github.com/therealshulgin/dlss5it/releases/tag/v1.3) · [Version 1.2](https://github.com/therealshulgin/dlss5it/releases/tag/v1.2) · [Version 1.1](https://github.com/therealshulgin/dlss5it/releases/tag/v1.1) · [Version 1.0](https://github.com/therealshulgin/dlss5it/releases/tag/v1.0)
+
+<a id="version-1-8"></a>
+## 1.8 · Netteté, mouvement rapide et réseau rapide
+
+La [version 1.8](https://github.com/therealshulgin/dlss5it/releases/tag/v1.8) corrige les défauts relevés dans la 1.7 et ajoute le choix du réseau. Voir la [validation du ZIP](docs/VALIDATION.md#version-1-8) et les [mesures](docs/VALIDATION.md#mesures-1-8).
+
+- [x] Garder le détail de la capture sous 100 % et n’y ajouter que le changement du modèle. Couvrir la passe de référence, les écarts, l’export, la demi-cadence et le rendu découplé.
+- [x] Donner à FSR des vecteurs de longue portée et protéger les viseurs fixes de ses intermédiaires.
+- [x] Rouvrir Direct après une erreur du moteur ou de la capture avec DLSS Super Resolution, sans quitter l’application.
+- [x] Proposer le réseau rapide quand le fichier de modèle en contient un. Profils au format 14.
+- [x] Avertir dans les guides que certains jeux en ligne interdisent les fenêtres superposées. Ajouter des images avant et après au README.
+- [x] [Valider l’archive extraite](docs/VALIDATION.md#version-1-8) dans un dossier vierge.
+- [ ] Mesurer ces correctifs dans un jeu en mouvement, sur un écran de plus de 60 Hz et sur une autre carte.
+- [ ] Séparer en étapes la fonction de capture de Direct, qui compte environ 1 000 lignes, avant d’ajouter des options.
+- [ ] Réduire les contours sombres qui restent sous 100 % à partir de trois passes.
+- [ ] Réduire les erreurs de FSR sur les petits objets rapides, les éléments semi-transparents et les menus dont la sélection saute d’une entrée à l’autre.
 
 <a id="version-1-7"></a>
 ## 1.7 · Génération AMD, capture et stabilité
@@ -91,7 +107,7 @@ La [version 1.6](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) pr
 - [x] Séparer le moteur, le facteur demandé et le dernier envoi. Montrer les facteurs NVIDIA détectés sur le poste, la raison d’une indisponibilité et le réglage local conservé dans le profil.
 - [x] Afficher la taille de calcul DLSS NR et la taille de sortie. Distinguer une correspondance 1:1 du redimensionnement bilinéaire GPU.
 - [x] Retirer l’aperçu et les copies périodiques associées. Garder la comparaison, le zoom, le réglage des zones du HUD sur grille et l’export PNG.
-- [x] Proposer [DLSS Super Resolution](docs/SUPER-RESOLUTION.md) en option dans Direct, avec préréglages, échelle libre, vérification de la DLL et des dimensions, repli bilinéaire et préférence par profil.
+- [x] Proposer [DLSS Super Resolution](docs/SUPER-RESOLUTION.md) en option dans Direct, avec préréglages, échelle libre, vérification de la DLL et des dimensions, repli bilinéaire et préférence par profil. Depuis la [1.8](#version-1-8), le repli garde le détail de la capture.
 - [x] Reconstruire après la dernière passe, avec les vecteurs et la profondeur estimés. Vérifier la sortie GPU avec une mire animée 540p et 720p vers 1080p. Distinguer demande, emploi effectif et coût GPU dans le CSV.
 - [x] [Valider sur mire 1080p](docs/VALIDATION.md#dlss-sr) les captures WGC et DXGI, les deux générateurs 2×, la cadence adaptative, le changement de résolution interne à chaud, l’absence de DLL et une taille refusée.
 - [x] Conserver la réelle en attente lors d’un rafraîchissement de la même capture avec DLSS-G découplé. Le test de changement de gain pendant l’intermédiaire vérifie les sept présentations attendues.
@@ -109,7 +125,7 @@ La [version 1.6](https://github.com/therealshulgin/dlss5it/releases/tag/v1.6) pr
 - [x] Améliorer le générateur local à 2–6×. Réutiliser l’analyse entre intermédiaires, limiter les déformations sur les bords en mouvement et préserver les zones protégées. [Trajectoires par tuiles de 4 × 4](docs/CADENCE.md#trajectoires) et [recherche élargie](docs/MOUVEMENT.md#recherche-large).
 - [x] Vérifier les pixels et les transitions sur mires, puis les sélecteurs en français et anglais. Mesurer la capture à 1080p avec et sans reconstruction.
 - [x] Conserver la cadence de la source quand le bureau répète des pixels identiques. Vérifier la dernière variation d’un niveau sur un seul pixel. Essai en 1080p avec DXGI, cadence adaptative, DLSS SR et FSR sur une mire à 30 Hz. Sur six secondes, 179 réelles et 174 intermédiaires acceptées.
-- [x] Reproduire et corriger la perte de DLSS SR à la fermeture de la sortie découplée. Trois cycles de fermeture suivis d’une réouverture avec SR et bascules entre FSR et GPU local ont réussi. Sur la mire rapide 1080p avec DXGI adaptatif et DLSS SR, les deux moteurs ont envoyé plus de 59 images/s à DXGI.
+- [x] Reproduire et corriger la perte de DLSS SR à la fermeture de la sortie découplée. Trois cycles de fermeture suivis d’une réouverture avec SR et bascules entre FSR et GPU local ont réussi. Sur la mire rapide 1080p avec DXGI adaptatif et DLSS SR, les deux moteurs ont envoyé plus de 59 images/s à DXGI. La réouverture après une erreur du moteur est corrigée dans la [1.8](#version-1-8).
 - [x] Étendre le contrôle des répétitions RVB exactes à NVIDIA Optical Flow. Vérifier la variation d’un niveau au dernier pixel, même avec une définition réduite. Conserver le réaffichage à la demande.
 - [x] Corriger la perte de créneaux due aux variations d’horodatage autour du demi-rafraîchissement à 2×. Préparer la copie finale pendant l’attente FSR. Tester le budget cumulé, les changements de cadence et la préemption.
 - [ ] Réduire les créneaux perdus en mode synchrone. Les débits sur le bureau varient avec la charge. Isoler les publications répétées, les pertes DXGI, les annulations et les refus de présentation. Vérifier le p95 en charge et au repos avec la même scène.
@@ -194,20 +210,21 @@ Les six correctifs ont passé leurs [tests de régression](docs/VALIDATION.md#ve
 1. **Latence.** Comparaison 1.3 et 1.4 terminée sur Orbit en direct. À 60 images/s, environ 20 ms s’écoulent entre le début de la présentation de la source et la fin de l’acquisition Windows, dont environ 0,14 ms dans le cycle de lecture. Horodater ensuite la notification de Windows et le réveil du lecteur. Tester plusieurs décalages du dessin par rapport au rafraîchissement pour expliquer la dispersion à 30 images/s.
 2. **Profondeur.** Quatre échelles et trois scènes contrôlées testées. La carte et la première passe partagent désormais un seul lot GPU. Exiger une réaction reproductible à une carte connue avant de complexifier l’estimation.
 3. **Vérifier en jeu.** Le [comparatif sur THE FINALS](docs/LATENCE.md#finals-live-4090) couvre les phases `off,50,decoupled,budget,100` du [banc Windows](tools/real-game.ps1) sur la vue de départ en 4K. Répéter sur des rotations rapides et des scènes chargées, relever le p95, l’âge des corrections et la latence des commandes. Comparer les deux captures sur un titre hors ligne autorisant le partage GPU.
-4. **Décider des réglages par défaut.** Garder le mode synchrone tant qu’un gain de délai reproductible manque. Conserver la profondeur constante tant qu’une scène à géométrie connue ne révèle aucun bénéfice. Les essais de reconstruction avancée se poursuivent en 1.8.
+4. **Décider des réglages par défaut.** Garder le mode synchrone tant qu’un gain de délai reproductible manque. Conserver la profondeur constante tant qu’une scène à géométrie connue ne révèle aucun bénéfice. Les essais de reconstruction avancée se poursuivent après la 1.8.
 
 <a id="v2"></a>
 
 ## Jalons vers la 2.0
 
-La **1.6** apporte la génération NVIDIA et la restauration des régions protégées du HUD. La **1.7** ajoute la génération AMD, la détection des traits fixes et les premiers correctifs d’occultation. La **1.8** poursuit le travail sur la reconstruction. Le lot 1.5 reste écarté. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
+La **1.6** apporte la génération NVIDIA et la restauration des régions protégées du HUD. La **1.7** ajoute la génération AMD, la détection des traits fixes et les premiers correctifs d’occultation. La **1.8** garde le détail de la capture sous 100 %, suit les mouvements rapides avec FSR et propose le réseau rapide. Le travail sur la profondeur vient après elle. Le lot 1.5 reste écarté. Les jalons 1.9 et 2.0 restent des pistes à plus long terme.
 
 | Jalon | Périmètre | Condition pour la suite |
 |---|---|---|
 | **1.4 · Latence et profondeur** | Producteur Orbit cadencé, rendu découplé et correctifs de revue intégrés. Reste à isoler l’attente avant acquisition Windows et à vérifier le découplage en jeu. | Contrôler p95, débit distinct, fraîcheur des corrections et VRAM sur une sortie visible. Distinguer gain sur la carte de profondeur et gain sur l’image finale. |
 | **Après 1.6 · HUD et stabilité** | Détecter éléments fixes, viseurs, cartes, sous-titres, menus et curseurs. Suggérer des masques mobiles, corrigeables au pinceau avec contour progressif. Ajuster le filtrage temporel par région. | Sur mires annotées, quantifier faux positifs, rémanence et délai de récupération après coupe. Préserver les pixels protégés et les masques manuels. Inclure les bandes noires et les textes intermittents. |
 | **1.7 · Génération** | FSR 3.1 et [DLSS-G](docs/DLSS-G.md) disponibles dans Direct. Comparaisons sur mire et terrain d’entraînement. Les autres moteurs restent des pistes de recherche. | Répéter à cadence source identique avec et sans interpolation. Mesurer les images réellement affichées, la qualité du HUD et les artefacts rapides sur plusieurs GPU. |
-| **1.8 · Reconstruction** | Vérifier la réponse du modèle aux cartes de profondeur de la 1.4 avant d’envisager un estimateur monoculaire léger. Améliorer les vecteurs, les changements de caméra et les occultations. Tester la stabilité de la profondeur sur une séquence. | Comparer au témoin à profondeur constante et aux scènes dont la géométrie est connue. Rejeter une solution qui dégrade les détails mobiles ou dépasse le budget fixé au début de l’essai. |
+| **1.8 · Netteté et mouvement** | Détail de la capture sous 100 %, recherche de mouvement propre à FSR, interface fixe protégée, réouverture après erreur et réseau rapide. [Mesures](docs/VALIDATION.md#mesures-1-8) sur images et séquences connues. | Confirmer en jeu, sur un écran rapide et sur une autre carte. Découper la fonction de capture avant d’ajouter des options. |
+| **Après 1.8 · Reconstruction** | Vérifier la réponse du modèle aux cartes de profondeur de la 1.4 avant d’envisager un estimateur monoculaire léger. Améliorer les occultations et les vecteurs des traitements autres que FSR. Tester la stabilité de la profondeur sur une séquence. | Comparer au témoin à profondeur constante et aux scènes dont la géométrie est connue. Rejeter une solution qui dégrade les détails mobiles ou dépasse le budget fixé au début de l’essai. |
 | **1.9 · Expérimentation dans Direct** | Figer et comparer quatre rendus. Naviguer entre passes, tracer une carte des écarts et la convergence, programmer intensité et réinjection par passe. Exporter une séquence vidéo et sa configuration. Sélection, exclusion, loupe, plans distincts et plusieurs fenêtres indépendantes. | Rejouer 1, 3, 10, 20 puis 100 passes dans les trois modes. Vérifier cadrage, HUD, PNG et séquence. Borner caches et VRAM, garantir l’arrêt d’un calcul long et empêcher toute recapture entre fenêtres. |
 | **2.0 · Compatibilité et finition** | Panneau compact et avancé, commandes flottantes, classement personnalisable, graphiques et historique de latence, comparaison de profils. Multi-écrans, DPI mixtes, 120 à 240 Hz, SDR puis HDR10 et scRGB. Choix du GPU, diagnostic local, compatibilité modèle par version vérifiée et recherche de mise à jour facultative. | Déplacer entre écrans, tester niveaux de luminance sur mires, reprendre après perte du périphérique et vérifier les pilotes sur les RTX 30, 40 et 50 disponibles, portables compris. Ne publier que les configurations réellement qualifiées. |
 

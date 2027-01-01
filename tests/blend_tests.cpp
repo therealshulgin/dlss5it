@@ -1,9 +1,11 @@
 #include "blend.hpp"
 #include "frames.hpp"
 
+#include <DirectXPackedVector.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <sstream>
@@ -533,6 +535,130 @@ void compactHud(Gpu& gpu,Blend& blend) {
              <<" false positives=0, dark transition and removal OK\n";
 }
 
+// Content that a reduced image cannot hold: one-pixel white strokes on dark,
+// single columns of saturated colours, then noise. BGRA with zero alpha, like
+// a capture.
+std::vector<uint8_t> thinDetail(unsigned w, unsigned h) {
+    std::vector<uint8_t> bgra(4*w*h);
+    uint32_t noise = 1;
+    for (unsigned y = 0; y < h; ++y) for (unsigned x = 0; x < w; ++x) {
+        noise = noise * 1664525u + 1013904223u;
+        const bool stroke = x % 7 == 3 || y % 11 == 5 || (x + y) % 13 == 0;
+        for (unsigned c = 0; c < 3; ++c)
+            bgra[4*(y*w+x)+c] = y < h/3 ? (stroke ? 255 : 12) :
+                                y < 2*h/3 ? ((x ^ y/9) >> c & 1 ? 255 : 0) : uint8_t(noise >> (8+8*c));
+    }
+    return bgra;
+}
+
+std::vector<uint8_t> displayed(std::vector<uint8_t> bgra) {
+    for (size_t i = 0; i < bgra.size(); i += 4) {
+        std::swap(bgra[i],bgra[i+2]);
+        bgra[i+3] = 255;
+    }
+    return bgra;
+}
+
+void fineDetail(Gpu& gpu, Blend& blend) {
+    // A model that changes nothing must show the exact capture at any scale,
+    // on each of the three shaders and through every control.
+    constexpr unsigned w = 183, h = 121;
+    auto raw = gpu.make(w,h,DXGI_FORMAT_B8G8R8A8_UNORM);
+    auto dst = gpu.make(w,h,rgba,true);
+    const auto bgra = thinDetail(w,h), expected = displayed(bgra);
+    gpu.upload(raw.Get(),bgra);
+    std::vector<uint8_t> black(expected.size());
+    for (size_t i = 3; i < black.size(); i += 4) black[i] = 255;
+    constexpr std::array hud{HudRegion{.25f,.25f,.5f,.75f}};
+    // The last model is taller than the capture, like a thin crop raised to
+    // the 64-pixel minimum on one side.
+    for (const auto& [mw,mh] : {std::pair{137u,91u}, {122u,81u}, {92u,61u}, {69u,45u}, {61u,40u}, {23u,15u}, {92u,140u}}) {
+        auto model = gpu.make(mw,mh,colorFormat,true), pass = gpu.make(mw,mh,colorFormat,true);
+        blend.mix(raw.Get(),raw.Get(),pass.Get(),0.f);
+        const auto show = [&](float gain, Comparison c = {}, ID3D12Resource* reference = nullptr,
+                              AutoHud mode = AutoHud::Off, bool detail = true) {
+            // One submission, as in the worker when the last pass stays open.
+            auto* list = gpu.begin();
+            blend.recordMix(list,raw.Get(),raw.Get(),model.Get(),0.f);
+            // Protected pixels are not compared, so keep the difference whole.
+            const std::span regions(hud.data(),c.view == CompareView::Difference ? 0u : hud.size());
+            blend.recordShow(list,raw.Get(),model.Get(),dst.Get(),gain,.4f,0,regions,c,reference,mode,detail);
+            gpu.finish();
+            return gpu.read(dst.Get());
+        };
+        require(show(1.f,{},nullptr,AutoHud::Off,false) != expected,"Fixture has no detail to lose");
+        for (float gain : {0.f,.5f,1.f,2.f}) {
+            require(show(gain) == expected,"Reduced identity model changed the capture");
+            require(show(gain,{},nullptr,AutoHud::Reset) == expected,"Automatic HUD lost the capture detail");
+            require(show(gain,{},pass.Get()) == expected,"Comparison of two passes lost the capture detail");
+        }
+        for (auto* reference : {static_cast<ID3D12Resource*>(nullptr),pass.Get()})
+            require(show(1.f,{CompareView::Difference,16},reference) == black,"Resizing counted as a difference");
+    }
+    blend.clearAutoHud();
+
+    // At equal sizes the option must not change one FP16 code nor the mask.
+    auto left = gpu.make(w,h,colorFormat,true), right = gpu.make(w,h,colorFormat,true);
+    auto other = gpu.make(w,h,rgba), plain = gpu.make(w,h,colorFormat,true), same = gpu.make(w,h,colorFormat,true);
+    gpu.upload(other.Get(),makeScene(w,h,1).rgba);
+    blend.mix(raw.Get(),other.Get(),left.Get(),.3f);
+    blend.mix(raw.Get(),other.Get(),right.Get(),.7f);
+    for (float gain : {.5f,1.f,2.f}) for (auto view : {CompareView::Wipe,CompareView::Difference})
+        for (auto mode : {AutoHud::Off,AutoHud::Reset}) {
+            auto* reference = mode == AutoHud::Off ? left.Get() : nullptr;
+            for (bool detail : {false,true}) {
+                blend.recordShow(gpu.begin(),raw.Get(),right.Get(),(detail ? same : plain).Get(),
+                                 gain,.2f,0,hud,{view},reference,mode,detail);
+                gpu.finish();
+            }
+            require(gpu.read(same.Get()) == gpu.read(plain.Get()),"Detail changed a full-size result");
+        }
+    blend.clearAutoHud();
+    std::cout << "Fine detail: exact capture through a reduced identity model, unchanged at full size OK\n";
+}
+
+void detailContrast(Gpu& gpu, Blend& blend) {
+    // Strokes of one pixel around flat 7x7 tiles. Each texel at half size is
+    // the mean of four pixels, so the model sees every stroke, but blurred.
+    constexpr unsigned size = 128;
+    auto raw = gpu.make(size,size,rgba), dst = gpu.make(size,size,rgba,true);
+    auto model = gpu.make(size/2,size/2,colorFormat,true);
+    std::vector<uint8_t> capture(4*size*size,255);
+    for (unsigned i = 0; i < size*size; ++i)
+        for (unsigned c = 0; c < 3; ++c) capture[4*i+c] = i%size%8 == 3 || i/size%8 == 3 ? 220 : 40;
+    gpu.upload(raw.Get(),capture);
+    blend.mix(raw.Get(),raw.Get(),model.Get(),0.f);
+    std::vector<uint8_t> reduced = gpu.read(model.Get());
+    const auto run = [&](float contrast, const std::array<float,3>& shift) {
+        // Contrast around mid grey, then one offset per channel.
+        auto data = reduced;
+        for (size_t i = 0; i < data.size()/2; ++i) if (i%4 != 3) {
+            DirectX::PackedVector::HALF v;
+            std::memcpy(&v,&data[2*i],2);
+            v = DirectX::PackedVector::XMConvertFloatToHalf(
+                .5f+contrast*(DirectX::PackedVector::XMConvertHalfToFloat(v)-.5f)+shift[i%4]);
+            std::memcpy(&data[2*i],&v,2);
+        }
+        gpu.upload(model.Get(),data);
+        blend.show(raw.Get(),model.Get(),dst.Get(),1.f,0.f,0,{},{},nullptr,true);
+        const auto actual = gpu.read(dst.Get());
+        float most = 0;
+        for (size_t i = 0; i < actual.size(); ++i) if (i%4 != 3) {
+            const float ideal = 127.5f+contrast*(float(capture[i])-127.5f)+255*shift[i%4];
+            most = std::max(most,std::abs(float(actual[i])-ideal));
+        }
+        return most;
+    };
+    // A tint keeps the strokes intact. A loss of contrast, up to a flat
+    // surface, also applies to the strokes that the model could not resolve.
+    require(run(1.f,{.08f,-.05f,.03f}) <= 1.f,"Uniform correction changed the detail");
+    for (float contrast : {.75f,.5f,.25f,0.f})
+        require(run(contrast,{}) <= 3.f,"Capture detail ignored the contrast of the model");
+    // More contrast never sharpens them. A fifth of the detail is missing.
+    require(run(1.2f,{}) > 10.f,"Capture detail was amplified");
+    std::cout << "Fine detail follows the tint and local contrast of the model OK\n";
+}
+
 // Optional microbenchmark. Keep uploads, pipeline setup and GPU readback
 // outside the timed interval. The post-FG pass excludes interpolation itself.
 void hudTiming(Gpu& gpu, Blend& blend) {
@@ -600,6 +726,8 @@ int main(int argc, char** argv) {
         outlinedHud(gpu, blend);
         compactHud(gpu, blend);
         comparisons(gpu, blend);
+        fineDetail(gpu, blend);
+        detailContrast(gpu, blend);
         if (timing) hudTiming(gpu,blend);
         std::cout << "Blend: exact endpoints, feedback 0/0.5/0.9/1, gain 0/1/2, BGRA, resize, split, badge, HUD, comparison OK\n";
         return 0;

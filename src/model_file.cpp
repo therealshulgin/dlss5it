@@ -98,6 +98,17 @@ void ModelFile::CloseFile::operator()(void* handle) const noexcept {
     CloseHandle(handle);
 }
 
+bool ModelFile::offersFast(const std::filesystem::path& path) {
+    // Creation cannot tell. An older runtime accepts the request for this
+    // network, reports success and builds the full one. Map as plain data,
+    // an image mapping of the whole file takes several milliseconds.
+    const HMODULE data = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE);
+    if (!data) return false;
+    const bool found = FindResourceW(data, L"WEIGHTS_CC_SMALL_FP8", RT_RCDATA) != nullptr;
+    FreeLibrary(data);
+    return found;
+}
+
 ModelFile::ModelFile(const std::filesystem::path& path) {
     std::error_code ec;
     path_ = std::filesystem::canonical(path, ec);
@@ -122,9 +133,9 @@ ModelFile::ModelFile(const std::filesystem::path& path) {
         throw std::runtime_error(std::format("Cannot read model file (Win32 {})", GetLastError()));
     const auto digest = sha256(file_.get());
     const auto utf8 = path_.u8string();
-    info_ = std::format("{} | SHA-256 {} | x64 PE | Authenticode {}",
+    info_ = std::format("{} | SHA-256 {} | x64 PE{} | Authenticode {}",
                         reinterpret_cast<const char*>(utf8.c_str()), digest,
-                        authenticode(file_.get(), path_));
+                        offersFast(path_) ? " | fast network" : "", authenticode(file_.get(), path_));
 }
 
 } // namespace lens

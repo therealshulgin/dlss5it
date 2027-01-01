@@ -6,6 +6,8 @@
 
 Ces résultats concernent des séquences déterministes de dix images et le véritable DLSS-NR exécuté hors écran. Les déplacements de la scène et du texte sont connus. Les essais en jeu et le débit du direct nécessitent des mesures distinctes.
 
+L’estimation décrite ici sert à l’historique du modèle, à la stabilisation, à la demi-cadence, à DLSS SR et à DLSS-G. AMD FSR 3.1 dispose de sa propre [recherche longue portée](FSR-FG.md#mouvement-rapide) depuis la 1.8.
+
 <a id="recherche-large"></a>
 
 ## GPU local en développement · Recherche élargie

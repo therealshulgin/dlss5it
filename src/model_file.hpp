@@ -13,6 +13,9 @@ public:
     ~ModelFile() = default;
     const std::filesystem::path& path() const { return path_; }
     std::string info() const { return info_; }
+    // Newer files hold a second, smaller network next to the full one. Look
+    // for its weights without running or hashing the file. False on any error.
+    static bool offersFast(const std::filesystem::path& path);
 
 private:
     struct CloseFile {

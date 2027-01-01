@@ -1,7 +1,7 @@
 #include "fsr_fg.hpp"
-#include <algorithm>
+#include "pan_scene.hpp"
 #include <array>
-#include <cmath>
+#include <format>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -12,15 +12,13 @@ namespace {
 void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
 
 // A textured bright panel on a dark background moves by 12 output pixels.
-// Unambiguous ground truth motion and depth isolate SDK errors from estimation.
+// The wrapper finds the motion itself. Unambiguous depth isolates SDK errors.
 void sequence(Gpu& gpu,FsrFg& fg,unsigned w,unsigned h,unsigned down) {
     constexpr auto rgba=DXGI_FORMAT_R8G8B8A8_UNORM;
     const auto iw=w/down,ih=h/down;
     auto previous=gpu.make(w,h,rgba,true),current=gpu.make(w,h,rgba,true);
-    auto vectors=gpu.make(iw,ih,DXGI_FORMAT_R16G16_FLOAT);
     auto depth=gpu.make(iw,ih,DXGI_FORMAT_R32_FLOAT);
     std::vector<uint8_t> rgb(size_t(w)*h*4);
-    std::vector<uint16_t> mv(size_t(iw)*ih*2);
     std::vector<float> z(size_t(iw)*ih);
     const std::array hud={HudRegion{0,0,.25f,.125f}};
     int distinct=0;
@@ -38,14 +36,12 @@ void sequence(Gpu& gpu,FsrFg& fg,unsigned w,unsigned h,unsigned down) {
             if (x%down || y%down) continue;
             const size_t m=size_t(y/down)*iw+x/down;
             z[m]=panel ? .85f : .15f;
-            mv[2*m]=panel ? (down==1 ? 0xca00 : 0xc600) : 0; // -12 or -6 in FP16
         }
         gpu.upload(current.Get(),rgb);
         if (i) {
-            gpu.upload(vectors.Get(),{reinterpret_cast<const uint8_t*>(mv.data()),mv.size()*2});
             gpu.upload(depth.Get(),{reinterpret_cast<const uint8_t*>(z.data()),z.size()*4});
             const double before=gpu.elapsedMs();
-            auto* generated=fg.interpolate(previous.Get(),current.Get(),vectors.Get(),depth.Get(),33.333,hud);
+            auto* generated=fg.interpolate(previous.Get(),current.Get(),{previous.Get(),current.Get()},depth.Get(),33.333,hud);
             const double cost=gpu.elapsedMs()-before;
             const auto pixels=gpu.read(generated);
             require(pixels.size()==rgb.size(),"Bad output dimensions");
@@ -74,23 +70,101 @@ void sequence(Gpu& gpu,FsrFg& fg,unsigned w,unsigned h,unsigned down) {
     fg.clear();
 }
 
-// Model output erases a two-colour reticle. Give the entire surface, even
-// the static reticle, the same erroneous horizontal motion. The first
-// confirmed endpoint differs from the preceding real at every marked pixel.
+Texture flat(Gpu& gpu,unsigned w,unsigned h) {
+    auto t=gpu.make(w,h,DXGI_FORMAT_R32_FLOAT);
+    const std::vector<float> z(size_t(w)*h,.5f);
+    gpu.upload(t.Get(),{reinterpret_cast<const uint8_t*>(z.data()),z.size()*4});
+    return t;
+}
+
+// The whole midpoint against the exact one. The test above follows the centre
+// of one panel, and wrong vectors pass that too. Captures that lie about the
+// motion, by zero, half, double or the opposite, must fail here.
+void midpoints(Gpu& gpu,FsrFg& fg,int w,int h,int down) {
+    constexpr int captures=4;
+    const auto depth=flat(gpu,w/down,h/down);
+    const auto make=[&] { return gpu.make(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,true); };
+    const auto previous=make(),current=make(),from=make(),to=make();
+    const auto worst=[&](const Pan& pan,auto claimed) {
+        fg.invalidate();
+        double least=99;
+        for (int n=1;n<=captures;++n) {
+            gpu.upload(previous.Get(),pan.at(2*n-2));
+            gpu.upload(current.Get(),pan.at(2*n));
+            const auto [a,b]=claimed(n);
+            gpu.upload(from.Get(),a);
+            gpu.upload(to.Get(),b);
+            const auto image=gpu.read(fg.interpolate(previous.Get(),current.Get(),{from.Get(),to.Get()},depth.Get(),16.667));
+            least=std::min(least,pan.psnr(image,pan.at(2*n-1)));
+        }
+        return least;
+    };
+    for (int step:{4,16,40,w/16&~1}) {
+        const Pan pan(w,h,step,0,captures);
+        const double exact=worst(pan,[&](int n) { return std::pair{pan.at(2*n-2),pan.at(2*n)}; });
+        std::cout<<std::format("{}x{} 1/{}, {} px per capture: worst midpoint {:.2f} dB\n",w,h,down,step,exact);
+        require(exact>34,"The midpoint is a double image");
+        if (step!=16) continue;
+        const double zero=worst(pan,[&](int n) { return std::pair{pan.at(2*n),pan.at(2*n)}; });
+        const double opposite=worst(pan,[&](int n) { return std::pair{pan.at(2*n),pan.at(2*n-2)}; });
+        const double half=worst(pan,[&](int n) { return std::pair{pan.at(2*n-1),pan.at(2*n)}; });
+        std::cout<<std::format("  wrong motion: none {:.2f} dB, opposite {:.2f} dB, half {:.2f} dB\n",zero,opposite,half);
+        require(std::max({zero,opposite,half})<exact-12,"Wrong vectors pass for the right ones");
+    }
+}
+
+// A crosshair of one pixel stays, once, from the first pair after a pause.
+// Without protection, three pixels in four go missing at these speeds, and up
+// to nine in ten come back as a pale copy, half a vector to each side.
+void overlays(Gpu& gpu,FsrFg& fg,int w,int h,int down) {
+    constexpr int captures=3;
+    const auto depth=flat(gpu,w/down,h/down);
+    const auto previous=gpu.make(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,true),current=gpu.make(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,true);
+    for (int step:{6,16,40}) {
+        Pan pan(w,h,step,0,captures);
+        pan.overlay();
+        int lost=0,copies=0,worst=0;
+        for (int n=1;n<=captures;++n) {
+            fg.invalidate();
+            gpu.upload(previous.Get(),pan.at(2*n-2));
+            gpu.upload(current.Get(),pan.at(2*n));
+            const auto lists=gpu.submissions();
+            auto* generated=fg.interpolate(previous.Get(),current.Get(),{previous.Get(),current.Get()},depth.Get(),16.667);
+            require(gpu.submissions()-lists==2,"Extra submission for a first pair");
+            const auto image=gpu.read(generated),truth=pan.at(2*n-1);
+            const auto off=[&](size_t i) {
+                return std::max({std::abs(image[i]-truth[i]),std::abs(image[i+1]-truth[i+1]),std::abs(image[i+2]-truth[i+2])});
+            };
+            const int before=copies;
+            for (auto i:pan.ink) {
+                lost+=off(i)>8;
+                for (auto copy:{i-4*(step/2),i+4*(step/2)})
+                    copies+=std::find(pan.ink.begin(),pan.ink.end(),copy)==pan.ink.end() && off(copy)>48;
+            }
+            worst=std::max(worst,copies-before);
+        }
+        const int ink=int(pan.ink.size());
+        std::cout<<std::format("crosshair at 1/{}, {} px per capture: {} of {} pixels lost, {} of {} in copies, at most {} in one image\n",
+                               down,step,lost,captures*ink,copies,2*captures*ink,worst);
+        require(lost*100<=captures*ink && worst*100<=2*ink*18,"The generated image loses or doubles the crosshair");
+    }
+}
+
+// Model output erases a two-colour reticle. The captures give the entire
+// surface, even the static reticle, the same erroneous horizontal motion. The
+// first confirmed endpoint differs from the preceding real at every marked pixel.
 void automaticHud(Gpu& gpu,FsrFg& fg) {
     constexpr unsigned w=1280,h=720;
     constexpr auto rgba=DXGI_FORMAT_R8G8B8A8_UNORM;
     Blend mixer(gpu);
     auto raw=gpu.make(w,h,rgba),model=gpu.make(w,h,rgba);
     auto previous=gpu.make(w,h,rgba,true),current=gpu.make(w,h,rgba,true);
-    auto vectors=gpu.make(w,h,DXGI_FORMAT_R16G16_FLOAT);
-    auto depth=gpu.make(w,h,DXGI_FORMAT_R32_FLOAT);
+    auto from=gpu.make(w,h,rgba),to=gpu.make(w,h,rgba);
+    const auto depth=flat(gpu,w,h);
     std::vector<uint8_t> rgb(w*h*4);
-    std::vector<uint16_t> mv(w*h*2);
-    std::vector<float> z(w*h,.85f);
-    for (size_t i=0;i<mv.size();i+=2) mv[i]=0xca00; // -12 in FP16
-    gpu.upload(vectors.Get(),{reinterpret_cast<const uint8_t*>(mv.data()),mv.size()*2});
-    gpu.upload(depth.Get(),{reinterpret_cast<const uint8_t*>(z.data()),z.size()*4});
+    const Pan pan(w,h,-12,0,1);
+    gpu.upload(from.Get(),pan.at(0));
+    gpu.upload(to.Get(),pan.at(2));
     unsigned protectedPixels=0;
     for (int i=0;i<9;++i) {
         std::fill(rgb.begin(),rgb.end(),uint8_t(i%2 ? 110 : 20));
@@ -112,7 +186,7 @@ void automaticHud(Gpu& gpu,FsrFg& fg) {
         if (i) {
             if (i==6) fg.invalidate();
             const auto before=gpu.submissions();
-            auto* generated=fg.interpolate(previous.Get(),current.Get(),vectors.Get(),depth.Get(),
+            auto* generated=fg.interpolate(previous.Get(),current.Get(),{from.Get(),to.Get()},depth.Get(),
                                            33.333,{},&mixer);
             require(gpu.submissions()-before==((i==1 || i==6) ? 2 : 1),"Extra FSR HUD submission");
             const auto actual=gpu.read(current.Get()),midpoint=gpu.read(generated);
@@ -154,6 +228,9 @@ int wmain(int argc,wchar_t** argv) try {
     FsrFg fg(gpu,root);
     sequence(gpu,fg,1280,720,1);
     sequence(gpu,fg,1920,1080,2);
+    midpoints(gpu,fg,1280,720,1);
+    midpoints(gpu,fg,1920,1080,2);
+    for (int down:{1,2}) overlays(gpu,fg,1280,720,down);
     automaticHud(gpu,fg);
     require(SUCCEEDED(gpu.device()->GetDeviceRemovedReason()),"GPU lost");
     std::cout<<"PASS\n";

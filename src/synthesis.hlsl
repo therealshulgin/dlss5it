@@ -44,9 +44,38 @@ float supportError(float2 uv, float2 at, float2 stepUV, float3 change) {
     return errorRGB(now-then,change);
 }
 
+float3 decodeSRGB(float3 v) {
+    return v<=.04045 ? v/12.92 : pow(max((v+.055)/1.055,0),2.4);
+}
+float3 encodeSRGB(float3 v) {
+    return v<=.0031308 ? 12.92*v : 1.055*pow(max(v,0),1/2.4)-.055;
+}
+
+// One texel of the model input. Same linear-light reduction and FP16 rounding
+// as fetchPixel and main in blend.hlsl, so an unchanged texel cancels exactly.
+float3 modelInput(Texture2D<float4> capture, uint2 texel, uint2 full) {
+    float2 at=clamp((float2(texel)+.5)*full/size-.5,0,float2(full-1));
+    uint2 lo=uint2(at), hi=min(lo+1,full-1);
+    float2 f=frac(at);
+    float3 tl=decodeSRGB(capture.Load(int3(lo,0)).rgb);
+    float3 tr=decodeSRGB(capture.Load(int3(hi.x,lo.y,0)).rgb);
+    float3 bl=decodeSRGB(capture.Load(int3(lo.x,hi.y,0)).rgb);
+    float3 br=decodeSRGB(capture.Load(int3(hi,0)).rgb);
+    float3 v=encodeSRGB(lerp(lerp(tl,tr,f.x),lerp(bl,br,f.x),f.y));
+    uint3 bits=asuint(v);
+    return v>=.00006103515625 ? asfloat((bits+4095u+((bits>>13)&1u))&0xffffe000u) : v;
+}
+
 void reuse(float2 p, float2 uv, inout float3 color) {
     float3 fresh=current.SampleLevel(bilinear,uv,0).rgb;
-    color=fresh;
+    // Below full scale, the encoded average above only serves the tests. The
+    // colour starts from what the model would have seen for this capture.
+    uint2 full;
+    current.GetDimensions(full.x,full.y);
+    bool reduced=any(full!=size);
+    float3 now=fresh;
+    [branch] if (reduced) now=modelInput(current,uint2(p),full);
+    color=now;
     float2 old=p+motion.Load(int3(p,0));
     [branch] if (!valid(old)) return;
     float2 at=(old+.5)/size;
@@ -75,17 +104,31 @@ void reuse(float2 p, float2 uv, inout float3 color) {
 
     // Blend applies gain later, so keep the signed FP16 range even when
     // just one channel of an otherwise trusted sample has changed.
-    float3 prior=processed.SampleLevel(bilinear,at,0).rgb;
+    float3 prior, then=base;
+    [branch] if (reduced) {
+        // Give the old input and output the same weights at model texels.
+        uint2 lo=uint2(old), hi=min(lo+1,size-1);
+        float2 f=old-lo;
+        prior=then=0;
+        [unroll] for (uint i=0;i<4;++i) {
+            uint2 texel=uint2(i&1 ? hi.x : lo.x,i&2 ? hi.y : lo.y);
+            float share=(i&1 ? f.x : 1-f.x)*(i&2 ? f.y : 1-f.y);
+            [branch] if (share>0) {
+                prior+=share*processed.Load(int3(texel,0)).rgb;
+                then+=share*modelInput(previous,texel,full);
+            }
+        }
+    } else prior=processed.SampleLevel(bilinear,at,0).rgb;
     [branch] if (confidence==1) {
-        precise float3 transported=prior+(fresh-base);
+        precise float3 transported=prior+(now-then);
         color=transported;
         return;
     }
     // Retain the original bound at low confidence. As confidence tends
     // to one, release it continuously even for residuals larger than one.
-    float3 residual=prior-base;
+    float3 residual=prior-then;
     float bound=lerp(.08,1.0,confidence)/min(1.0,2.0*(1.0-confidence));
-    color=fresh+confidence*clamp(residual,-bound,bound);
+    color=now+confidence*clamp(residual,-bound,bound);
 }
 
 bool touchesHud(float2 p) {

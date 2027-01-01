@@ -28,7 +28,8 @@ Do not attach DLLs, raw logs, personal paths, account names or unredacted deskto
 - Model version if known, scale, pass count and decoupled rendering
 - If using Motion priority, selected maximum and actual correction passes during movement
 - Frame generation off, AMD FSR 3.1, NVIDIA DLSS-G or Local GPU (older or custom builds). Include the requested and active factors.
-- Upscaling filter (GPU bilinear or DLSS Super Resolution), internal resolution and output resolution
+- Upscaling (Original detail, called GPU bilinear in 1.7, or DLSS Super Resolution), internal resolution and output resolution
+- Network (Full or Fast), if Live shows this choice
 - Automatic HUD protection, manual regions and temporal stabilization settings
 - Optional features or community extensions in use
 

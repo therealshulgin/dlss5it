@@ -44,6 +44,7 @@ void exercise(const fs::path& local) {
     settings.motionPriority=true;
     settings.superResolution=true;
     settings.fsr=true;
+    settings.model.fast=true;
     settings.generationBudgetMs=20;
     settings.protectHud=settings.autoHud=true;
     settings.hudCount=2;
@@ -80,7 +81,7 @@ void exercise(const fs::path& local) {
             s.autoScale && s.targetFps==60 && s.mfg==6 && s.optical && s.stabilize && s.halfRate &&
             s.asyncGpu && s.estimatedDepth && s.decoupled && s.generationBudgetMs==20 &&
             s.autoCalibrate && s.adaptiveCadence && s.preferDuplication && s.motionPriority &&
-            s.superResolution && s.fsr && s.scale==.5f,"Lost a per-app setting or saved FSR choice");
+            s.superResolution && s.fsr && s.model.fast && s.scale==.5f,"Lost a per-app setting or saved FSR choice");
     first->apply(prefs);
     require(!prefs.english && prefs.manual.left==20 && prefs.mode==ViewMode::Monitor &&
             prefs.slot==2 && prefs.profiles[2].settings.livePasses==27,"App changed global controls");
@@ -92,8 +93,8 @@ void exercise(const fs::path& local) {
     require(second && second->shortcut==two.shortcut && second->current.settings.livePasses==18 &&
             !second->current.settings.autoCalibrate && !second->current.settings.adaptiveCadence &&
             !second->current.settings.preferDuplication && !second->current.settings.motionPriority &&
-            !second->current.settings.superResolution && !second->current.settings.autoHud,
-            "Failed to switch linked apps");
+            !second->current.settings.superResolution && !second->current.settings.autoHud &&
+            !second->current.settings.model.fast,"Failed to switch linked apps");
     require(!session.apply(*second,prefs,[](Shortcut){return false;}) &&
             prefs.shortcut==one.shortcut && session.reload(local).shortcut==two.shortcut,
             "Key conflict lost the previous shortcut or rewrote the linked profile");

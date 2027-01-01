@@ -2,7 +2,7 @@
 
 [Guide de Direct](STUDIO.md) · [Roadmap](../ROADMAP.md) · [Mesures de latence](LATENCE.md)
 
-**Version 1.7.** Les [réglages de Direct](STUDIO.md#moteurs) séparent le moteur de génération, son facteur et la résolution de calcul du modèle. La sortie affiche le résultat. Le panneau se limite aux commandes et aux mesures.
+**Depuis la 1.7.** Les [réglages de Direct](STUDIO.md#moteurs) séparent le moteur de génération, son facteur et la résolution de calcul du modèle. La sortie affiche le résultat. Le panneau se limite aux commandes et aux mesures.
 
 La 1.6 ajoute la [génération NVIDIA sur textures](DLSS-G.md). La génération découplée et le MFG adaptatif se règlent indépendamment pour la session en cours.
 
@@ -37,7 +37,7 @@ Une copie de pixels reçoit un nouveau numéro de contenu, même à horodatage �
 
 ## Échelle auto
 
-Dans **Direct → Résolution de calcul**, choisir le plafond. Dans **Rendu**, activer **Échelle auto** ou **Calibration matérielle**. La première taille affichée pendant la capture est celle du calcul DLSS NR. La seconde est celle de la sortie. À dimensions différentes, le [shader de composition](../src/blend.cpp) redimensionne le rendu par interpolation bilinéaire, sauf si [DLSS Super Resolution](SUPER-RESOLUTION.md) a déjà reconstruit la sortie. Cette étape est indépendante de la génération d’images.
+Dans **Direct → Résolution de calcul**, choisir le plafond. Dans **Rendu**, activer **Échelle auto** ou **Calibration matérielle**. La première taille affichée pendant la capture est celle du calcul DLSS NR. La seconde est celle de la sortie. À dimensions différentes, le [shader de composition](../src/blend.hlsl) garde le [détail d’origine](TECHNIQUE.md#detail) de la capture et n’agrandit que les changements du modèle, sauf en boucle en direct ou si [DLSS Super Resolution](SUPER-RESOLUTION.md) a déjà reconstruit la sortie. Cette étape est indépendante de la génération d’images.
 
 Au-delà de 500 ms entre deux captures, le régulateur conserve les échantillons où le travail GPU occupe au moins 80 % de l’intervalle. Il plafonne alors la durée prise en compte à 500 ms. Cela distingue une longue chaîne de passes d’un écran au repos. Une [protection de taille](../src/nr_size.hpp) arrête la descente avant 64 × 64 si le plafond le permet. Sinon, Direct restitue la source.
 
@@ -57,13 +57,13 @@ Une coupe détectée, un changement de résolution ou de source, une reprise et 
 
 ## Génération d’images
 
-La 1.7 utilise [AMD FSR 3.1 FG](FSR-FG.md) par défaut. Le générateur local reste disponible dans la version 1.6 et sur les bancs de test. Pour obtenir son sélecteur dans une compilation de développement, ajouter `-LocalFG` à `.\tools\build.ps1 -Studio`. Dans cette compilation uniquement, choisir **Direct → Génération d’images → GPU local**, puis **Auto** ou un facteur de **2× à 6×**. À chaque groupe terminé, vérifier le moteur et le facteur effectivement envoyés. **1×** signifie qu’aucune intermédiaire n’a accompagné l’image réelle. Le choix du moteur reste inchangé si la cadence du moniteur ne laisse aucun créneau libre.
+Depuis la 1.7, DLSS5IT utilise [AMD FSR 3.1 FG](FSR-FG.md) par défaut. Le générateur local reste disponible dans la version 1.6 et sur les bancs de test. Pour obtenir son sélecteur dans une compilation de développement, ajouter `-LocalFG` à `.\tools\build.ps1 -Studio`. Dans cette compilation uniquement, choisir **Direct → Génération d’images → GPU local**, puis **Auto** ou un facteur de **2× à 6×**. À chaque groupe terminé, vérifier le moteur et le facteur effectivement envoyés. **1×** signifie qu’aucune intermédiaire n’a accompagné l’image réelle. Le choix du moteur reste inchangé si la cadence du moniteur ne laisse aucun créneau libre.
 
 Cette section décrit le moteur local D3D12. Les autres moteurs ont leurs propres guides, [NVIDIA DLSS-G](DLSS-G.md) et [AMD FSR 3.1 FG](FSR-FG.md).
 
 **Budget MFG** réserve une durée maximale pour planifier les intermédiaires entre la fin de l’acquisition et l’envoi de l’image réelle. Le choix initial est de 20 ms, réglable de 8 à 100 ms. Le calcul déduit le travail déjà engagé et une marge de 0,5 ms. Si un créneau ne tient plus, le moteur l’abandonne. Avec budget ou découplage, il vérifie aussi la disponibilité d’une nouvelle capture Windows ou GPU pendant l’attente, par tranches de 2 ms au maximum. Le compteur d’annulations ne compte que les créneaux déjà planifiés. Les appels GPU et DXGI et le temps de composition de Windows peuvent encore dépasser la limite.
 
-Un objet rapide peut traverser un pixel où les deux captures montrent le même fond. Dans la compilation de test de la 1.7, le [shader D3D12](../src/synthesis.hlsl) suit les bords mobiles depuis la capture courante vers la précédente. Il inscrit une trajectoire candidate par tuile de 4 × 4 pixels de sortie. Cette recherche complète la projection directe là où le vecteur du pixel est nul. Elle accepte des déplacements fournis allant jusqu’à 128 pixels de sortie par axe. La portée de l’[estimation par blocs](MOUVEMENT.md#recherche-large) dépend de la résolution interne.
+Un objet rapide peut traverser un pixel où les deux captures montrent le même fond. Dans une compilation de test, le [shader D3D12](../src/synthesis.hlsl) suit les bords mobiles depuis la capture courante vers la précédente. Il inscrit une trajectoire candidate par tuile de 4 × 4 pixels de sortie. Cette recherche complète la projection directe là où le vecteur du pixel est nul. Elle accepte des déplacements fournis allant jusqu’à 128 pixels de sortie par axe. La portée de l’[estimation par blocs](MOUVEMENT.md#recherche-large) dépend de la résolution interne.
 
 La première intermédiaire prépare la carte et les suivantes la réutilisent pour la même paire. Le [générateur](../src/synthesis.cpp) effectue la préparation dans la même soumission GPU que la première interpolation. La carte occupe quatre octets par tuile, soit environ 0,49 Mio à 1080p et 1,98 Mio à 4K hors alignement. La désactivation du moteur local libère cette texture. Si la mémoire disponible ne permet pas de réserver la carte avec une marge de 16 Mio, le générateur reprend la recherche de proximité sur les axes et par tuiles de 8 × 8 de la version précédente.
 

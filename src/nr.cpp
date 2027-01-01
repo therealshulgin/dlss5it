@@ -50,7 +50,7 @@ Result NVSDK_CONV nativeScale(Params* params) {
     return NVSDK_NGX_Result_Success;
 }
 
-void dimensions(Params& p, unsigned w, unsigned h) {
+void dimensions(Params& p, unsigned w, unsigned h, bool fast) {
     p.Set(NVSDK_NGX_Parameter_Width, w);
     p.Set(NVSDK_NGX_Parameter_Height, h);
     p.Set(NVSDK_NGX_Parameter_CreationNodeMask, 1u);
@@ -60,7 +60,8 @@ void dimensions(Params& p, unsigned w, unsigned h) {
         p.Set((prefix + "Width").c_str(), w);
         p.Set((prefix + "Height").c_str(), h);
     }
-    p.Set("DLSSNR.Hint.Render.Preset", 1);
+    // Never 0. That default is the full network in 310.8 and the small one in 310.9.
+    p.Set("DLSSNR.Hint.Render.Preset", fast ? 2 : 1);
     p.Set("DLSSNR.Upscaling", 0u);
     p.Set("DLSSNR.Scale", 1.f);
     p.Set("DLSSNR.ScalingRatio", 1.f);
@@ -93,11 +94,13 @@ class Session {
     using Create = Result(NVSDK_CONV*)(List*, NVSDK_NGX_Feature, const Params*, Handle**);
     Gpu* context_;
     std::ostream& log;
+    std::mutex* hostCore; // Null when this session shuts the core down.
     HMODULE module = nullptr;
     Params* params = nullptr;
     Handle* handle = nullptr;
     Handle* guided = nullptr;
     unsigned capacityW=0,capacityH=0;
+    bool fast_ = false; // Network of both handles, after any fallback.
     bool core = false, nr = false;
     Create create = nullptr;
     decltype(&NVSDK_NGX_D3D12_Shutdown1) stop = nullptr;
@@ -107,8 +110,10 @@ public:
 #ifdef LENS_NR_PROBES
     ID3D12Resource* expectedDepth=nullptr;
 #endif
-    Session(Gpu& device, std::ostream& output) : context_(&device), log(output) {}
+    Session(Gpu& device, std::ostream& output, std::mutex* host = nullptr)
+        : context_(&device), log(output), hostCore(host) {}
     Gpu& context() const { return *context_; }
+    bool fast() const { return fast_; }
     void bindQueue(Gpu& next) {
         if (context_->device()!=next.device() || !context_->retired() || !next.retired())
             throw std::logic_error("Model queue transfer requires two retired queues on the same device");
@@ -117,6 +122,10 @@ public:
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
     ~Session() { close(); }
+    // The SDK is not thread safe, and the host records on another thread.
+    std::unique_lock<std::mutex> lockCore() const {
+        return hostCore ? std::unique_lock(*hostCore) : std::unique_lock<std::mutex>{};
+    }
 
     bool close() noexcept {
         auto& gpu=context();
@@ -129,18 +138,24 @@ public:
         if (handle) report("nr.release", release(std::exchange(handle, nullptr)));
         if (nr) { report("nr.shutdown", stop(gpu.device())); nr = false; }
         if (module) FreeLibrary(std::exchange(module, nullptr));
+        const auto lock = lockCore();
         if (params) report("core.destroy", NVSDK_NGX_D3D12_DestroyParameters(std::exchange(params, nullptr)));
-        if (core) { report("core.shutdown", NVSDK_NGX_D3D12_Shutdown1(gpu.device())); core = false; }
+        // Shutdown1 also ends the features and parameter maps that the
+        // executable created on this device through its own copy of the SDK.
+        if (std::exchange(core, false) && !hostCore)
+            report("core.shutdown", NVSDK_NGX_D3D12_Shutdown1(gpu.device()));
         return ok;
     }
 
     void start(const ModelFile& file, const fs::path& out) {
         auto& gpu=context();
         log << "NGX API " << unsigned(NVSDK_NGX_Version_API) << ", feature 18, project " << project << '\n';
+        auto lock = lockCore();
         check(log, "core.init", NVSDK_NGX_D3D12_Init_with_ProjectID(project, NVSDK_NGX_ENGINE_TYPE_CUSTOM,
               "dlss5it-" DLSS5IT_VERSION, out.c_str(), gpu.device()));
         core = true;
         check(log, "core.allocate", NVSDK_NGX_D3D12_AllocateParameters(&params));
+        if (lock) lock.unlock();
         if (!params) throw std::runtime_error("NGX returned no parameters");
         log << "Loading explicitly selected NR runtime\n";
         const DWORD previous = GetThreadErrorMode();
@@ -158,7 +173,7 @@ public:
         nr = true;
     }
 
-    void configure(unsigned width, unsigned height) {
+    void configure(unsigned width, unsigned height, bool fast) {
         auto& gpu=context();
         NrSize{width,height}.requireSupported();
         log << "nr.configure " << width << 'x' << height << std::endl;
@@ -169,11 +184,25 @@ public:
             check(log, "nr.release", release(std::exchange(handle, nullptr)));
             params->Reset();
         }
-        dimensions(*params, width, height);
-        log << "Creating feature 18\n";
+        fast_=fast;
+        dimensions(*params, width, height, fast);
+        log << "Creating feature 18" << (fast ? ", fast network" : "") << '\n';
         auto* list = gpu.begin();
         Handle* created = nullptr;
-        check(log, "nr.create", create(list, feature, params, &created));
+        auto code = create(list, feature, params, &created);
+        if (fast && (code!=NVSDK_NGX_Result_Success || !created)) {
+            // Every known file holds the full network. Drop the refused
+            // recording and keep the effect on. fast() reports the change.
+            log << std::format("nr.create.fast -> 0x{:08X}, using the full network\n",unsigned(code));
+            gpu.discard();
+            fast_=false;
+            created=nullptr;
+            params->Reset();
+            dimensions(*params, width, height, false);
+            list=gpu.begin();
+            code=create(list, feature, params, &created);
+        }
+        check(log, "nr.create", code);
         if (!created) throw std::runtime_error("Missing NR feature handle");
         handle = created;
         const auto ms = gpu.finish();
@@ -188,7 +217,7 @@ public:
         // *first* pass of the previous capture, never the final feedback pass.
         if (separateFirst && !guided) {
             params->Reset();
-            dimensions(*params,capacityW,capacityH);
+            dimensions(*params,capacityW,capacityH,fast_);
             auto* createList=gpu.begin();
             Handle* other=nullptr;
             check(log,"nr.create.guided",create(createList,feature,params,&other));
@@ -253,15 +282,20 @@ struct Engine::Impl {
     std::ostream& trace;
     unsigned w = 0, h = 0;
     unsigned capacityW=0,capacityH=0;
+    bool offersFast = false;
+    bool fast = false; // As requested. A refusal is not retried until the capacity changes.
     Texture motion, depth, estimatedDepth, input, result;
     bool fresh = true;
     Session session;
-    Impl(Gpu& g, Blend& b, std::ostream& log) : mixer(&b), trace(log), session(g, log) {}
+    Impl(Gpu& g, Blend& b, std::ostream& log, std::mutex* hostCore)
+        : mixer(&b), trace(log), session(g, log, hostCore) {}
 };
 
-Engine::Engine(Gpu& g, Blend& b, const ModelFile& file, const fs::path& cache, std::ostream& log, AdapterV3)
-    : impl_(std::make_unique<Impl>(g, b, log)) {
+Engine::Engine(Gpu& g, Blend& b, const ModelFile& file, const fs::path& cache, std::ostream& log,
+               std::mutex* hostCore, AdapterV4)
+    : impl_(std::make_unique<Impl>(g, b, log, hostCore)) {
     impl_->session.start(file, cache);
+    impl_->offersFast=ModelFile::offersFast(file.path());
 }
 Engine::~Engine() = default;
 
@@ -273,25 +307,30 @@ void Engine::bindQueue(Gpu& next,Blend& blend) {
     p.fresh=true;
 }
 
-void Engine::resize(unsigned w, unsigned h) {
-    resizeWithin(w,h,w,h);
+void Engine::resize(unsigned w, unsigned h, bool fast) {
+    resizeWithin(w,h,w,h,fast);
 }
 
-void Engine::resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capacityH) {
+bool Engine::fast() const { return impl_->session.fast(); }
+
+void Engine::resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capacityH,bool fast) {
     auto& p = *impl_;
     NrSize{w,h}.requireSupported();
     NrSize{capacityW,capacityH}.requireSupported();
-    if (w==p.w && h==p.h && capacityW==p.capacityW && capacityH==p.capacityH) return;
+    fast=fast && p.offersFast;
+    const bool rebuild=capacityW!=p.capacityW || capacityH!=p.capacityH || fast!=p.fast;
+    if (w==p.w && h==p.h && !rebuild) return;
     if (!w || !h || w>capacityW || h>capacityH || capacityW>8192 || capacityH>8192)
         throw std::invalid_argument("Invalid working dimensions");
     p.trace << std::format("nr.resize {}x{} capacity={}x{}",w,h,capacityW,capacityH) << std::endl;
     // bindTexture supplies Color/Output/MVec/Depth subrect extents for every
     // evaluation. Recreating the feature on each step can stall for hundreds
     // of milliseconds. Preserve the allocation but always restart history.
-    if (capacityW!=p.capacityW || capacityH!=p.capacityH) {
-        p.session.configure(capacityW,capacityH);
+    if (rebuild) {
+        p.session.configure(capacityW,capacityH,fast);
         p.capacityW=capacityW;
         p.capacityH=capacityH;
+        p.fast=fast;
     }
     p.estimatedDepth.Reset();
     auto& gpu=p.session.context();
@@ -366,7 +405,7 @@ double Engine::step(ID3D12Resource* source, const Experiment& e, float feedback,
 ID3D12Resource* Engine::output() const { return impl_->result.Get(); }
 
 void runModel(Gpu& gpu, const ModelFile& file, const fs::path& out,
-              ID3D12Resource* source, const Frame& control, std::ostream& log, const Experiment& e, AdapterV3) {
+              ID3D12Resource* source, const Frame& control, std::ostream& log, const Experiment& e, AdapterV4) {
     const auto w = control.png.width;
     const auto h = control.png.height;
     NrSize{w,h}.requireSupported();
@@ -377,13 +416,15 @@ void runModel(Gpu& gpu, const ModelFile& file, const fs::path& out,
     gpu.upload(motion.Get(), std::vector<uint8_t>(n * 4, 0));
     std::vector<float> z(n, 0.5f);
     gpu.upload(depth.Get(), {reinterpret_cast<const uint8_t*>(z.data()), n * sizeof(float)});
-    log << std::format("style={} mask={} tone={} structure={} intensity={} mv=0 depth=0.5 passes={} series={}\n",
-                       e.style, e.mask, e.tone, e.structure, e.intensity, e.passes, e.series);
+    log << std::format("style={} mask={} tone={} structure={} intensity={} fast={} mv=0 depth=0.5 passes={} series={}\n",
+                       e.style, e.mask, e.tone, e.structure, e.intensity, int(e.fast), e.passes, e.series);
     log << "DXGI local bytes before NR=" << gpu.memoryUsed() << '\n';
     Session session(gpu, log);
     const auto start = Clock::now();
     session.start(file, out);
-    session.configure(w, h);
+    session.configure(w, h, e.fast);
+    // Never file times and pictures of one network under the name of the other.
+    if (e.fast && !session.fast()) throw std::runtime_error("The model refused its fast network");
     log << "init+creation wall_ms=" << std::chrono::duration<double, std::milli>(Clock::now()-start).count()
         << " local bytes=" << gpu.memoryUsed() << '\n';
 

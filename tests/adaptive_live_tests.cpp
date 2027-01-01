@@ -574,7 +574,7 @@ void transitions(Studio& studio,Source& source,const Viewport& v,const Options& 
     if (!installed) {
         step("missing",SrMode::Unavailable);
         c.superResolution=false;
-        return step("bilinear",SrMode::Off);
+        return step("original detail",SrMode::Off);
     }
     step("performance",SrMode::Active);
     c.scale=2.f/3;
@@ -602,7 +602,7 @@ void transitions(Studio& studio,Source& source,const Viewport& v,const Options& 
     step("bypass",SrMode::Paused);
     c.effect=true;
     c.superResolution=false;
-    step("bilinear",SrMode::Off);
+    step("original detail",SrMode::Off);
     c.superResolution=c.asyncGpu=true;
     step("resume + async",SrMode::Active);
     if (opt.fsr) {
