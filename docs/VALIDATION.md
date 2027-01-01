@@ -2,6 +2,166 @@
 
 [Accueil](../README.md) · [Guide](STUDIO.md) · [Compatibilité](COMPATIBILITE.md) · [Performances](PERFORMANCES.md) · [Feuille de route](../ROADMAP.md) · [Protocole des sources](SOURCES.md)
 
+<a id="version-1-8"></a>
+## Version 1.8 pour Windows x64 · 1er janvier 2027
+
+La [distribution 1.8](https://github.com/therealshulgin/dlss5it/releases/tag/v1.8) associe l’application, son adaptateur, l’exemple de partage de textures et l’extension ReShade issus de la même compilation Release x64. Leurs ressources Windows indiquent 1.8. FSR, DLSS-G, Optical Flow et la prise en charge Vulkan de l’extension sont compilés. `BUILD_TESTING` et `LENS_LOCAL_FG` sont désactivés dans les binaires livrés.
+
+- Les 19 fichiers extraits correspondent aux originaux octet par octet. La liste est celle de la 1.7, avec le runtime AMD vérifié et sa licence. Elle exclut le modèle NR, les DLL NVIDIA optionnelles, les profils et les journaux.
+- Le [test FSR](../tests/fsr_fg_tests.cpp) a chargé la bibliothèque du ZIP dans un dossier vierge. Les mires ont produit 15 intermédiaires sur 15 en 720p et 15 sur 15 en 1080p. L’écart de position maximal est de 0,1 pixel et les 222 pixels témoins du viseur ont été restaurés. Le [test de la chaîne FSR](../tests/fsr_worker_tests.cpp) a livré ses 138 intermédiaires avec cette bibliothèque, sans pixel de viseur perdu.
+- Les [sept scénarios de démarrage](../tests/startup_dlls.ps1) sur l’exécutable extrait ont réussi. L’adaptateur de la 1.7 y sert d’adaptateur incompatible et la 1.8 le refuse. Le test utilise un modèle inerte. Le modèle privé ne fait jamais partie de l’archive.
+- La compilation séparée de test de la 1.8 passe les 36 tests CTest, dont 20 sur la carte graphique.
+- Les fichiers extraits ont aussi tourné avec le vrai modèle au-dessus de la scène de démonstration, dans une fenêtre flottante de 640 × 640 pixels, sur un écran à 60 Hz. Trois réglages se sont suivis : 100 %, 50 %, puis 50 % avec le réseau rapide. Le panneau indiquait 60 calculs neuronaux terminés et 60 envois acceptés par seconde, sans image générée à cette cadence. Les deux arrêts ont rendu le code 0.
+- Quatre réglages changés dans l’exécutable 1.7 publié, la langue, l’échelle, les passes et la génération, sont repris par la 1.8 au démarrage suivant.
+- Aucun jeu n’a encore été mesuré en mouvement avec la 1.8. Les [essais en jeu](#finals-hud) datent de la 1.7.
+
+<a id="mesures-1-8"></a>
+## Mesures des correctifs de la 1.8 · 1er janvier 2027
+
+Essais sur RTX 4090, pilote 621.01, avec le fichier de modèle 310.8.0.0 sauf mention contraire. Les mesures ont été prises sur le code de la 1.8, juste avant le changement de numéro de version. Elles portent sur des images et des séquences connues. Aucun jeu n’a encore été mesuré en mouvement avec ces correctifs.
+
+### Détail sous 100 %
+
+Cinq images de 512 × 512 à 1 024 × 930 pixels passent dans le vrai modèle à 100 %, puis à 33,3, 50 et 66,7 %. Ce sont deux captures locales, WESNOTH et CURIOSITY, et trois scènes du banc. Le [shader de composition](../src/blend.hlsl) produit ensuite l’image affichée, avec l’agrandissement de la 1.7 puis avec le détail d’origine. Le résultat à 100 % sert de référence.
+
+L’écart est l’erreur quadratique moyenne sur 255. La netteté compare la force des contours fins à celle de la référence. Un halo est un pixel qui sort de plus de 8 niveaux de la plage de ses voisins, dans la capture comme dans l’image de la 1.7.
+
+| Échelle | Passes | Écart, 1.7 | Écart, 1.8 | Netteté, 1.7 | Netteté, 1.8 | Halos ajoutés |
+|---:|---:|---:|---:|---:|---:|---:|
+| 33,3 % | 1 | 25,0 | 7,1 | 17 % | 93 % | 0,04 % |
+| 33,3 % | 3 | 29,1 | 19,1 | 15 % | 83 % | 0,36 % |
+| 33,3 % | 5 | 33,5 | 26,8 | 14 % | 77 % | 0,53 % |
+| 33,3 % | 10 | 40,5 | 37,2 | 12 % | 68 % | 0,68 % |
+| 50 % | 1 | 20,6 | 4,8 | 22 % | 96 % | 0,04 % |
+| 50 % | 3 | 22,3 | 12,9 | 22 % | 90 % | 0,19 % |
+| 50 % | 5 | 24,6 | 18,2 | 21 % | 87 % | 0,31 % |
+| 50 % | 10 | 29,2 | 26,2 | 20 % | 81 % | 0,58 % |
+| 66,7 % | 1 | 18,7 | 3,3 | 33 % | 96 % | 0,06 % |
+| 66,7 % | 3 | 19,4 | 9,0 | 34 % | 90 % | 0,32 % |
+| 66,7 % | 5 | 21,0 | 13,4 | 34 % | 86 % | 0,41 % |
+| 66,7 % | 10 | 26,4 | 22,4 | 31 % | 77 % | 0,49 % |
+
+Le gain est net jusqu’à 5 passes et se réduit ensuite, car le modèle s’éloigne davantage du rendu à 100 % à chaque passe. Un essai antérieur n’en trouve plus vers 20 passes. Les halos sont surtout des contours sombres autour du texte. Le [test de composition](../tests/blend_tests.cpp) vérifie aussi qu’un modèle qui ne change rien rend la capture exacte et que rien ne change à 100 %.
+
+### Intermédiaires FSR en mouvement rapide
+
+Le banc compare chaque intermédiaire à l’image exacte du milieu, sur 26 séquences de 1 920 × 1 080. Il y a 12 rotations de caméra de 0,5 à 3° par capture, 3 marches dans une rue, 8 panoramiques de 4 à 110 pixels par capture et 3 scènes d’objets mobiles. Un viseur, des points et du texte fixes sont posés sur chaque scène. Un pixel est compté faux quand un de ses canaux s’écarte de plus de 24 niveaux sur 255. Le modèle, la capture Windows et l’écran n’interviennent pas. Chaque case donne les moyennes aux échelles 100, 50 et 33 %.
+
+| Vecteurs donnés à FSR | Pixels faux | PSNR moyen | Viseur d’un pixel conservé |
+|---|---:|---:|---:|
+| 1.7, recherche standard | 22,2 / 19,0 / 17,8 % | 23,5 / 26,1 / 25,2 dB | 95 / 64 / 46 % |
+| 1.7, NVIDIA Optical Flow | 1,2 / 1,2 / 2,2 % | 33,6 / 32,9 / 30,4 dB | 12 / 14 / 11 % |
+| 1.8 | 1,0 / 1,0 / 1,4 % | 39,7 / 39,1 / 35,7 dB | 100 / 100 / 100 % |
+| Vecteurs exacts sans protection, témoin | 1,0 / 1,1 / 1,1 % | 34,2 / 33,5 / 33,3 dB | 56 / 13 / 12 % |
+
+Même avec des vecteurs exacts, FSR doit inventer les surfaces découvertes. Le témoin n’est donc pas parfait. De petites balles rapides perdent 0,5 à 0,7 dB par rapport à la 1.7 à 50 et 33 %, avec un peu moins de pixels faux. Un panoramique de 16 pixels perd 1,2 dB à 33 %, alors que ses pixels faux passent de 4,9 à 1,4 %.
+
+Un second banc pose une interface de jeu, des poteaux unis et des objets mobiles devant un décor qui accélère d’un coup. Part de pixels faux en 1 920 × 1 080, cette fois à plus de 32 niveaux de l’image exacte :
+
+| Partie de l’image | 1.7, 100 % | 1.8, 100 % | 1.7, 50 % | 1.8, 50 % |
+|---|---:|---:|---:|---:|
+| Viseur fin | 4,1 % | 0,1 % | 27,1 % | 0,0 % |
+| Poteaux unis | 94,7 % | 2,3 % | 94,7 % | 1,8 % |
+| Objets de 60 à 110 px | 49,8 % | 8,9 % | 43,5 % | 7,7 % |
+| Objets de 44 px | 67,5 % | 36,1 % | 64,7 % | 40,1 % |
+| Objets de 26 px | 59,0 % | 48,7 % | 55,3 % | 38,6 % |
+| Panneau translucide | 12,5 % | 2,7 % | 11,7 % | 2,9 % |
+| Texte de 24 px | 1,5 % | 2,6 % | 7,3 % | 2,6 % |
+| Texte de 24 px avec contour | 1,2 % | 3,6 % | 6,1 % | 3,9 % |
+| Chiffres de 64 px | 0,3 % | 0,6 % | 0,8 % | 0,5 % |
+| Décor | 17,1 % | 0,6 % | 13,5 % | 0,6 % |
+
+Des scènes reconstituées couvrent des mouvements plus proches d’un jeu. Écart à l’image exacte du milieu, sans le modèle, en 1 280 × 720 :
+
+| Scène, échelle 100 % | 1.7 | 1.8 |
+|---|---:|---:|
+| Marche avant | 29,8 dB, 1,1 % | 35,8 dB, 0,3 % |
+| Pas de côté | 29,3 dB, 1,4 % | 38,0 dB, 0,3 % |
+| Rotation qui change de sens | 19,7 dB, 21,0 % | 30,8 dB, 1,2 % |
+| Voiture arrêtée qui démarre, caméra en rotation | 15,8 dB, 35,8 % | 39,6 dB, 0,3 % |
+| Arme qui oscille pendant une rotation | 15,0 dB, 38,5 % | 35,7 dB, 0,3 % |
+| Lointain lent, premier plan rapide | 19,0 dB, 19,5 % | 45,8 dB, 0,1 % |
+| Passants devant l’eau, passants seuls | 20,8 dB, 19,9 % | 32,5 dB, 1,2 % |
+| Foule de 120 personnes | 30,3 dB, 2,1 % | 32,0 dB, 1,3 % |
+| Pluie, caméra fixe | 30,9 dB, 1,8 % | 31,4 dB, 1,7 % |
+| Feuillage qui bouge | 23,6 dB, 11,0 % | 23,7 dB, 9,9 % |
+
+Un menu, un panneau ou un éclair qui apparaît ne doit pas emprunter de mouvement. Sur 22 apparitions et remplacements en 1 920 × 1 080, la part de pixels étrangers passe de 10,0 à 0,6 % de l’image en moyenne. Un pixel étranger sort de plus de 24 niveaux de la plage des images acceptables. Ce sont les deux captures, ou la scène exacte avec et sans l’élément nouveau.
+
+**Ce qui reste moins bon qu’en 1.7.** Ces écarts durent en général une image générée.
+
+- **Texte fixe de 24 pixels, échelle 100 %.** Il passe de 1,5 à 2,6 % de pixels faux dans le banc d’interface, et de 1,2 à 3,6 % avec un contour. À 50 %, il est meilleur qu’en 1.7.
+- **Page de texte remplacée par une autre.** La part de pixels étrangers passe de 1,6 à 2,9 % de l’image en 1 920 × 1 080, de 1,1 à 4,6 % en 2 560 × 1 440 et de 2,8 à 9,3 % en 1 280 × 720.
+- **Barre de sélection d’un menu qui saute d’une entrée à l’autre.** Les pixels étrangers aux deux captures occupent 1,9 à 3,0 % de la zone en moyenne, contre 0,0 à 0,3 % en 1.7.
+- **Barres dont la hauteur change à chaque capture.** L’image passe de 0,3 à 1,4 % de pixels à plus de 32 niveaux du mélange des deux captures.
+- **Sous-titre remplacé directement par un autre.** L’image du changement montre 3,2 à 4,3 % de pixels étrangers dans sa zone, à plus de 32 niveaux, contre 0,4 à 1,9 % en 1.7.
+- **Menu qui s’ouvre devant un feuillage en mouvement.** Il montre 3,4 % de pixels étrangers sur une image, contre 0,0 % en 1.7.
+- **Éclair d’un tir.** Caméra immobile, l’image qui suit l’éclair montre 3,1 à 5,5 % de pixels étrangers dans un carré de 300 pixels, contre 0,0 à 1,7 % en 1.7. Pendant un panoramique lent, le premier éclair en montre 1,4 %, contre 0,0 % en 1.7.
+
+**Coût.** Temps GPU médian de 400 passages, sur un panoramique avec un viseur et un bloc de texte fixes. Ces étapes ne tournent que lorsqu’une intermédiaire est prévue.
+
+| Sortie et échelle | Recherche | Protection |
+|---|---:|---:|
+| 1 280 × 720 | 0,42 ms | 0,09 ms |
+| 1 920 × 1 080 | 0,60 ms | 0,12 ms |
+| 1 920 × 1 080 à 50 % | 0,47 ms | 0,12 ms |
+| 2 560 × 1 440 | 0,60 ms | 0,17 ms |
+| 3 840 × 2 160 à 50 % | 0,61 ms | 0,33 ms |
+| 3 840 × 2 160 | 0,98 ms | 0,38 ms |
+
+Le [test de la recherche](../tests/far_motion_tests.cpp) retrouve au moins 98,5 % des vecteurs, jusqu’à 120 pixels par capture en 1080p et 208 en 4K. Le [test du moteur Direct](../tests/fsr_worker_tests.cpp) contrôle 23 intermédiaires sur 23 à 6, 16 et 40 pixels par capture, à 100 et 50 %. Le pire PSNR est de 50,4 dB et aucun pixel du viseur n’est perdu. Une entrée à 60 i/s sur un écran à 60 Hz ne laisse aucun créneau à une intermédiaire, avant comme après ces correctifs.
+
+**Chaîne Direct complète.** Le [banc du bureau](../tests/adaptive_live_tests.cpp) anime une fenêtre, la capture avec WGC puis avec DXGI et la traite avec le vrai modèle, en 1 920 × 1 080 à 100 %, une passe, rendu synchrone et FSR 2×. Cinq essais de chaque version ont alterné, alors que d’autres programmes occupaient tout le processeur. Ces chiffres servent donc seulement à comparer les deux versions.
+
+| Mesure, WGC / DXGI | 1.7 | 1.8 |
+|---|---:|---:|
+| Captures fraîches traitées | 15,8 / 15,9 par seconde | 16,2 / 15,6 par seconde |
+| De l’acquisition de la capture au début de Present, médiane | 38,6 / 30,2 ms | 39,6 / 30,3 ms |
+| Temps GPU de FSR, recherche et protection comprises | 0,60 ms | 1,32 ms |
+
+Chaque mesure contient des intermédiaires. Sous cette charge, l’ouverture dépasse parfois les 30 secondes prévues par le banc. C’est le cas d’un essai de la 1.8 sur cinq ici. Avec DLSS Super Resolution et la calibration, c’est le cas de 4 essais sur 5 en 1.7 et de 2 sur 5 en 1.8.
+
+Les relevés, les sources des bancs et les images de contrôle restent dans `build/Validation/Correctifs-1.7/`, hors de Git.
+
+### Réouverture avec DLSS Super Resolution
+
+Avec la 1.7, DLSS Super Resolution et le moteur du modèle partagent le noyau NGX sans le savoir. Une erreur fermait ce noyau pour tout le périphérique, et l’application s’arrêtait à la réouverture de Direct avec `0xC0000005`. Le moteur rejoint maintenant la [session commune](TECHNIQUE.md) et la laisse ouverte.
+
+Le banc fait tourner le moteur de production sans fenêtre, avec le vrai modèle 310.8.0.0, une entrée de 960 × 540, une échelle de 50 ou 60 %, DLSS SR et DLSS-G à 2×. Il provoque une panne, puis rouvre Direct, trois fois de suite dans chaque mode de rendu. Chaque réouverture doit retrouver SR actif et des images générées.
+
+| Panne provoquée | 1.7 | 1.8, synchrone et découplé |
+|---|---|---:|
+| Calcul refusé par le modèle | arrêt de l’application, 2 essais sur 2 | 6 réouvertures sur 6 |
+| Création du modèle refusée | arrêt, 1 essai sur 1 | 6 sur 6 |
+| DLL du modèle incomplète | arrêt, 1 essai sur 1 | 6 sur 6 |
+| Écran capturé débranché | arrêt, 2 essais sur 2 | 6 sur 6 |
+| Périphérique graphique perdu | aucun arrêt, 1 essai | 6 sur 6 |
+| Aucune, fermeture normale | aucun arrêt, 1 essai | 6 sur 6 |
+
+Un premier passage de la perte du périphérique en rendu découplé n’a pas démarré. La mémoire du PC était pleine et Windows refusait de créer le périphérique. Relancé deux fois avec assez de mémoire, il a réussi. Un essai de plus refuse exprès le premier périphérique, puis demande la réinitialisation. Direct s’ouvre ensuite normalement dans les deux modes.
+
+Le [test du noyau partagé](../tests/shared_core_tests.cpp) couvre les mêmes fermetures avec un modèle de substitution et tourne avec les autres tests.
+
+### Réseau rapide
+
+Le fichier 310.9.16.0 contient deux réseaux, le fichier 310.8.0.0 un seul. [Fonctionnement du choix](TECHNIQUE.md#reseau). Temps GPU médian du modèle seul sur RTX 4090, avec le fichier 310.9.16.0 et sans autre charge.
+
+| Taille de calcul | Passes | Complet | Rapide | Gain |
+|---|---:|---:|---:|---:|
+| 960 × 540 | 1 | 2,37 ms | 1,28 ms | 46 % |
+| 960 × 540 | 5 | 11,9 ms | 6,4 ms | 46 % |
+| 960 × 540 | 10 | 23,9 ms | 12,8 ms | 46 % |
+| 1 920 × 1 080 | 1 | 3,66 ms | 2,15 ms | 41 % |
+| 1 920 × 1 080 | 5 | 18,5 ms | 10,7 ms | 42 % |
+| 1 920 × 1 080 | 10 | 37,0 ms | 21,7 ms | 41 % |
+| 3 840 × 2 160 | 1 | 10,2 ms | 5,8 ms | 43 % |
+| 3 840 × 2 160 | 5 | 51,8 ms | 29,6 ms | 43 % |
+| 3 840 × 2 160 | 10 | 104 ms | 59,5 ms | 43 % |
+
+Le réseau complet donne les mêmes pixels que la 1.7 avec les deux fichiers. Vingt bascules en 1 920 × 1 080 prennent chacune 110 à 227 ms et rendent à chaque fois les mêmes pixels pour un même réseau. La mémoire vidéo passe de 544 à 512 Mio et revient, sans dérive.
+
+Le réseau rapide change un peu moins l’image. À une passe, son écart à l’original vaut 0,85 fois celui du réseau complet en médiane, et de 0,44 à 1,03 fois selon l’image et le style. Le rapport monte à 0,88 à 5 passes et 0,93 à 10. Le scintillement dépend de l’image, 0,6 à 0,9 fois celui du réseau complet sur l’une et 1,1 à 2,9 fois sur une autre.
+
 <a id="version-1-7"></a>
 ## Version 1.7 pour Windows x64 · 30 décembre 2026
 
@@ -168,7 +328,7 @@ En adaptatif, sur la mire à mouvement localisé, les 353 envois acceptés repr�
 
 ### Transitions, arrêt et reproduction
 
-Un essai rapide avec SR et FSR a terminé ses mesures puis quitté avec `0xC0000005`. Le défaut reproduit en fermant la sortie découplée est la perte de la session SR dès la première fermeture, avec `NGX DLSS SR release (0xBAD00004)`. Le journal indiquait aussi cette erreur avec le générateur local. Le moteur NR libérait le contexte du périphérique avant SR. Le correctif rejoint le producteur et transfère NR sur la file d’affichage avant de libérer SR. La session NR reste alors prête pour une reprise, comme en mode synchrone. Sans pile du premier plantage, le lien exact avec cette exception reste à confirmer.
+Un essai rapide avec SR et FSR a terminé ses mesures puis quitté avec `0xC0000005`. Le défaut reproduit en fermant la sortie découplée est la perte de la session SR dès la première fermeture, avec `NGX DLSS SR release (0xBAD00004)`. Le journal indiquait aussi cette erreur avec le générateur local. Le moteur NR libérait le contexte du périphérique avant SR. Le correctif rejoint le producteur et transfère NR sur la file d’affichage avant de libérer SR. La session NR reste alors prête pour une reprise, comme en mode synchrone. Sans pile du premier plantage, le lien exact avec cette exception reste à confirmer. Le plantage à la réouverture après une erreur du moteur est un autre défaut, traité dans les [correctifs après la 1.7](#mesures-1-8).
 
 Le [test de transitions](../tests/adaptive_live_tests.cpp) passe avec DLSS SR, profondeur partagée, demi-cadence, stabilisation, HUD, comparaison, deux passes, taille refusée, désactivation et reprise asynchrone. Le statut confirme le passage de FSR au GPU local, puis à l’arrêt et de nouveau à FSR. Trois fermetures successives en mode découplé avec alternance AMD, local, AMD conservent SR dans le même processus. La quatrième ouverture génère de nouveau avec FSR et SR. Les mesures rapides en adaptatif du tableau ont été rejouées après correction.
 
@@ -603,7 +763,7 @@ Après au moins 12 images de chauffe, chaque palier compte **45 entrées**. Les 
 
 **28 décembre 2026.** Sur cette machine, la génération NVIDIA de 2× à 6× fonctionne quand la sortie reçoit le clavier. Quand le jeu reprend le focus, Streamline revient à une présentation par entrée, même si la sortie reste au-dessus du jeu et continue de soumettre les images. Les cinq facteurs reviennent au niveau demandé dès que la sortie récupère le focus.
 
-**Configuration.** Windows 11, RTX 4090, pilote 621.01, HAGS actif, écran 3 840 × 2 160 à 60 Hz. Streamline 2.14.16 et SM86 0.4.3-bugfix2 du kit R3, moteur DLSS fourni avec le mod, qualité, preset A, cinq images supplémentaires autorisées. Le journal de chaque essai Live confirme `actual_sm=89`, `router=sm86`, `image=ptx_sm86`, 71 noyaux reconnus et le moteur embarqué 310.9.16.0. Aucun échec de création et arrêt propre. Le SDK annonce `dynamic=1`. Les essais portent sur les facteurs fixes. Le [témoin sans SM86](DLSS-G.md#matériel-et-mesures-sans-mod) plafonne à 2×.
+**Configuration.** Windows 11, RTX 4090, pilote 621.01, HAGS actif, écran 3 840 × 2 160 à 60 Hz. Streamline 2.14.16 et SM86 0.4.3-bugfix2 du kit R3, moteur DLSS fourni avec le mod, qualité, preset A, cinq images supplémentaires autorisées. Le journal de chaque essai Live confirme `actual_sm=89`, `router=sm86`, `image=ptx_sm86`, 71 noyaux reconnus et le moteur embarqué 310.9.16.0. Aucun échec de création et arrêt propre. Le SDK annonce `dynamic=1`. Les essais portent sur les facteurs fixes. Le [témoin sans SM86](DLSS-G.md#témoin-streamline--matériel-et-mesures-sans-mod) plafonne à 2×.
 
 **[Banc plein écran](../tests/native_fg_focus.cpp).** Gate Run D3D12 tourne en pilotage automatique dans son propre processus, en plein écran sans bordure. Live traite le flux en 4K avec une passe du modèle DLSS5 310.8.0.0 et sans interpolation locale. Deux séries indépendantes utilisent Windows Graphics Capture. La première capture le moniteur en excluant la sortie. La seconde capture directement la fenêtre du jeu en laissant la sortie visible à la diffusion. Le banc vérifie la fenêtre de premier plan, la fenêtre active et le focus clavier de Windows. Il vérifie aussi la couverture de l’écran, le statut toujours au-dessus de la sortie et le passage du clic au centre par `WindowFromPoint`.
 

@@ -29,6 +29,7 @@ struct ProfileSmoke {
             s.model.structure=i==2 ? 5.f : .8f;
             s.model.mask=i%2;
             s.model.style=i;
+            s.model.fast=i==1;
             s.livePasses=i==2 ? 100 : 3+i;
             s.count=20+i;
             s.hz=10+i;
@@ -68,7 +69,8 @@ struct ProfileSmoke {
         const auto& b=wanted.settings;
         expect(p.extreme==wanted.extended && a.model.intensity==b.model.intensity
             && a.model.tone==b.model.tone && a.model.structure==b.model.structure
-            && a.model.mask==b.model.mask && a.model.style==b.model.style,"Model parameters lost");
+            && a.model.mask==b.model.mask && a.model.style==b.model.style
+            && a.model.fast==b.model.fast,"Model parameters lost");
         expect(a.feedback==b.feedback && a.gain==b.gain && a.split==b.split && a.scale==b.scale
             && a.autoScale==b.autoScale && a.halfRate==b.halfRate && a.targetFps==b.targetFps && a.mfg==b.mfg && a.fsr==b.fsr
             && a.comparison==b.comparison && a.referencePass==b.referencePass

@@ -4,6 +4,8 @@
 #include "image.hpp"
 #include "model_file.hpp"
 
+#include <array>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <format>
@@ -151,6 +153,53 @@ void testModelGuard() {
     std::cout << "Model file checks passed for missing, invalid and distinct x64 files\n";
 }
 
+// The second network is known by the name of its weights. The fixture is a
+// copy of this program with the resources of a model file, never executed.
+void testFastNetwork() {
+    using lens::ModelFile;
+    const auto folder = fs::temp_directory_path() /
+        std::format("dlss5it-weights-{}-{}", GetCurrentProcessId(), GetTickCount64());
+    const auto path = folder / L"nvngx_dlssnr.dll";
+    if (!fs::create_directory(folder)) throw std::runtime_error("Cannot create unique test directory");
+    struct Cleanup {
+        fs::path folder;
+        ~Cleanup() { std::error_code ec; fs::remove_all(folder, ec); }
+    } cleanup{folder};
+    const auto require = [](bool ok, const char* text) { if (!ok) throw std::runtime_error(text); };
+    const auto add = [&](const wchar_t* name) {
+        std::array<BYTE, 64> weights{};
+        const auto update = BeginUpdateResourceW(path.c_str(), FALSE);
+        require(update && UpdateResourceW(update, RT_RCDATA, name, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US),
+                                          weights.data(), DWORD(weights.size())) && EndUpdateResourceW(update, FALSE),
+                "Cannot write the resource fixture");
+    };
+    require(!ModelFile::offersFast(path), "A missing file offers a network");
+    std::ofstream(path) << "Not a program";
+    require(!ModelFile::offersFast(path), "A text file offers a network");
+    std::array<wchar_t, 32768> self{};
+    require(GetModuleFileNameW(nullptr, self.data(), DWORD(self.size())) != 0, "Cannot find the test program");
+    fs::copy_file(self.data(), path, fs::copy_options::overwrite_existing);
+    {
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.exceptions(std::ios::failbit | std::ios::badbit);
+        IMAGE_DOS_HEADER dos{};
+        file.read(reinterpret_cast<char*>(&dos), sizeof(dos));
+        const auto at = dos.e_lfanew + offsetof(IMAGE_NT_HEADERS64, FileHeader.Characteristics);
+        WORD flags = 0;
+        file.seekg(at).read(reinterpret_cast<char*>(&flags), sizeof(flags));
+        flags |= IMAGE_FILE_DLL;
+        file.seekp(at).write(reinterpret_cast<const char*>(&flags), sizeof(flags));
+    }
+    add(L"WEIGHTS_HT"); // The full network alone, as in 310.8.0.0.
+    require(!ModelFile::offersFast(path) && ModelFile(path).info().find("fast network") == std::string::npos,
+            "The full network was taken for the fast one");
+    add(L"WEIGHTS_CC_SMALL_FP8");
+    const ModelFile open(path);
+    require(ModelFile::offersFast(path) && open.info().find("x64 PE | fast network | Authenticode ") != std::string::npos,
+            "The fast network of an open file was not found");
+    std::cout << "Fast network found by its weights, absent from older, missing and foreign files\n";
+}
+
 void testGpuCopy() {
     using namespace lens;
     Gpu gpu(false);
@@ -180,6 +229,7 @@ int main(int argc, char** argv) {
             testAdapterSelection();
             testFgPolicy();
             testModelGuard();
+            testFastNetwork();
         }
         else if (argc == 2 && std::string_view(argv[1]) == "--gpu") testGpuCopy();
         else throw std::invalid_argument("Usage: bench-tests [--gpu]");

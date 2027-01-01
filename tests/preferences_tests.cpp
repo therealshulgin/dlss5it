@@ -169,7 +169,7 @@ int main() try {
         return !s.autoScale && s.targetFps==60 && !s.halfRate && s.mfg==1 && s.fsr &&
                !s.decoupled && s.generationBudgetMs==0 &&
                !s.preferDuplication && !s.adaptiveCadence && !s.autoCalibrate && !s.motionPriority &&
-               !s.superResolution && !s.autoHud;
+               !s.superResolution && !s.autoHud && !s.model.fast;
     };
     require(defaultPerformance(config.current.settings),"Unexpected default performance settings");
     config.save(path);
@@ -190,7 +190,7 @@ int main() try {
     s.effect = false;
     s.liveBeta = .87f; s.gain = 4; s.feedback = .875f;
     s.livePasses = 100; s.hz = 60; s.count = 50;
-    s.model.style = 2; s.model.mask = 0;
+    s.model.style = 2; s.model.mask = 0; s.model.fast = true;
     s.model.intensity = 10; s.model.tone = 5; s.model.structure = 7;
     s.scale = 1.f/3; s.split = .7f;
     s.autoScale=s.halfRate=true;
@@ -216,6 +216,8 @@ int main() try {
     config.profiles[2] = config.current;
     config.profiles[2].settings.autoHud = false;
     config.profiles[1].settings.autoHud = true;
+    config.profiles[2].settings.model.fast = false;
+    config.profiles[1].settings.model.fast = true;
     config.profiles[1].settings.scale = .125f;
     config.profiles[1].settings.targetFps = 30;
     config.profiles[1].settings.halfRate = true;
@@ -243,6 +245,8 @@ int main() try {
             loaded.current.settings.autoHud && loaded.current.settings.protectHud &&
             loaded.profiles[1].settings.autoHud && !loaded.profiles[1].settings.protectHud &&
             !loaded.profiles[2].settings.autoHud && loaded.profiles[2].settings.protectHud &&
+            loaded.current.settings.model.fast && loaded.profiles[1].settings.model.fast &&
+            !loaded.profiles[2].settings.model.fast &&
             !loaded.profiles[1].settings.superResolution &&
             loaded.current.settings.targetFps==120 && loaded.current.settings.mfg==6 &&
             defaultPerformance(loaded.profiles[0].settings) &&
@@ -296,7 +300,7 @@ int main() try {
     reject([&]{ Preferences::decode(expected + " x"); });
     reject([&]{ Preferences::decode(expected.substr(0,expected.size()-3)); });
     reject([&]{ Preferences::decode(std::string(expected).replace(8,2,std::to_string(Preferences::formatVersion+1))); });
-    const std::string header="DLSS5IT 13\n2 1 0 0 2 ";
+    const std::string header="DLSS5IT 14\n2 1 0 0 2 ";
     require(expected.starts_with(header+"0\n"),"French language marker");
     for (const char* value : {"2","-1","fr",""})
         reject([&]{ Preferences::decode(std::string(expected).replace(header.size(),1,value)); });
@@ -314,8 +318,9 @@ int main() try {
                                 "1 60 1 7 1 1","1 60 1","1 60 1 1 2 0","1 60 1 1 0 -1"})
         reject([&]{ Preferences::decode(std::string(expected).replace(offset+1,controls.size()-2,invalid)); });
     const auto newFields=offset+controls.size();
-    require(expected.substr(newFields,19)=="1 20 1 1 1 1 1 1 1\n","Decoupling, generation budget, SR, FSR and auto HUD controls");
-    for (int field : {11,13,15,17})
+    require(expected.substr(newFields,21)=="1 20 1 1 1 1 1 1 1 1\n",
+            "Decoupling, generation budget, SR, FSR, auto HUD and network controls");
+    for (int field : {11,13,15,17,19})
         for (const char* invalid : {"2","-1","x",""})
             reject([&]{ Preferences::decode(std::string(expected).replace(newFields+field,1,invalid)); });
     for (const char* invalid : {"2 1 1","1 -1 1","1 1 2","1 1","1 1 x"})
@@ -330,6 +335,15 @@ int main() try {
     auto oldFile=expected;
     auto defaults=config;
     size_t cursor=lineAt+shortcutLine.size();
+    for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
+        const auto end=oldFile.find('\n',cursor);
+        oldFile.erase(end-2,2);
+        cursor=end-1;
+        p->settings.model.fast=false;
+    }
+    oldFile.replace(8,2,"13");
+    require(Preferences::decode(oldFile).encode()==defaults.encode(),"Legacy v13 keeps the full network");
+    cursor=lineAt+shortcutLine.size();
     for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
         const auto end=oldFile.find('\n',cursor);
         oldFile.erase(end-2,2);
@@ -359,7 +373,7 @@ int main() try {
         p->settings.superResolution=false;
     }
     oldFile.replace(8,2,"10");
-    require(Preferences::decode(oldFile).encode()==defaults.encode(),"Legacy v10 keeps bilinear scaling");
+    require(Preferences::decode(oldFile).encode()==defaults.encode(),"Legacy v10 keeps DLSS SR off");
     cursor=oldFile.find(shortcutLine)+shortcutLine.size();
     for (auto* p : {&defaults.current,&defaults.profiles[0],&defaults.profiles[1],&defaults.profiles[2]}) {
         const auto end=oldFile.find('\n',cursor);
@@ -467,7 +481,7 @@ int main() try {
     std::ofstream(path,std::ios::binary) << expected << std::string(8192,' ');
     reject([&]{ Preferences::load(path); });
     require(fs::remove(path) && fs::remove(root),"Temporary file cleanup");
-    std::cout << "Preferences OK: v1-v12 migration, independent auto HUD, FSR default and fallback, Super Resolution, DXGI, calibration, adaptive cadence, decoupled rendering, generation budget, shortcut, indicator, Live comparisons, geometry, malformed data, atomic writes\n";
+    std::cout << "Preferences OK: v1-v13 migration, network choice, independent auto HUD, FSR default and fallback, Super Resolution, DXGI, calibration, adaptive cadence, decoupled rendering, generation budget, shortcut, indicator, Live comparisons, geometry, malformed data, atomic writes\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr << "FAIL " << e.what() << '\n';

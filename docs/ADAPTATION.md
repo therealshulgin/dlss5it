@@ -19,7 +19,7 @@ Le moteur revient à une copie complète si les métadonnées manquent, sont inc
 
 Les deux automatismes activent le rendu découplé et suspendent la demi-cadence. Ils s’interrompent pendant la comparaison, le gel, la boucle et la désactivation de l’effet. Décocher les deux pour retrouver la configuration manuelle. Seules les préférences sont enregistrées, les mesures sont reprises sur la machine qui ouvre le profil.
 
-**Lire le résultat.** Pour une sortie de 3 840 × 2 160, un calcul à 50 % donne 1 920 × 1 080. Le GPU agrandit ensuite l’image par interpolation bilinéaire ou avec [DLSS Super Resolution](SUPER-RESOLUTION.md) pour les tailles acceptées. Le modèle DLSS NR travaille à dimensions constantes. Pour tester la génération après la calibration, choisir un [moteur et son facteur](STUDIO.md#moteurs) tout en conservant la même scène et relever les dimensions réelles à chaque essai.
+**Lire le résultat.** Pour une sortie de 3 840 × 2 160, un calcul à 50 % donne 1 920 × 1 080. La sortie garde ensuite le [détail d’origine](TECHNIQUE.md#detail) de la capture ou passe par [DLSS Super Resolution](SUPER-RESOLUTION.md) pour les tailles acceptées. Le modèle DLSS NR travaille à dimensions constantes. Pour tester la génération après la calibration, choisir un [moteur et son facteur](STUDIO.md#moteurs) tout en conservant la même scène et relever les dimensions réelles à chaque essai.
 
 ## Sélection de la capture
 

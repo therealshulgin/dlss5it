@@ -450,6 +450,73 @@ void interruptedPair(const fs::path& root,bool freeze) {
     std::cout<<"Interrupted MFG freeze="<<freeze<<" after="<<at<<" sends="<<report.accepted
              <<" cancelled="<<cancelled<<" passes="<<evaluations<<" OK\n";
 }
+// Another network needs a new feature. Live keeps its picture, restarts the
+// history, and a refusal leaves the full network running.
+void networks(const fs::path& root,bool decoupled) {
+    duplicate=refused=builtFast=false;
+    offered=true;
+    features=engines=0;
+    Settings c;
+    c.decoupled=decoupled;
+    const auto v=viewport();
+    Studio s(root,{});
+    const auto after=[&](uint64_t inferences) {
+        return wait(s,[&](auto x){return x.firstFrame && x.inferences==inferences && (!decoupled || x.corrected);});
+    };
+    const auto choose=[&](bool fast) { c.model.fast=fast; s.update(c,v); };
+    const auto start=[&] {
+        s.send(Task::CloseLive);
+        wait(s,[](auto x){return !x.live;});
+        allowed=1;
+        choose(false);
+        s.send(Task::Live);
+        require(wait(s,[](auto x){return x.live;}).fastAvailable==offered,"The first status of Live hides the choice");
+        return after(1);
+    };
+    wait(s,[](auto x){return x.fastAvailable;}); // On offer before Live starts.
+    require(start().fastAvailable && features==1 && !builtFast,"Live did not start on the full network");
+    choose(true);
+    const auto fast=after(2);
+    require(fast.fastAvailable && features==2 && builtFast && fast.distinct==1 && engines==1,
+            "The choice did not reach the still picture, or reloaded the model file");
+    allowed=2;
+    wait(s,[](auto x){return x.distinct==2 && x.inferences==3;});
+    require(features==2,"A capture rebuilt an unchanged network");
+    choose(false);
+    after(4);
+    require(features==3 && !builtFast,"Could not return to the full network");
+    refused=true;
+    choose(true);
+    const auto kept=after(5);
+    require(kept.live && kept.error.empty() && !kept.fastAvailable && features==4 && !builtFast,
+            "A refusal stopped Live or stayed on offer");
+    allowed=3;
+    const auto next=wait(s,[](auto x){return x.distinct==3 && x.inferences==6;});
+    require(features==4 && !next.fastAvailable,"A refused network was tried at each frame");
+    // The refusal passes. A new scale builds the feature again, on request.
+    const auto scale=[&](float value) { c.scale=value; s.update(c,v); };
+    refused=false;
+    scale(.75f);
+    require(after(7).fastAvailable && builtFast && features==5,"The panel kept a refusal that was over");
+    refused=true;
+    scale(1.f);
+    require(!after(8).fastAvailable && !builtFast,"A second refusal was not reported");
+    choose(false);
+    require(after(9).fastAvailable && !builtFast,"The full network must leave the other one on offer");
+    // So does a new Live session.
+    refused=false;
+    require(start().fastAvailable && !builtFast,"A restart did not offer the network again");
+    choose(true);
+    require(after(2).fastAvailable && builtFast,"The network could not be used after a refusal");
+    // An older file. The panel must not offer the choice, even before a try.
+    offered=false;
+    require(!start().fastAvailable && !builtFast,"A file without this network has it on offer");
+    const int built=features;
+    choose(true);
+    require(!after(2).fastAvailable && features==built && !builtFast,"A saved choice was applied to a file without this network");
+    offered=true;
+    std::cout<<"Network choice in Live, refusal, restart and older file OK, decoupled="<<decoupled<<"\n";
+}
 void saveFailure(const fs::path& root) {
     allowed=1;
     duplicate=false;
@@ -469,6 +536,98 @@ void saveFailure(const fs::path& root) {
     const auto recovered=wait(s,[](auto x){return x.savedAt!=0;});
     require(recovered.exportError.empty() && fs::file_size(root/"saved.png")>0,"Export retry failed");
     std::cout<<"B2 indicators available through frame 7, PNG retry OK\n";
+}
+void fineDetail(const fs::path& root) {
+    // The identity model runs below full size. Every path must still show the
+    // capture itself, down to one-pixel strokes.
+    detailed=true;
+    duplicate=controlled=false;
+    const auto verify=[&](Studio& s,int number,const char* path,int tolerance=0) {
+        wait(s,[&](auto x){return x.firstFrame && x.distinct==uint64_t(number);});
+        const auto shown=displayed.load();
+        const auto expected=strokes(number);
+        int most=0;
+        for (size_t i=0;i<expected.size();++i) most=std::max(most,std::abs(int((*shown)[i])-int(expected[i])));
+        if (most>tolerance) throw std::runtime_error(std::format("{} lost the capture detail, frame {}: {} levels",path,number,most));
+    };
+    Settings base;
+    base.scale=.75f;
+    struct Path { const char* name; Settings settings; int tolerance=0; };
+    std::vector<Path> paths{{"Serial",base},{"Three passes",base},{"Half Rate",base},{"Reference pass",base},
+                            {"Automatic HUD",base},{"Stabilized",base,2}};
+    paths[1].settings.livePasses=3;
+    paths[1].settings.asyncGpu=true;
+    paths[2].settings.halfRate=true;
+    paths[3].settings.livePasses=3;
+    paths[3].settings.compareLive=true;
+    paths[3].settings.referencePass=1;
+    paths[4].settings.autoHud=true;
+    paths[5].settings.stabilize=true;
+    for (const auto& path:paths) {
+        allowed=1;
+        Studio s(root,{});
+        s.update(path.settings,viewport());
+        s.send(Task::Live);
+        for (int number=1;number<=4;++number) {
+            allowed=number;
+            verify(s,number,path.name,path.tolerance);
+        }
+        const auto samples=s.recentMeasurements();
+        require(samples.size()==4 && samples[1].reused==path.settings.halfRate && samples[1].width==testWidth*3/4 &&
+                samples[1].evaluations==(path.settings.halfRate ? 0 : path.settings.livePasses),"Detail fixture took another path");
+    }
+    {
+        // A held second job leaves the first result as the anchor of capture 2.
+        allowed=1;
+        started=permitted=0;
+        controlled=true;
+        Studio s(root,{});
+        struct Release { ~Release(){permitted=1000;} } release;
+        auto c=base;
+        c.decoupled=true;
+        s.update(c,viewport());
+        s.send(Task::Live);
+        verify(s,1,"Uncorrected");
+        permitted=1;
+        wait(s,[](auto x){return x.corrected;});
+        verify(s,1,"Exact correction");
+        allowed=2;
+        wait(s,[](auto x){return x.distinct==2 && x.corrected && x.reused && started==2;});
+        verify(s,2,"Transported correction");
+        s.send(Task::CloseLive);
+        permitted=1000;
+        wait(s,[](auto x){return !x.live;});
+        controlled=false;
+    }
+    {
+        // Other sizes, a black difference and the PNG during one session.
+        allowed=1;
+        Studio s(root,{});
+        auto c=base;
+        s.update(c,viewport());
+        s.send(Task::Live);
+        verify(s,1,"Before resizing");
+        for (float scale:{1.f,.875f,.75f}) {
+            const auto frames=s.state().frames;
+            c.scale=scale;
+            s.update(c,viewport());
+            wait(s,[&](auto x){return x.frames>frames && x.width==unsigned(testWidth*scale);});
+            verify(s,1,"Scale change");
+        }
+        s.send({Task::SaveLive,0,root/"detail.png"});
+        wait(s,[](auto x){return x.savedAt!=0;});
+        require(loadPng(root/"detail.png").rgba==strokes(1),"Export lost the capture detail");
+        const auto frames=s.state().frames;
+        c.compareLive=true;
+        c.comparison={CompareView::Difference,16};
+        s.update(c,viewport());
+        wait(s,[&](auto x){return x.frames>frames;});
+        Pixels black(4*testWidth*testHeight);
+        for (size_t i=3;i<black.size();i+=4) black[i]=255;
+        require(*displayed.load()==black,"Resizing counted as a difference");
+    }
+    detailed=false;
+    std::cout<<"Identity model at 75%: six serial paths, decoupled, scale changes, PNG and difference OK\n";
 }
 void quarantine(const fs::path& root) {
     duplicate=false;
@@ -512,6 +671,7 @@ int main() try {
         std::format("live-test-{}-{}",GetCurrentProcessId(),GetTickCount64());
     require(fs::create_directory(root),"Test directory exists");
     quarantine(root);
+    fineDetail(root);
     experiments(root);
     detachedFrames(root);
     detachedReplacements(root);
@@ -527,6 +687,7 @@ int main() try {
 #endif
     publications(root,false);
     publications(root,true);
+    for (bool variant : {false,true}) networks(root,variant);
     pausedLoop(root,false,1,0);
     pausedLoop(root,true,1,0);
     pausedLoop(root,false,2,0);

@@ -298,7 +298,7 @@ struct Panel {
     bool testReadback=false;
     ImVec2 rateToggles[2]{},targetPoint{},localPoint{},offPoint{},fsrPoint{},sixPoint{},autoPoint{};
     ImVec2 nativeTwoPoint{},halfScalePoint{},fullScalePoint{};
-    ImVec2 srPoint{},bilinearPoint{},qualityPoint{},balancedPoint{},ultraPoint{};
+    ImVec2 srPoint{},detailPoint{},qualityPoint{},balancedPoint{},ultraPoint{};
     ImVec2 duplicationPoint{},cadencePoint{},priorityPoint{},calibrationPoint{};
 #ifdef LENS_DLSSG
     ImVec2 nativePoint{},nativeAdaptivePoint{},nativeParallelPoint{};
@@ -1586,18 +1586,18 @@ struct Panel {
     }
 
     void upscalerChoice() {
-        const auto bilinear=tr("GPU bilinear","Bilinéaire GPU");
-        if (button(bilinear,(avail()-8)*.5f,settings.superResolution ? 0 : 2,32))
+        if (button(tr("Original detail","Détail d’origine"),(avail()-8)*.5f,settings.superResolution ? 0 : 2,32))
             settings.superResolution=false;
 #ifdef LENS_UI_TEST
-        bilinearPoint=itemCenter();
+        detailPoint=itemCenter();
 #endif
         if (ui::IsItemHovered())
-            ui::SetTooltip("%s",tr("Resize the processed image with a bilinear filter. No additional DLL.",
-                                   "Redimensionner l’image traitée par filtrage bilinéaire. Aucune DLL supplémentaire."));
+            ui::SetTooltip("%s",tr("Keep the full-resolution capture and add only what the model changed.\nNo additional DLL.",
+                                   "Garder la capture en pleine résolution et y ajouter seulement ce que le modèle a changé.\n"
+                                   "Aucune DLL supplémentaire."));
         ui::SameLine();
-        // A saved request stays visible on a different PC. Switching back to
-        // bilinear must still work when the optional runtime is unavailable.
+        // A saved request stays visible on a different PC. Switching back must
+        // still work when the optional runtime is unavailable.
         ui::BeginDisabled(!state.srAvailable);
         if (button("DLSS Super Resolution",-1,settings.superResolution ? 2 : 0,32) &&
             !settings.superResolution) {
@@ -1621,6 +1621,31 @@ struct Panel {
         }
     }
 
+    void networkControls() {
+        auto& fast=settings.model.fast;
+        ui::AlignTextToFramePadding();
+        ui::TextUnformatted(tr("Network","Réseau"));
+        ui::SameLine(u(115));
+        // "Original" already means the unprocessed picture in this panel.
+        if (button(tr("Full","Complet"),(avail()-8)*.5f,fast ? 0 : 2,28)) fast=false;
+        ui::SameLine();
+        // Keep a saved choice visible with an older model file. The engine
+        // then runs the full network.
+        ui::BeginDisabled(!state.fastAvailable);
+        if (button(tr("Fast","Rapide"),-1,fast ? 2 : 0,28)) fast=true;
+        ui::EndDisabled();
+        if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ui::SetTooltip("%s",state.fastAvailable ?
+                tr("Smaller network. 41 to 46% less GPU time per pass on an RTX 4090.\nThe picture changes, usually with a lighter effect at one pass.",
+                   "Réseau plus petit. 41 à 46 % de temps GPU en moins par passe sur RTX 4090.\nL’image change, avec un effet souvent plus léger à une passe.") :
+                tr("No usable fast network in this model file.\nVersion 310.9.16.0 includes one.",
+                   "Aucun réseau rapide utilisable dans ce fichier de modèle.\nLa version 310.9.16.0 en contient un."));
+        // The first status arrives later than the panel. Live implies it.
+        if (fast && state.live && !state.fastAvailable)
+            ui::TextColored(warn,"%s",tr("Unavailable · Full network in use.",
+                                         "Indisponible · Réseau complet utilisé."));
+    }
+
     void upscalerStatus(bool ready,bool native,bool sourceOnly) {
         const auto note=[&](const char* text) {
             ui::TextColored(warn,"%s",text);
@@ -1636,7 +1661,7 @@ struct Panel {
             if (sourceOnly) caption(tr("Original only · DLSS SR idle.","Original seul · DLSS SR en attente."));
             else if (native) caption(tr("Choose a lower scale to use DLSS SR.","Réduire l’échelle pour utiliser DLSS SR."));
             else if (ready && state.srMode==SrMode::Failed)
-                note(tr("DLSS SR failed · Using GPU bilinear.","Échec de DLSS SR · Repli bilinéaire GPU."));
+                note(tr("DLSS SR failed · Using original detail.","Échec de DLSS SR · Détail d’origine utilisé."));
             else if (ready && state.srMode==SrMode::Unsupported)
                 note(tr("DLSS SR cannot use this size. Try Quality or a larger output.",
                         "Taille refusée par DLSS SR. Essayer Qualité ou agrandir la sortie."));
@@ -1712,7 +1737,8 @@ struct Panel {
             const bool requested=!ready && sr && state.srAvailable && !settings.compareLive && !settings.liveLoop;
             const auto method=native ? tr("Native 1:1","Natif 1:1") :
                 ready && state.srActive ? "DLSS Super Resolution" :
-                requested ? tr("DLSS SR requested","DLSS SR demandé") : tr("GPU bilinear","Bilinéaire GPU");
+                requested ? tr("DLSS SR requested","DLSS SR demandé") :
+                settings.liveLoop ? tr("Bilinear","Bilinéaire") : tr("Original detail","Détail d’origine");
             ui::TextColored(ready && state.srActive ? accent : ink,"%s",method);
         }
         if (display.width && display.height) upscalerStatus(ready,native,sourceOnly || size.blocked());
@@ -2169,6 +2195,7 @@ struct Panel {
             ui::SameLine(u(115));
             ui::SetNextItemWidth(-1);
             ui::Combo("##style",&m.style,"Style 0\0Style 1\0Style 2\0");
+            networkControls();
             bool mask=m.mask!=0;
             if (toggle(tr("Automatic mask","Masque automatique"),mask,
                        tr("Use the model’s own mask independently of HUD areas.",

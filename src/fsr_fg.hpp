@@ -1,5 +1,6 @@
 #pragma once
 #include "blend.hpp"
+#include "overlay_guard.hpp"
 #include <filesystem>
 
 namespace lens {
@@ -13,10 +14,12 @@ public:
     ~FsrFg();
     void clear();
     void invalidate();
-    // Only call for adjacent real endpoints. The optional mixer owns the
-    // current endpoint's automatic HUD mask. Returns a borrowed RGBA8 midpoint.
+    // Only call for adjacent real endpoints. The captures behind them give
+    // the motion, at the size of the depth map, and protect thin overlays.
+    // The optional mixer owns the current endpoint's automatic HUD mask.
+    // Returns a borrowed RGBA8 midpoint.
     ID3D12Resource* interpolate(ID3D12Resource* previous,ID3D12Resource* current,
-                               ID3D12Resource* vectors,ID3D12Resource* depth,
+                               CapturePair captures,ID3D12Resource* depth,
                                double intervalMs,std::span<const HudRegion> regions={},
                                Blend* autoHud=nullptr);
 };

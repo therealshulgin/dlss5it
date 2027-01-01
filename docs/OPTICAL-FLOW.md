@@ -6,7 +6,7 @@
 
 ## Utilisation dans les trois modes
 
-La zone libre, le suivi de fenêtre et le plein écran passent par le [même moteur](../src/studio.cpp). Les images d’entrée sont deux captures brutes consécutives, avant tout traitement. La première image initialise la référence. Une coupe, un changement de dimensions ou de profil et une remise à zéro écartent l’ancien mouvement. La carte ne reçoit aucune donnée interne du jeu.
+La zone libre, le suivi de fenêtre et le plein écran passent par le [même moteur](../src/studio.cpp). Les images d’entrée sont deux captures brutes consécutives, avant tout traitement. La première image initialise la référence. Une coupe, un changement de dimensions ou de profil et une remise à zéro écartent l’ancien mouvement. La carte ne reçoit aucune donnée interne du jeu. Depuis la 1.8, AMD FSR 3.1 utilise sa propre [recherche de mouvement](FSR-FG.md#mouvement-rapide), même quand Optical Flow est actif.
 
 | Réglage | Effet attendu | Limite |
 |---|---|---|

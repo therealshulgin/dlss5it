@@ -169,6 +169,7 @@ struct Status {
     bool srAvailable=false, srActive=false;
     bool fsrAvailable=false;
     std::string fsrError;
+    bool fastAvailable=false; // The model file holds a second network and it was not refused.
     SrMode srMode=SrMode::Off;
     std::string srError;
     double srMs=0;

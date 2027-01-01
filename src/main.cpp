@@ -66,6 +66,7 @@ Options parse(int argc, wchar_t** argv) {
             else if (arg == L"--structure") e.structure = parseNumber(value, -10.f, 10.f);
             else if (arg == L"--style") e.style = parseNumber(value, 0, 2);
             else if (arg == L"--mask") e.mask = parseNumber(value, 0, 1);
+            else if (arg == L"--fast") e.fast = parseNumber(value, 0, 1) != 0;
             else throw std::invalid_argument("Unknown option");
         }
     }
@@ -94,6 +95,9 @@ void run(const Options& o, std::ostream& log) {
 #else
         file.emplace(o.model);
         log << file->info() << '\n';
+        // The runtime would run the full network and still report success.
+        if (o.experiment.fast && !ModelFile::offersFast(file->path()))
+            throw std::runtime_error("This model file has no fast network");
 #endif
     }
     Gpu gpu(o.debug);
@@ -123,7 +127,7 @@ int wmain(int argc, wchar_t** argv) {
         std::cout << "DLSS5IT " DLSS5IT_VERSION "\n"
                   << "lens-bench --out NEW_DIR [--scene chart|lake|canal | --input FILE.png]\n"
                   << "           [--debug] [--model PATH_TO_nvngx_dlssnr.dll]\n"
-                  << "           [--passes 1..100 [--series all|T1|T2|T3|T4] [--style 0..2] [--mask 0|1]\n"
+                  << "           [--passes 1..100 [--series all|T1|T2|T3|T4] [--style 0..2] [--mask 0|1] [--fast 0|1]\n"
                   << "            [--intensity N] [--tone N] [--structure N]] (strengths -10..10)\n"
                   << "Default: controls only. --model loads your local x64 NGX model DLL.\n";
         return argc == 1 ? 2 : 0;

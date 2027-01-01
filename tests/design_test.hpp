@@ -157,7 +157,7 @@ struct DesignTest {
         }
         else if (frame>=289 && frame<297) {
             const auto clickFrame=frame-289;
-            move(clickFrame<4 ? p.bilinearPoint : p.srPoint);
+            move(clickFrame<4 ? p.detailPoint : p.srPoint);
             io.AddMouseButtonEvent(0,clickFrame%4==1);
         }
         else if (frame>=299 && frame<311) {
@@ -265,6 +265,7 @@ struct DesignTest {
             p.settings.comparison.view=CompareView::Pair;
             p.settings.comparison.zoom=2.f;
             p.settings.model.intensity=8.f;
+            p.settings.model.fast=true;
             p.settings.hudCount=2;
             p.settings.autoHud=true;
             p.settings.hud[1]={.1f,.2f,.3f,.4f};
@@ -528,7 +529,7 @@ struct DesignTest {
             if (s.superResolution!=p.state.srAvailable || s.scale!=(p.state.srAvailable ? 2.f/3 : 1.f))
                 throw std::runtime_error("SR availability check or automatic Quality preset failed");
             // Simulate loading a profile made on another machine. The user
-            // must still be able to adjust scale and choose bilinear.
+            // must still be able to adjust scale and turn SR off.
             if (!p.state.srAvailable) p.settings.superResolution=true;
         }
         if (frame>=258 && frame<=274 && (frame-258)%4==0) {
@@ -555,7 +556,7 @@ struct DesignTest {
             if (s.superResolution!=p.state.srAvailable || s.scale!=.5f ||
                 selectedGenerator(s)!=selectedBeforeSr)
                 throw std::runtime_error("Changing the upscaler affected scale or generation");
-            log<<"SR available="<<p.state.srAvailable<<" bilingual selectors, presets and bilinear return OK\n";
+            log<<"SR available="<<p.state.srAvailable<<" bilingual selectors, presets and return to original detail OK\n";
         }
         if (frame==310) {
             if (!p.prefs.english || s.fsr!=p.state.fsrAvailable || s.mfg!=profileFactor ||

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(DLSS5IT VERSION 1.7 LANGUAGES CXX RC)
+project(DLSS5IT VERSION 1.8 LANGUAGES CXX RC)
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Use MSVC on Windows x64")
 endif()
@@ -120,7 +120,25 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/synthesis_cs.hpp"
           /Fh "${CMAKE_CURRENT_BINARY_DIR}/synthesis_cs.hpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/synthesis.hlsl"
   DEPENDS src/synthesis.hlsl VERBATIM)
 target_sources(render PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/synthesis_cs.hpp")
-target_include_directories(render PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+# One presentation shader for each feature, twice for those that can enlarge a
+# smaller result. DETAIL names the register of the reduced capture.
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+foreach(variant basic compare:COMPARE=1 hud:AUTO_HUD=1 detail:DETAIL=t2
+        detail_compare:COMPARE=1:DETAIL=t3 detail_hud:AUTO_HUD=1:DETAIL=t2 restore:RESTORE=1)
+  string(REPLACE ":" ";" macros "${variant}")
+  list(POP_FRONT macros name)
+  set(defines "")
+  foreach(macro ${macros})
+    list(APPEND defines /D "${macro}")
+  endforeach()
+  set(header "${CMAKE_CURRENT_BINARY_DIR}/shaders/blend_${name}.hpp")
+  add_custom_command(OUTPUT "${header}"
+    COMMAND "${LENS_FXC}" /nologo /Ges /O3 /T cs_5_1 /E main ${defines} /Vn blend_${name}
+            /Fh "${header}" "${CMAKE_CURRENT_SOURCE_DIR}/src/blend.hlsl"
+    DEPENDS src/blend.hlsl VERBATIM)
+  target_sources(render PRIVATE "${header}")
+endforeach()
+target_include_directories(render PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 target_link_libraries(render PUBLIC images PRIVATE d3d12 dxgi bcrypt wintrust d3dcompiler)
 add_executable(lens-bench src/main.cpp)
 dlss5it_version(lens-bench "DLSS5IT command-line benchmark")
@@ -183,13 +201,30 @@ if(LENS_NGX)
   # Super Resolution is an optional runtime feature, independent of DLSS-G.
   # Keep both official NGX features in the application, outside the NR adapter.
   add_library(super-resolution STATIC src/super_resolution.cpp)
-  target_include_directories(super-resolution SYSTEM PRIVATE "${NGX_ROOT}/include")
-  target_compile_definitions(super-resolution PRIVATE DLSS5IT_VERSION="${PROJECT_VERSION}")
+  # The Live worker holds the shared NGX session as well (ngx_session.hpp).
+  target_include_directories(super-resolution SYSTEM PUBLIC "${NGX_ROOT}/include")
+  target_compile_definitions(super-resolution PUBLIC DLSS5IT_VERSION="${PROJECT_VERSION}")
   target_link_libraries(super-resolution PUBLIC render PRIVATE wintrust crypt32 setupapi
       debug "${NGX_ROOT}/lib/nvsdk_ngx_d_dbg.lib" optimized "${NGX_ROOT}/lib/nvsdk_ngx_d.lib")
   add_library(fsr-fg STATIC src/fsr_fg.cpp)
   target_link_libraries(fsr-fg PUBLIC render)
   if(LENS_FSR)
+    target_sources(fsr-fg PRIVATE src/far_motion.cpp src/overlay_guard.cpp)
+    # The driver still builds its own code, but no frame waits for HLSL.
+    foreach(shader far_motion:prepare far_motion:shrink far_motion:search far_motion:vote far_motion:refine
+            far_motion:spread far_motion:judge far_motion:expand overlay_guard:flow overlay_guard:survey
+            overlay_guard:mark overlay_guard:grow overlay_guard:restore)
+      string(REPLACE ":" ";" shader "${shader}")
+      list(GET shader 0 file)
+      list(GET shader 1 entry)
+      set(header "${CMAKE_CURRENT_BINARY_DIR}/shaders/${file}_${entry}.hpp")
+      add_custom_command(OUTPUT "${header}"
+        COMMAND "${LENS_FXC}" /nologo /Ges /O3 /T cs_5_1 /E ${entry} /Vn ${file}_${entry}
+                /Fh "${header}" "${CMAKE_CURRENT_SOURCE_DIR}/src/${file}.hlsl"
+        DEPENDS "src/${file}.hlsl" VERBATIM)
+      target_sources(fsr-fg PRIVATE "${header}")
+    endforeach()
+    target_include_directories(fsr-fg PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
     target_include_directories(fsr-fg SYSTEM PRIVATE "${FSR_ROOT}/include")
     target_compile_definitions(fsr-fg PRIVATE LENS_FSR=1)
     target_link_libraries(fsr-fg PRIVATE bcrypt)
@@ -281,7 +316,26 @@ if(LENS_NGX)
       add_executable(fsr-fg-tests tests/fsr_fg_tests.cpp)
       target_link_libraries(fsr-fg-tests PRIVATE fsr-fg)
       add_test(NAME gpu-fsr-unavailable COMMAND fsr-fg-tests "${CMAKE_CURRENT_BINARY_DIR}/fsr-missing" --missing)
-      set_tests_properties(gpu-fsr-unavailable PROPERTIES LABELS gpu)
+      add_executable(far-motion-tests tests/far_motion_tests.cpp)
+      target_link_libraries(far-motion-tests PRIVATE fsr-fg)
+      add_test(NAME gpu-far-motion COMMAND far-motion-tests)
+      # The images that the Live worker sends, with AMD's own runtime.
+      add_executable(fsr-worker-tests tests/fsr_worker_tests.cpp)
+      target_link_libraries(fsr-worker-tests PRIVATE render super-resolution fsr-fg d3d11 dxgi dwmapi windowsapp)
+      set_tests_properties(gpu-fsr-unavailable gpu-far-motion PROPERTIES LABELS gpu)
+      # What the worker hands to FSR. AMD's runtime is not needed.
+      add_executable(fsr-inputs-tests tests/fsr_inputs_tests.cpp)
+      target_link_libraries(fsr-inputs-tests PRIVATE render super-resolution fsr-fg d3d11 dxgi dwmapi windowsapp)
+      add_test(NAME gpu-fsr-inputs COMMAND fsr-inputs-tests)
+      set_tests_properties(gpu-fsr-inputs PROPERTIES LABELS gpu TIMEOUT 90)
+      # The runtime is loaded from ROOT/local/fsr.
+      cmake_path(GET FSR_ROOT PARENT_PATH root)
+      cmake_path(GET root PARENT_PATH root)
+      if(EXISTS "${root}/local/fsr/amd_fidelityfx_dx12.dll")
+        add_test(NAME gpu-fsr COMMAND fsr-fg-tests "${root}")
+        add_test(NAME gpu-fsr-worker COMMAND fsr-worker-tests "${root}")
+        set_tests_properties(gpu-fsr gpu-fsr-worker PROPERTIES LABELS gpu TIMEOUT 180)
+      endif()
     endif()
     add_executable(super-resolution-tests tests/super_resolution_tests.cpp)
     target_link_libraries(super-resolution-tests PRIVATE super-resolution)
@@ -294,6 +348,22 @@ if(LENS_NGX)
     target_link_libraries(adaptive-live-tests PRIVATE render super-resolution fsr-fg d3d11 dxgi dwmapi windowsapp)
     add_test(NAME gpu-adaptive-live COMMAND adaptive-live-tests)
     set_tests_properties(gpu-recovery gpu-live-worker gpu-adaptive-live PROPERTIES LABELS gpu TIMEOUT 90)
+    set_tests_properties(gpu-live-worker PROPERTIES TIMEOUT 180)
+    # Real adapter and driver core, inert model, no optional NVIDIA runtime.
+    add_library(stand-in-model SHARED tests/stand_in_model.cpp)
+    target_include_directories(stand-in-model SYSTEM PRIVATE "${NGX_ROOT}/include")
+    set_target_properties(stand-in-model PROPERTIES OUTPUT_NAME nvngx_dlssnr ARCHIVE_OUTPUT_NAME stand-in-model
+        RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:lens-nvngx>/stand-in-model")
+    add_executable(shared-core-tests tests/shared_core_tests.cpp)
+    target_link_libraries(shared-core-tests PRIVATE render lens-nvngx super-resolution fsr-fg d3d11 dxgi dwmapi windowsapp)
+    add_dependencies(shared-core-tests stand-in-model)
+    add_test(NAME gpu-shared-core COMMAND shared-core-tests "$<TARGET_FILE:stand-in-model>")
+    set_tests_properties(gpu-shared-core PROPERTIES LABELS gpu TIMEOUT 120 SKIP_RETURN_CODE 77)
+    add_executable(network-tests tests/network_tests.cpp)
+    target_link_libraries(network-tests PRIVATE render lens-nvngx)
+    add_dependencies(network-tests stand-in-model)
+    add_test(NAME gpu-network COMMAND network-tests "$<TARGET_FILE:stand-in-model>")
+    set_tests_properties(gpu-network PROPERTIES LABELS gpu TIMEOUT 90)
     # Opt-in visible A/B on a monitor with a private NR model.
     add_executable(adaptive-desktop-tests tests/adaptive_live_tests.cpp)
     target_compile_definitions(adaptive-desktop-tests PRIVATE LENS_ADAPTIVE_DESKTOP=1)
@@ -373,7 +443,8 @@ if(BUILD_TESTING)
   add_test(NAME invalid-intensity COMMAND lens-bench --out unused --model none --passes 10 --intensity nan)
   add_test(NAME invalid-pass-count COMMAND lens-bench --out unused --model none --passes 0)
   add_test(NAME invalid-series COMMAND lens-bench --out unused --model none --passes 1 --series T5)
-  set_tests_properties(invalid-intensity invalid-pass-count PROPERTIES PASS_REGULAR_EXPRESSION "ERROR: Invalid or out-of-range value")
+  add_test(NAME invalid-network COMMAND lens-bench --out unused --model none --passes 1 --fast 2)
+  set_tests_properties(invalid-intensity invalid-pass-count invalid-network PROPERTIES PASS_REGULAR_EXPRESSION "ERROR: Invalid or out-of-range value")
   set_tests_properties(invalid-series PROPERTIES PASS_REGULAR_EXPRESSION "ERROR: Unknown series")
   add_test(NAME gpu-copy COMMAND bench-tests --gpu)
   add_executable(async-gpu-tests tests/async_gpu_tests.cpp)

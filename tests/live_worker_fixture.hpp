@@ -11,10 +11,11 @@
 #include "depth.hpp"
 #include "synthesis.hpp"
 #include "stabilizer.hpp"
+#include <functional>
 #include <iostream>
 #include <utility>
 namespace lens {
-#ifdef LENS_DLSSG
+#if defined(LENS_DLSSG) || defined(LENS_REAL_ENGINE) || defined(LENS_CAMERA)
 constexpr unsigned testWidth=960,testHeight=540;
 #else
 constexpr unsigned testWidth=128,testHeight=96;
@@ -30,10 +31,15 @@ std::atomic<int> depthFrames{0}, submissions{0};
 std::atomic<int> started{0}, permitted{0};
 std::atomic<bool> controlled{false};
 std::atomic<int> failAt{0}, period{166667};
-std::atomic<bool> pairedStamps{false}, panFixture{false}, repeatedPixels{false};
+std::atomic<bool> pairedStamps{false}, panFixture{false}, repeatedPixels{false}, detailed{false};
 std::atomic<int> emptyReads{}, rejectedFlips{}, flipCalls{}, acceptedFlips{}, intermediateCount{};
 std::atomic<int> holdAt{};
 std::atomic<bool> inHold{};
+#ifdef LENS_CAMERA
+// The picture of each capture, and every image sent between two captures.
+std::function<Pixels(int)> camera;
+std::function<void(Pixels)> between;
+#endif
 #ifdef LENS_DLSSG
 Pixels fixture(int number) {
     Pixels p(testWidth*testHeight*4,255);
@@ -47,6 +53,13 @@ Pixels fixture(int number) {
     return p;
 }
 #endif
+// One-pixel strokes over saturated columns, slightly brighter on each capture.
+Pixels strokes(int number) {
+    Pixels p(testWidth*testHeight*4,255);
+    for (unsigned y=0;y<testHeight;++y) for (unsigned x=0;x<testWidth;++x) for (unsigned k=0;k<3;++k)
+        p[4*(y*testWidth+x)+k]=uint8_t(x%7==3 || y%11==5 ? 250 : ((x^y/9)>>k&1 ? 200 : 20)+number);
+    return p;
+}
 struct ProbeContext {
     Gpu& gpu;
     bool managedReads;
@@ -70,6 +83,13 @@ struct ProbeInput {
             return moved;
         }
         ++number;
+#ifdef LENS_CAMERA
+        gpu.upload(t.Get(),camera(number));
+#else
+        if (detailed) {
+            gpu.upload(t.Get(),strokes(number));
+            return true;
+        }
 #ifdef LENS_DLSSG
         gpu.upload(t.Get(),fixture(number));
 #else
@@ -77,6 +97,7 @@ struct ProbeInput {
         const unsigned value=repeatedPixels ? 64+(number-1)/2 :
                              panFixture ? 64+20*(number%2) : controlled ? 63+number : number==1 ? 64 : 192;
         gpu.upload(t.Get(),std::vector<uint8_t>(4*testWidth*testHeight,uint8_t(value)));
+#endif
 #endif
         return true;
     }
@@ -93,7 +114,10 @@ struct ProbeInput {
     bool framePending(){return number<allowed;}
     void refreshPending(){}
 };
+std::atomic<bool> offered{true}, refused{false}, builtFast{false};
+std::atomic<int> features{0};
 struct ProbeFile {
+    static bool offersFast(const fs::path&) { return offered; }
     ProbeFile(const fs::path&){}
     const char* info(){return "identity";}
 };
@@ -111,9 +135,20 @@ struct ProbeEngine {
         blend_=&nextBlend;
         boundDepth=nullptr;
     }
-    void resize(unsigned w,unsigned h){ resizeWithin(w,h,w,h); }
-    void resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capacityH){
+    bool requested=false, active=false;
+    unsigned builtWidth=0;
+    bool fast() const { return active; }
+    void resize(unsigned w,unsigned h,bool f=false){ resizeWithin(w,h,w,h,f); }
+    void resizeWithin(unsigned w,unsigned h,unsigned capacityW,unsigned capacityH,bool f=false){
         modelCapacityWidth=capacityW;
+        // One feature for each network or capacity, like the real adapter.
+        f=f && offered;
+        if (f!=requested || capacityW!=builtWidth) {
+            ++features;
+            requested=f;
+            builtWidth=capacityW;
+            builtFast=active=f && !refused;
+        }
         if ((w==64 && h==64) || (capacityW==64 && capacityH==64))
             throw std::runtime_error("Worker submitted quarantined NR dimensions");
         if (!prior || prior->GetDesc().Width!=w || prior->GetDesc().Height!=h)
@@ -139,7 +174,7 @@ struct ProbeEngine {
             if (ticket>permitted) throw std::runtime_error("Neural gate timeout");
             if (ticket==failAt) throw std::runtime_error("Injected neural failure");
             corrected=gpu.make(testWidth,testHeight,testFormat);
-            gpu.upload(corrected.Get(),Pixels(4*testWidth*testHeight,uint8_t(90+ticket)));
+            gpu.upload(corrected.Get(),detailed ? gpu.read(src) : Pixels(4*testWidth*testHeight,uint8_t(90+ticket)));
         }
         auto* list=gpu.begin();
         if (estimator) {
@@ -194,17 +229,21 @@ struct ProbeSink {
 struct ProbeSink {
     Gpu& gpu;
     Texture t;
-    bool between=false;
+    bool generated=false;
     ProbeSink(Gpu& g,HWND):gpu(g),t(gpu.make(testWidth,testHeight,testFormat,true)){}
     ID3D12Resource* target(unsigned,unsigned){return t.Get();}
     Gpu::Submission submit(ID3D12GraphicsCommandList*) {
-        between=false;
+        generated=false;
         ++submissions;
         return gpu.submit();
     }
     double copy(ID3D12GraphicsCommandList*,ID3D12Resource* frame=nullptr){
-        between=frame!=nullptr;
-        return gpu.finish();
+        generated=frame!=nullptr;
+        const auto ms=gpu.finish();
+#ifdef LENS_CAMERA
+        if (frame) between(gpu.read(frame));
+#endif
+        return ms;
     }
     HRESULT lastStatus() const { return S_FALSE; }
     bool flip(){
@@ -212,7 +251,7 @@ struct ProbeSink {
         ++flipCalls;
         if (rejectedFlips>0) { --rejectedFlips; return false; }
         ++acceptedFlips;
-        if (std::exchange(between,false)) {
+        if (std::exchange(generated,false)) {
             if (++intermediateCount==holdAt) {
                 inHold=true;
                 const auto deadline=GetTickCount64()+4000;
@@ -234,8 +273,10 @@ BOOL fakeAffinity(HWND,DWORD* affinity){*affinity=WDA_EXCLUDEFROMCAPTURE;return 
 #define Capture ProbeInput
 #define CaptureContext ProbeContext
 #define Presenter ProbeSink
+#ifndef LENS_REAL_ENGINE
 #define ModelFile ProbeFile
 #define Engine ProbeEngine
+#endif
 #define GetWindowDisplayAffinity fakeAffinity
 #include "studio.cpp"
 #undef Engine

@@ -4,6 +4,7 @@
 #endif
 #include "nr_size.hpp"
 #include "live_upscaler.hpp"
+#include "ngx_session.hpp"
 #include "fsr_fg.hpp"
 #include "depth.hpp"
 #include "neural_stream.hpp"
@@ -55,6 +56,7 @@ void verify(HRESULT hr, const char* text) {
 bool different(const Settings& a, const Settings& b) {
     return a.model.intensity != b.model.intensity || a.model.structure != b.model.structure
         || a.model.tone != b.model.tone || a.model.style != b.model.style || a.model.mask != b.model.mask
+        || a.model.fast != b.model.fast
         || a.temporal != b.temporal || a.feedback != b.feedback;
 }
 
@@ -179,6 +181,9 @@ struct Studio::Worker {
 #else
     Gpu gpu{false};
 #endif
+    // Joined once SR or DLSS-G run. Declared before every engine, so the
+    // device-wide NGX shutdown comes last and only from this side.
+    NgxSession ngx;
     Blend mixer{gpu};
 #ifdef LENS_STUDIO_PROBES
     HudProbe hudProbe;
@@ -193,7 +198,7 @@ struct Studio::Worker {
     Clock::time_point checkMemoryAfter{};
     Synthesis synthesis{gpu};
     Texture neuralInput, reprojected;
-    Texture previousOutput, intermediate;
+    Texture previousOutput, previousRaw, intermediate;
     Cadence cadence;
     SlotTimer slotTimer;
     cadence_stats::Window<240> submissionIntervals;
@@ -231,8 +236,6 @@ struct Studio::Worker {
     std::unique_ptr<Engine> nr;
     std::unique_ptr<NeuralStream> neural;
     NeuralStream::Frame anchor, spare;
-    // Release SR parameters before either owner of the NR session shuts
-    // down the device-wide NGX context, also during stack unwinding.
     LiveUpscaler upscaler{gpu,log};
     AnchorMotion anchorMotion{gpu};
     void invalidateAnchor() {
@@ -364,6 +367,7 @@ struct Studio::Worker {
     void clearPair() {
         if (fsr) fsr->invalidate();
         previousOutput.Reset();
+        previousRaw.Reset();
         intermediate.Reset();
         cadence={};
         submissionIntervals={};
@@ -404,6 +408,7 @@ struct Studio::Worker {
 #endif
         // The legacy Streamline focus probe owns its own NGX instance.
         if (host.fgPath_==FgPath::textures) upscaler.init(plugins,cache/"sr");
+        ngx.join(gpu);
         try {
             fsr=std::make_unique<FsrFg>(gpu,host.root_);
             log<<"fsr.available=1\n";
@@ -413,10 +418,13 @@ struct Studio::Worker {
         }
     }
 
+    // Checked again when Live starts, a model can be added with the panel open.
+    bool fastOffered=ModelFile::offersFast(host.model_), fastNetwork=fastOffered;
     void publish() {
         upscaler.publish(s);
         s.fsrAvailable=bool(fsr);
         s.fsrError=fsrError;
+        s.fastAvailable=fastNetwork;
 #ifdef LENS_DLSSG
         s.nativeReady=true;
         s.nativeIssue=issue;
@@ -446,11 +454,14 @@ struct Studio::Worker {
                 throw std::runtime_error(std::string("Vérifier local/model/nvngx_dlssnr.dll. ") + e.what());
             }
             log << file->info() << '\n';
-            nr = std::make_unique<Engine>(gpu,mixer,*file,cache,modelLog);
+            nr = std::make_unique<Engine>(gpu,mixer,*file,cache,modelLog,ngx.core());
             s.busy = false;
         }
-        if (capacityW) nr->resizeWithin(w,h,capacityW,capacityH);
-        else nr->resize(w,h);
+        const bool fast=config.model.fast;
+        if (capacityW) nr->resizeWithin(w,h,capacityW,capacityH,fast);
+        else nr->resize(w,h,fast);
+        // A refusal can pass. The next feature, or the full network, ends it.
+        fastNetwork=fast ? nr->fast() : fastOffered;
     }
 
     Picture pixels(ID3D12Resource* t) {
@@ -586,10 +597,8 @@ struct Studio::Worker {
         if (s.nativeFrames) log<<"dlssg.frames="<<s.nativeFrames<<" reported="<<s.nativePresented<<'\n';
 #endif
         if (s.live) log << "live end frames=" << s.frames << '\n';
-        // A detached Engine owns NGX on this same device. Destroying it
-        // here used to invalidate SR, including its parameter map, before
-        // we could release SR. Join and return NR to the display queue,
-        // keeping the session warm just like a synchronous close.
+        // Join and return NR to the display queue, keeping the session warm
+        // just like a synchronous close.
         try { stopNeural(true); }
         catch (const std::exception& e) {
             // restore() has joined the producer. On queue/device failure
@@ -611,6 +620,7 @@ struct Studio::Worker {
         optical.clear();
 #endif
         costs.clear();
+        fastNetwork = fastOffered;
         failures = 0;
         retryAfter = nextLoop = {};
         single = false;
@@ -755,7 +765,7 @@ struct Studio::Worker {
 
     // Both endpoints have finished rendering. Pace the intermediate frames
     // here on the worker, never on the panel thread or the game's thread.
-    bool presentBetween(ID3D12Resource* target,ID3D12Resource* vectors,Cadence::Plan plan,
+    bool presentBetween(ID3D12Resource* raw,ID3D12Resource* target,ID3D12Resource* vectors,Cadence::Plan plan,
                         int& generated,double& synthesisMs,Clock::time_point limit,
                         ID3D12Resource* fsrDepth,double intervalMs,Clock::time_point& realDue) {
         if (!fsrDepth) resizeTexture(gpu,intermediate,s.presentedWidth,s.presentedHeight,rgba);
@@ -774,8 +784,8 @@ struct Studio::Worker {
             if (fsrDepth) {
                 try {
                     const auto begin=gpu.elapsedMs();
-                    midpoint=fsr->interpolate(previousOutput.Get(),target,vectors,fsrDepth,intervalMs,config.regions(),
-                                              config.autoHud ? &mixer : nullptr);
+                    midpoint=fsr->interpolate(previousOutput.Get(),target,{previousRaw.Get(),raw},fsrDepth,
+                                              intervalMs,config.regions(),config.autoHud ? &mixer : nullptr);
                     fsrMs=gpu.elapsedMs()-begin;
                     fsrEvaluated=true;
                 } catch (const std::exception& e) {
@@ -1344,7 +1354,7 @@ struct Studio::Worker {
         s.height = h;
         bool cut=false;
         MotionResult drift{};
-        bool evaluated=false;
+        bool evaluated=false, fsrPair=false;
         MotionResult analysis;
         bool batchMotion=false;
         double synthesisMs=0;
@@ -1366,7 +1376,8 @@ struct Studio::Worker {
                                      size.width,size.height,w,h);
         ID3D12Resource* displayMap=nullptr;
         bool shareDepth=false, displayDepthRecorded=false;
-        const bool needFlow=half || interpolate || wantNative || srPlan==SrMode::Active;
+        // FSR estimates its own long motion, and only for the pairs it draws.
+        const bool needFlow=half || localFg || wantNative || srPlan==SrMode::Active;
         if (srPlan!=SrMode::Active && !wantNative && !wantFsr) outputDepth.clear();
         if (effect) {
             s.width = size.width;
@@ -1374,7 +1385,7 @@ struct Studio::Worker {
             if (detached && !neural) {
                 // NGX is device-scoped. Never open a second model session.
                 depth.clear();
-                neural=std::make_unique<NeuralStream>(gpu,host.model_,cache,modelLog,file,nr);
+                neural=std::make_unique<NeuralStream>(gpu,host.model_,cache,modelLog,file,nr,ngx.core());
             }
             if (newInput || resetLive || advance) {
                 if (!detached) ensure(s.width,s.height,capacity.width,capacity.height);
@@ -1391,7 +1402,7 @@ struct Studio::Worker {
                     motion.canAppend(raw,s.width,s.height);
 #endif
                 if (!batchMotion && (detached || loop || (passes==1 && config.temporal) || config.stabilize ||
-                    config.optical || config.autoHud || needFlow) && (newInput || resetLive)) {
+                    config.optical || config.autoHud || interpolate || needFlow) && (newInput || resetLive)) {
                     // A desktop timestamp can advance with no change in RGB.
                     // Keep the last endpoint for both motion engines, except
                     // on a forced repaint, a retry or a late neural result.
@@ -1430,7 +1441,7 @@ struct Studio::Worker {
                              neuralInput && analysis.vectors;
             // Only reuse a map that NR is going to fill on this queue for
             // this capture. Half Rate reuse and decoupled NR need a fresh map.
-            const bool fsrPair=wantFsr && distinct && previousOutput && analysis.vectors && !resetLive && !cut;
+            fsrPair=wantFsr && distinct && previousOutput && previousRaw && !resetLive && !cut;
             shareDepth=(srPlan==SrMode::Active || fsrPair) && !detached && !reuse && config.estimatedDepth &&
                        (newInput || resetLive || advance);
 #ifdef LENS_DLSSG
@@ -1469,6 +1480,7 @@ struct Studio::Worker {
 #endif
             if (detached) {
                 evaluated=neural->take(anchor,spare);
+                if (evaluated) fastNetwork=anchor.fast.value_or(fastOffered);
                 s.ms=evaluated ? anchor.nrMs : 0.;
                 if (evaluated) s.inferences+=anchor.passes;
                 const bool current=anchor.serial && anchor.serial==content && anchor.stamp==stamp;
@@ -1631,7 +1643,7 @@ struct Studio::Worker {
                          effect && config.compareLive ? config.split : 0.f,
                          badgeUntil > Clock::now() ? unsigned(passes) : 0u,config.regions(),
                          effect && config.compareLive ? config.comparison : Comparison{},
-                         effect && config.reference() ? reference.Get() : nullptr,hudMode);
+                         effect && config.reference() ? reference.Get() : nullptr,hudMode,effect && !loop);
         if (half && evaluated) remember(gpu,batch,neuralInput,raw);
 #ifdef LENS_DLSSG
         if (fgMap && native) native->tag(batch,target,analysis.vectors,fgMap,!s.nativeLast);
@@ -1656,7 +1668,7 @@ struct Studio::Worker {
         Cadence::Plan plan;
         const auto budget=std::chrono::milliseconds(std::clamp(config.generationBudgetMs,0,100));
         const auto limit=budget.count() ? acquiredAt+budget : Clock::time_point::max();
-        if (interpolate && previousOutput && analysis.vectors && distinct && (!wantFsr || displayMap)) {
+        if (previousOutput && (wantFsr ? fsrPair && displayMap : localFg && analysis.vectors && distinct)) {
             if (beforeCopy>=refreshAfter) {
                 displayHz=refreshHz(port.window);
                 refreshAfter=beforeCopy+2s;
@@ -1744,7 +1756,7 @@ struct Studio::Worker {
                 if (!current) pauseNative();
             } else
 #endif
-                current=presentBetween(target,analysis.vectors,plan,generated,synthesisMs,limit,
+                current=presentBetween(raw,target,analysis.vectors,plan,generated,synthesisMs,limit,
                                        wantFsr ? displayMap : nullptr,intervalMs,realDue);
             if (!seedTextures) s.cancelledGenerated+=plan.frames-1-generated;
             if (!current) {
@@ -1760,6 +1772,7 @@ struct Studio::Worker {
 #endif
         if (fsr && !fsrEvaluated) fsr->invalidate();
         if (interpolate) remember(gpu,batch,previousOutput,target);
+        if (wantFsr) remember(gpu,batch,previousRaw,raw);
         if (finalBatch && setup) log << "nr.submit " << s.width << 'x' << s.height << std::endl;
         // A single outstanding batch. Only inspect CPU state or drain WGC
         // into its separate pending slot. Never poll into the current crop,
@@ -1993,8 +2006,8 @@ struct Studio::Worker {
         sample.sourceWidth=w;
         sample.sourceHeight=h;
 #ifdef LENS_STUDIO_PROBES
-        // Detached rendering can measure change without building adjacent vectors.
-        if ((analysis.vectors || (detached && !resetStats && !repeatedStamp)) && distinct && !cut) {
+        // Detached rendering and FSR measure change without the short vectors.
+        if ((analysis.vectors || fsrPair || (detached && !resetStats && !repeatedStamp)) && distinct && !cut) {
             sample.sourceChange=analysis.score;
             sample.sourceActivity=analysis.activity;
             sample.batchedMotion=batchMotion;
@@ -2087,6 +2100,7 @@ struct Studio::Worker {
 #endif
             s = Status{};
             s.live = true;
+            s.fastAvailable=fastNetwork=fastOffered=ModelFile::offersFast(host.model_);
             forgetInput(false,"Connexion à l’écran…");
             resetLive = true;
             redraw = true;

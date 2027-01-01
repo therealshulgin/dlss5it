@@ -1,6 +1,6 @@
 # DLSS5IT · Génération NVIDIA en sortie de Live
 
-**Option expérimentale de DLSS5IT 1.7 pour Windows 11 x64.** L’[archive publique](../README.md#nvidia-frame-generation) propose la génération NVIDIA à la place de [FSR 3.1 FG](FSR-FG.md) pour la session en cours. Elle ne contient ni le modèle neuronal, ni la DLL de génération NVIDIA, ni l’extension communautaire SM86.
+**Option expérimentale de DLSS5IT pour Windows 11 x64.** L’[archive publique](../README.md#nvidia-frame-generation) propose la génération NVIDIA à la place de [FSR 3.1 FG](FSR-FG.md) pour la session en cours. Elle ne contient ni le modèle neuronal, ni la DLL de génération NVIDIA, ni l’extension communautaire SM86.
 
 Pour la [configuration NVIDIA standard](STUDIO.md#installer-dlss-g-en-option), conserver le modèle dans `local\model\nvngx_dlssnr.dll` et copier uniquement `bin\x64\nvngx_dlssg.dll` du [SDK Streamline 2.14.16](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) dans `local\streamline-2.14.16\bin\x64\` sous le dossier de l’application. DLSS5IT vérifie sa signature Authenticode au démarrage. Aucun composant de génération n’est installé dans le jeu.
 
@@ -10,11 +10,11 @@ Les kits R2 et R3 décrits ci-dessous sont des archives de test distinctes du ZI
 
 ## Direct · Deux réglages indépendants
 
-Dans **DLSS5IT 1.7**, ouvrir **Direct → Génération d’images** (*Live → Frame generation*), choisir **NVIDIA DLSS-G**, puis **Facteur → 2×**. La mention **SM86** signale que l’extension communautaire est chargée. Les facteurs proposés dépendent du moteur et du matériel. La version 1.6 réunissait ces choix dans le menu **Rendu → Génération d’images**.
+Ouvrir **Direct → Génération d’images** (*Live → Frame generation*), choisir **NVIDIA DLSS-G**, puis **Facteur → 2×**. La mention **SM86** signale que l’extension communautaire est chargée. Les facteurs proposés dépendent du moteur et du matériel. La version 1.6 réunissait ces choix dans le menu **Rendu → Génération d’images**.
 
 Sur une scène animée, vérifier le dernier envoi. À **1×**, seule l’image réelle est partie vers DXGI. À **2×**, une image intermédiaire l’accompagne. Vérifier également le nom du moteur. Une pause de la génération NVIDIA ne change pas le moteur sélectionné.
 
-Dans la version 1.7, [Direct](STUDIO.md#moteurs) choisit [**AMD FSR 3.1**](FSR-FG.md) à 2× par défaut à la première ouverture et après réinitialisation. Si FSR est indisponible, la génération reste **Désactivée**. Seule une sélection explicite active **NVIDIA DLSS-G** pour la session. Les [profils](PROFILS.md) conservent le choix FSR ou Désactivée. Le générateur **GPU local** reste disponible dans une compilation avec `-LocalFG`.
+Depuis la version 1.7, [Direct](STUDIO.md#moteurs) choisit [**AMD FSR 3.1**](FSR-FG.md) à 2× par défaut à la première ouverture et après réinitialisation. Si FSR est indisponible, la génération reste **Désactivée**. Seule une sélection explicite active **NVIDIA DLSS-G** pour la session. Les [profils](PROFILS.md) conservent le choix FSR ou Désactivée. Le générateur **GPU local** reste disponible dans une compilation avec `-LocalFG`.
 
 Dans **Rendu**, les deux options suivantes sont désactivées au départ et limitées à la session.
 
@@ -136,7 +136,7 @@ $env:DLSS5IT_SM86_ADA = '1'
 .\DLSS5IT.exe
 ```
 
-Le panneau indique **SM86** quand le module est chargé. Les facteurs possibles sont bornés par NGX, la configuration du mod et le maximum 6× de l’interface. Dans la 1.6 publiée, le choix **Auto** de l’interpolateur GPU local reste distinct du **MFG adaptatif** NVIDIA. Dans la version 1.7, seul NVIDIA propose ce réglage adaptatif. Les moteurs AMD et NVIDIA sont exclusifs.
+Le panneau indique **SM86** quand le module est chargé. Les facteurs possibles sont bornés par NGX, la configuration du mod et le maximum 6× de l’interface. Dans la 1.6 publiée, le choix **Auto** de l’interpolateur GPU local reste distinct du **MFG adaptatif** NVIDIA. Depuis la version 1.7, seul NVIDIA propose ce réglage adaptatif. Les moteurs AMD et NVIDIA sont exclusifs.
 
 ## Témoin Streamline · matériel et mesures sans mod
 

@@ -9,6 +9,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 
 namespace {
 using namespace lens;
@@ -227,6 +228,57 @@ void detachedReconstruction(Gpu& gpu,Synthesis& synth,bool pan) {
     std::cout<<(pan ? "Pan borders" : "Moving panel")<<" revealed="<<exposed<<" retained="<<retained
              <<" revealed RGB MAE (0..255) baseline="<<error[0]/(3*exposed)
              <<" detached="<<error[1]/(3*exposed)<<'\n';
+}
+
+void reducedCaptures(Gpu& gpu,Synthesis& synth) {
+    // The model sees a linear-light reduction of the capture. A transported
+    // result must start from the same reduction of the new capture, whatever
+    // the confidence. An encoded average is up to 60 levels darker on strokes.
+    constexpr int w=184,h=120;
+    Blend blend(gpu);
+    auto prev=gpu.make(w,h,rgba),current=gpu.make(w,h,DXGI_FORMAT_B8G8R8A8_UNORM);
+    for (const auto& [mw,mh]:{std::pair{138,90},{92,60},{69,45},{61,40}}) {
+        auto input=gpu.make(mw,mh,fp16,true),fresh=gpu.make(mw,mh,fp16,true),result=gpu.make(mw,mh,fp16,true);
+        auto field=gpu.make(mw,mh,flow);
+        // Whole and fractional displacements in model pixels. The third one
+        // brightens gradually from left to right to cover every confidence.
+        for (const auto& [dx,dy,ramp]:{std::tuple{0,0,0},{8,-16,0},{8,-16,1},{5,3,0},{5,3,1},{0,0,1}}) {
+            const auto at=[](int x,int y,int c) { return (x*5+y*3)%16<2 ? 200 : 40+((x*(c+2)+y*7)%23); };
+            std::vector<uint8_t> a(4*w*h,255),b=a;
+            for (int y=0;y<h;++y) for (int x=0;x<w;++x) for (int c=0;c<3;++c) {
+                a[4*(y*w+x)+c]=uint8_t(at(x+64,y+64,c));
+                b[4*(y*w+x)+2-c]=uint8_t(at(x+dx+64,y+dy+64,c)+ramp*32*x/w);
+            }
+            std::vector<HALF> v(2*mw*mh);
+            for (int i=0;i<mw*mh;++i) {
+                v[2*i]=XMConvertFloatToHalf(float(dx)*mw/w);
+                v[2*i+1]=XMConvertFloatToHalf(float(dy)*mh/h);
+            }
+            gpu.upload(prev.Get(),a);
+            gpu.upload(current.Get(),b);
+            gpu.upload(field.Get(),bytes(v));
+            blend.mix(prev.Get(),prev.Get(),input.Get(),0);
+            blend.mix(current.Get(),current.Get(),fresh.Get(),0);
+            const auto expected=gpu.read(fresh.Get());
+            for (auto mode:{Synthesis::Reuse::HalfRate,Synthesis::Reuse::Detached}) {
+                // An identity model returns its own input.
+                synth.reuse(prev.Get(),input.Get(),current.Get(),field.Get(),result.Get(),mode);
+                const auto actual=gpu.read(result.Get());
+                float most=0;
+                for (int i=0;i<4*mw*mh;++i) {
+                    if (i%4==3) continue;
+                    HALF p,q;
+                    std::memcpy(&p,&actual[i*sizeof(p)],sizeof(p));
+                    std::memcpy(&q,&expected[i*sizeof(q)],sizeof(q));
+                    most=std::max(most,255*std::abs(XMConvertHalfToFloat(p)-XMConvertHalfToFloat(q)));
+                }
+                if (most>.13f)
+                    throw std::runtime_error(std::format("Reduced reuse {}x{} motion=({},{}) ramp={} detached={}: {} levels",
+                                                        mw,mh,dx,dy,ramp,mode==Synthesis::Reuse::Detached,most));
+            }
+        }
+    }
+    std::cout<<"Reduced captures, whole and fractional motion at every confidence OK\n";
 }
 
 void motionSequence(Gpu& gpu,Synthesis& synth) {
@@ -531,6 +583,7 @@ int main(int argc,char** argv) {
         halfRateRange(gpu,synth);
         detachedReconstruction(gpu,synth,false);
         detachedReconstruction(gpu,synth,true);
+        reducedCaptures(gpu,synth);
         motionSequence(gpu,synth);
         movingForeground(gpu,synth);
         staticDetails(gpu,synth);

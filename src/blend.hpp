@@ -66,10 +66,14 @@ public:
     // The alpha of the presentation texture is always one. Badge 1..100
     // draws a pass count on this frame only. Zero hides it. Protected
     // regions show the raw input and never change either source texture.
+    // With detail, a result below the size of the original brings only the
+    // change made by the model. The fine detail of the original stays, and an
+    // identity model shows the exact original. The reference pass, gain and
+    // difference then use this composite. Nothing changes at equal sizes.
     void show(ID3D12Resource* original, ID3D12Resource* result, ID3D12Resource* dst,
               float gain, float split, unsigned badge = 0,
               std::span<const HudRegion> protectedRegions = {}, Comparison comparison = {},
-              ID3D12Resource* reference = nullptr);
+              ID3D12Resource* reference = nullptr, bool detail = false);
 
     // Restore the protected pixels after frame generation. Both full-size
     // textures enter and leave in COMMON. No shader, descriptor or extra fence.
@@ -83,6 +87,7 @@ public:
     // Borrowed until the next recordShow or clearAutoHud. When passing to a
     // separate queue, copy it alongside the real endpoint before handoff.
     ID3D12Resource* autoHudState() const noexcept;
+    // Also release the reduced capture kept for the next detailed show.
     void clearAutoHud() noexcept;
 
     // One mix and one show can share a submission. Finish the list before
@@ -93,7 +98,8 @@ public:
                     ID3D12Resource* result, ID3D12Resource* dst,
                     float gain, float split, unsigned badge,
                     std::span<const HudRegion> protectedRegions = {}, Comparison comparison = {},
-                    ID3D12Resource* reference = nullptr, AutoHud autoHud = AutoHud::Off);
+                    ID3D12Resource* reference = nullptr, AutoHud autoHud = AutoHud::Off,
+                    bool detail = false);
 
 private:
     struct Impl;

@@ -5,7 +5,7 @@
 <a id="moteurs"></a>
 ## Choisir la génération et la résolution de calcul
 
-Dans DLSS5IT 1.7, **Direct** (*Live*) regroupe ces deux réglages à gauche, quel que soit le mode de capture. Pour voir le résultat, regarder la fenêtre de sortie. Le panneau ne duplique plus l’image et ne demande plus de copie périodique des pixels au GPU.
+Depuis la 1.7, **Direct** (*Live*) regroupe ces deux réglages à gauche, quel que soit le mode de capture. Pour voir le résultat, regarder la fenêtre de sortie. Le panneau ne duplique plus l’image et ne demande plus de copie périodique des pixels au GPU.
 
 ### Génération d’images
 
@@ -19,7 +19,7 @@ Dans DLSS5IT 1.7, **Direct** (*Live*) regroupe ces deux réglages à gauche, que
 
 Le choix exprime une demande. Vérifier aussi le moteur et le facteur du dernier envoi. À **1×**, seule l’image réelle a été envoyée. À **2×**, DXGI a accepté une intermédiaire et l’image réelle. Le moniteur peut en afficher moins. Le gel, la boucle et la comparaison suspendent la génération. Survoler un bouton grisé pour connaître la cause. Si FSR est indisponible, Direct conserve la préférence pour le prochain démarrage. Il faut toujours choisir NVIDIA manuellement.
 
-Les [profils](PROFILS.md) enregistrent **AMD FSR 3.1** ou **Désactivée**. Dans la version 1.7, les anciens réglages **GPU local → Auto** ou **2× à 6×** deviennent **AMD FSR 3.1 → 2×** si le moteur est disponible. Un choix explicite **Désactivée** est conservé. La sélection de **NVIDIA DLSS-G** vaut pour la session en cours.
+Les [profils](PROFILS.md) enregistrent **AMD FSR 3.1** ou **Désactivée**. Depuis la 1.7, les anciens réglages **GPU local → Auto** ou **2× à 6×** deviennent **AMD FSR 3.1 → 2×** si le moteur est disponible. Un choix explicite **Désactivée** est conservé. La sélection de **NVIDIA DLSS-G** vaut pour la session en cours.
 
 Pour [essayer AMD FSR 3.1](FSR-FG.md), choisir une sortie d’au moins 128 × 128, une passe et une échelle de 50 %. Comparer la même scène animée avec **Désactivée** puis **AMD FSR 3.1**. Le filtre de résolution reste indépendant. La génération AMD utilise le mouvement et la profondeur estimés de la capture. Elle fonctionne sans les DLL de DLSS-G ou de DLSS SR. Le traitement DLSS NR requiert toujours une carte NVIDIA compatible et le modèle de l’utilisateur.
 
@@ -27,7 +27,10 @@ Dans **Rendu**, ajuster le **Budget MFG** pour [AMD](FSR-FG.md). Avec [NVIDIA](D
 
 ### Résolution de calcul
 
-Le curseur règle la taille de l’image traitée par **DLSS NR**. Le modèle garde les mêmes dimensions en entrée et en sortie. Pour agrandir le résultat, choisir **Bilinéaire GPU** par défaut ou [**DLSS Super Resolution**](SUPER-RESOLUTION.md) avec `nvngx_dlss.dll`. Commencer par **Qualité**, puis lire le moteur actif sous les dimensions. Le choix reste indépendant de la génération d’images. La comparaison et la boucle suspendent DLSS SR.
+Le curseur règle la taille de l’image traitée par **DLSS NR**. Le modèle garde les mêmes dimensions en entrée et en sortie. Le choix placé au-dessus règle le passage à la taille de sortie. Il reste indépendant de la génération d’images.
+
+- **Détail d’origine**, par défaut, conserve la capture en pleine résolution et y ajoute seulement ce que le modèle a changé. Dans la 1.7, ce bouton s’appelait **Bilinéaire GPU**. Il agrandissait l’image entière et adoucissait les textes et les traits fins. La **Boucle en direct** fonctionne encore ainsi.
+- [**DLSS Super Resolution**](SUPER-RESOLUTION.md) demande `nvngx_dlss.dll`. Commencer par **Qualité**, puis lire le moteur actif sous les dimensions. La comparaison et la boucle le suspendent.
 
 Pour une sortie 4K à **50 %**, lire **1 920 × 1 080 → 3 840 × 2 160**. Le calcul se fait en 1080p et la fenêtre reste en 4K. À **100 %**, si les dimensions sont identiques, la sortie est native **1:1**. Avec **Échelle auto** ou **Calibration matérielle** dans **Rendu**, le curseur indique le plafond. Suivre alors les dimensions effectives pendant la capture.
 
@@ -45,11 +48,11 @@ Ces commandes sont désactivées par défaut.
 
 **Trois corrections sont arrivées trop tard.** Ce message en rendu découplé indique que trois calculs complets consécutifs avaient déjà dépassé les 150 ms de validité à leur arrivée sur une source continue. Le temps GPU doit représenter au moins la moitié du retard observé. Direct suggère un nombre de passes plus faible, ou une échelle plus basse à une passe. Le message laisse vos réglages intacts.
 
-Le fichier `local/preferences-v13.txt` conserve ces choix. Les [profils](PROFILS.md) des versions précédentes restent lisibles.
+Le fichier `local/preferences-v14.txt` conserve ces choix. Les [profils](PROFILS.md) des versions précédentes restent lisibles.
 
 ## Configuration de Direct
 
-La [génération NVIDIA DLSS-G](DLSS-G.md) est disponible en option dans **Direct**. Elle fonctionne sur les textures de sortie de DLSS5IT et laisse le jeu recevoir les entrées au clavier et à la souris. Dans le ZIP 1.7, [FSR 3.1](FSR-FG.md) remplace le générateur **GPU local** de la 1.6.
+La [génération NVIDIA DLSS-G](DLSS-G.md) est disponible en option dans **Direct**. Elle fonctionne sur les textures de sortie de DLSS5IT et laisse le jeu recevoir les entrées au clavier et à la souris. Depuis la 1.7, [FSR 3.1](FSR-FG.md) remplace le générateur **GPU local** de la 1.6.
 
 DLSS5IT accepte les [modèles communautaires compatibles](#changer-de-modèle-communautaire) sans liste de versions autorisées. Le ZIP contient l’adaptateur. Le modèle reste à fournir séparément.
 
@@ -69,13 +72,17 @@ Ces réglages se trouvent dans **Direct** (*Live*) et fonctionnent en fenêtre f
 
 Les associations d’applications restent séparées dans `local/app-profiles/`.
 
-## Installer la version 1.7
+## Installer la version 1.8
 
-1. Télécharger [DLSS5IT-1.7-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.7/DLSS5IT-1.7-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
+1. Télécharger [DLSS5IT-1.8-windows-x64.zip](https://github.com/therealshulgin/dlss5it/releases/download/v1.8/DLSS5IT-1.8-windows-x64.zip) et extraire l’archive dans un dossier accessible en écriture.
 2. Placer sa propre DLL x64 dans `local\model\nvngx_dlssnr.dll` à partir du dossier extrait. Garder `lens-nvngx.dll` à côté de `DLSS5IT.exe`. Le ZIP fournit aussi `local\fsr\amd_fidelityfx_dx12.dll` pour la génération AMD. Les DLL de [DLSS-G](#installer-dlss-g-en-option) et de [DLSS Super Resolution](SUPER-RESOLUTION.md) sont facultatives et à installer séparément.
 3. Ouvrir **DLSS5IT.exe**. Le [premier essai](#premier-essai-en-une-minute) fonctionne avec la capture Windows, sans modifier le jeu.
 
-**Mise à jour depuis la 1.6 ou une version antérieure.** Fermer DLSS5IT et extraire l’archive complète dans un nouveau dossier. Recopier le modèle, les préférences, les profils et les éventuelles DLL NVIDIA depuis l’ancien dossier `local` sans remplacer le nouveau sous-dossier `local\fsr`. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.7.
+**Avant de jouer en ligne, vérifier les règles du jeu.** DLSS5IT affiche son résultat dans une fenêtre placée au-dessus du jeu, quelle que soit la capture choisie. Certains jeux interdisent ce type de surcouche et refusent de démarrer. En cas de doute, garder DLSS5IT pour les jeux hors ligne, les photos et les vidéos. [Précisions et exemple de THE FINALS](COMPATIBILITE.md#jeux-en-ligne).
+
+**Mise à jour depuis la 1.7 ou une version antérieure.** Fermer DLSS5IT et garder une copie du dossier `local`. Extraire l’archive par-dessus l’ancien dossier en remplaçant les fichiers. Le modèle, les préférences et les profils restent en place. Pour partir d’un nouveau dossier, y recopier le modèle, les préférences, les profils et les éventuelles DLL NVIDIA depuis l’ancien dossier `local` avant la première ouverture de la 1.8, sans remplacer le nouveau sous-dossier `local\fsr`. Utiliser `DLSS5IT.exe` et `lens-nvngx.dll` de la même archive 1.8.
+
+**Revenir à la 1.7.** Elle retrouve ses propres préférences dans `local/preferences-v13.txt`. Elle ne lit pas un profil d’application enregistré par la 1.8. Reprendre alors les profils dans la copie du dossier `local` faite avant la mise à jour.
 
 ### Installer DLSS-G en option
 
@@ -105,7 +112,7 @@ Avant d’ouvrir le panneau, DLSS5IT réunit dans une seule alerte les chemins c
 - **Adaptateur manquant**. Remettre `lens-nvngx.dll` à côté de `DLSS5IT.exe` depuis la même archive, puis cliquer sur **Réessayer**. Si le fichier est présent mais incompatible, fermer l’application et extraire à nouveau la paire.
 - **Modèle manquant**. Placer son propre `nvngx_dlssnr.dll` au chemin indiqué. Si seul le modèle manque, **OK** ouvre le panneau. Le modèle peut être ajouté avant le premier calcul, sans redémarrage.
 
-Le contrôle porte sur ces deux fichiers. Windows gère les bibliothèques Visual C++ avant le lancement. Les composants facultatifs pour DLSS-G, FSR 3.1 FG, DLSS SR, Optical Flow ou ReShade peuvent rester absents. Si la DLL AMD manque, la génération reste désactivée. Pour la rétablir, extraire à nouveau le dossier `local\fsr` du ZIP 1.7. Survoler le bouton **AMD FSR 3.1** dans Direct pour lire le motif.
+Le contrôle porte sur ces deux fichiers. Windows gère les bibliothèques Visual C++ avant le lancement. Les composants facultatifs pour DLSS-G, FSR 3.1 FG, DLSS SR, Optical Flow ou ReShade peuvent rester absents. Si la DLL AMD manque, la génération reste désactivée. Pour la rétablir, extraire à nouveau le dossier `local\fsr` du ZIP 1.8. Survoler le bouton **AMD FSR 3.1** dans Direct pour lire le motif.
 
 ### Changer de modèle communautaire
 
@@ -196,13 +203,13 @@ Privilégier les jeux fenêtrés ou plein écran sans bordure sur moniteur SDR. 
 | **Ctrl + Alt + Page haut / Page bas** | Quand l’effet est actif, ajouter ou retirer une passe dans les limites de 1 à 100 |
 | **Ctrl + Alt + C** | Figer la source en place ou reprendre la capture. |
 
-Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si le raccourci de l’effet ou les touches de pages sont indisponibles, utiliser **Traitement neuronal** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
+Si X, L, F ou C est occupé, le panneau indique le conflit et reste accessible. Si le raccourci de l’effet ou les touches de pages sont indisponibles, utiliser **Rendu neuronal · DLSS NR** et le curseur **Passes**. Restaurer le panneau depuis la barre des tâches rappelle aussi les réglages. Windows peut indiquer la capture par un contour distinct.
 
 <a id="indicateurs"></a>
 
 ### Raccourci et indicateurs
 
-**Direct → Rendu → Raccourci** permet de remplacer la bascule **Ctrl + Alt + E**. Cliquer sur la combinaison puis appuyer sur une touche, par exemple **F8**, seule ou avec Ctrl, Alt ou Maj. **Échap** annule. Les touches réservées et les conflits sont signalés. Une touche seule est réservée à DLSS5IT pendant toute la capture, même si l’effet est éteint. Choisir une touche que le jeu n’utilise pas. Si une autre application l’occupe au démarrage, le bouton **Traitement neuronal** reste utilisable.
+**Direct → Rendu → Raccourci** permet de remplacer la bascule **Ctrl + Alt + E**. Cliquer sur la combinaison puis appuyer sur une touche, par exemple **F8**, seule ou avec Ctrl, Alt ou Maj. **Échap** annule. Les touches réservées et les conflits sont signalés. Une touche seule est réservée à DLSS5IT pendant toute la capture, même si l’effet est éteint. Choisir une touche que le jeu n’utilise pas. Si une autre application l’occupe au démarrage, l’interrupteur **Rendu neuronal · DLSS NR** reste utilisable.
 
 Sous **Indicateurs à l’écran**, deux options indépendantes sont désactivées par défaut. Choisir le coin supérieur gauche ou droit. Le réglage est commun aux trois profils.
 
@@ -226,6 +233,8 @@ Dans **Direct → Mouvement et interface**, les quatre interrupteurs fonctionnen
 | **Protection auto du HUD** | Viser un fond qui défile. Comparer les contours et le point du viseur, puis sauter ou changer de cible. | Le masque expérimental prend effet au plus tôt à la quatrième capture. Il recherche aussi les traits clairs bordés de sombre et les petits points lumineux. Il tolère certaines variations d’opacité. Il peut retenir un détail du décor ou perdre les bras d’un viseur qui s’écarte. Les zones manuelles restent indépendantes. |
 | **Zones HUD manuelles** | Tracer un rectangle autour de la barre de vie, d’un compteur ou de sous-titres. | Les pixels d’origine remplacent la sortie traitée dans les zones désignées. Avec FSR et la génération NVIDIA sur textures, chaque intermédiaire reprend ces zones de la dernière image réelle. Les bords sont nets. Le décor qui passe dans une zone reste lui aussi intact. |
 
+Avec FSR, un viseur, des chiffres ou une barre fixes restent en place sur les images intermédiaires sans activer ces protections. Cette [protection](FSR-FG.md#mouvement-rapide) est toujours active depuis la 1.8.
+
 La détection automatique utilise les pixels de la capture. Elle se met en pause en mode comparaison, gel ou boucle. Elle protège les images réelles et restaure les détails détectés après interpolation FSR ou NVIDIA, y compris sur la file NVIDIA parallèle. Les rectangles manuels restent utiles pour les éléments translucides, les grands aplats, les menus et le texte qui change. Voir les [contrôles sur mire](VALIDATION.md#hud-auto) et les [essais en jeu](VALIDATION.md#finals-hud).
 
 Sur un écran 60 Hz, si Direct reçoit déjà 60 images réelles par seconde, FSR peut rester à 1×. Il privilégie la prochaine image réelle quand il n’y a pas de place pour intercaler la sienne. Pour savoir si la génération travaille, vérifier le moteur actif et le nombre d’intermédiaires. Le facteur choisi seul ne suffit pas.
@@ -246,13 +255,17 @@ Consulter les [réglages de départ par usage](PERFORMANCES.md) et les mesures d
 
 **Réinjection** (*Pass feedback*). Le curseur apparaît à partir de deux passes. Après la première passe, **0** renvoie la source au modèle et **1** transmet la totalité de la sortie précédente. À **0,5**, l’entrée combine les deux à parts égales en lumière linéaire. Ce réglage est indépendant de la **Boucle en direct** entre deux images.
 
-**[Résolution de calcul](#moteurs).** La fenêtre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. La baisse de résolution peut adoucir les textes.
+**[Résolution de calcul](#moteurs).** La fenêtre conserve ses dimensions à l’écran. Sur un moniteur 3840 × 2160, les boutons 33 %, 50 %, 67 % et 100 % font travailler le modèle respectivement en 1280 × 720, 1920 × 1080, 2560 × 1440 et 3840 × 2160. Avec **Détail d’origine**, les textes et les traits fins de la capture restent nets. À partir d’une vingtaine de passes, le modèle a trop changé l’image pour que ce détail aide encore.
+
+<a id="reseau"></a>
+
+**Modèle → Réseau.** Ce choix est arrivé avec la 1.8. Certains fichiers de modèle récents contiennent deux réseaux. **Complet** (*Full*) garde le rendu des versions précédentes. **Rapide** (*Fast*) utilise le second, plus petit. Sur une RTX 4090 en 1920 × 1080, une passe descend de 3,7 à 2,1 ms. L’image change et l’effet est souvent un peu plus léger à une passe. Le choix est enregistré avec les profils. Changer de réseau recrée le modèle et réinitialise l’historique. L’image se fige alors environ 0,2 à 0,5 seconde sur ce PC. En rendu découplé, la source brute reste affichée pendant ce temps. Si le fichier n’a pas ce réseau, le bouton reste grisé et DLSS5IT garde le réseau complet.
 
 **Modèle → Historique.** Sans Optical Flow et à une passe, cocher l’historique temporel pour garder l’état entre les captures. **Estimation standard** ajoute un guidage calculé sur les images brutes. Tester sur un panoramique lent. Désactiver l’historique en présence de traînées. À partir de deux passes par image, hors boucle et sans Optical Flow, **Historique entre les passes** agit au sein de chaque série. La capture suivante repart avec un historique vierge.
 
 **Boucle en direct.** Activer **Boucle en direct** pour réinjecter volontairement une partie du résultat final de l’étape précédente dans la nouvelle source. Le curseur **Feedback** va de 0, capture courante, à 1, résultat précédent intégral. À 0,5, le mélange s’effectue à parts égales en lumière linéaire. **Cadence** limite les étapes par seconde. Chaque étape conserve le nombre de passes choisi. Cette boucle avance même si le contenu est immobile. **Pause** conserve le dernier résultat et sa source. Utiliser **+ 1 étape**, **Reprendre** ou **Réinit.**. Une coupe détectée réamorce le calcul depuis la scène courante. **Figer l’image** immobilise la source. La boucle peut continuer sur cet original. Pour examiner une passe précise, désactiver la boucle et choisir le nombre de passes.
 
-**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v13.txt` pour la version 1.7. La version 1.3 utilisait `local/preferences-v6.txt` et les versions 1.4 à 1.6 utilisaient `local/preferences-v8.txt`. Si le fichier manque, DLSS5IT recherche les formats antérieurs du plus récent au plus ancien, sans les écraser. Les profils incluent les réglages de cadence, le choix [FSR ou Désactivée](PROFILS.md), le filtre de reconstruction, les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
+**Profils locaux.** Choisir **Direct**, **Image fixe** ou **Expérimental** puis **Charger**. **Sauver** remplace les réglages du profil sélectionné. La langue, les derniers paramètres, le mode et la position de la fenêtre flottante sont enregistrés dans `local/preferences-v14.txt`. La version 1.3 utilisait `local/preferences-v6.txt`, les versions 1.4 à 1.6 `local/preferences-v8.txt` et la version 1.7 `local/preferences-v13.txt`. Si le fichier manque, DLSS5IT recherche les formats antérieurs du plus récent au plus ancien, sans les écraser. Les profils incluent les réglages de cadence, le choix [FSR ou Désactivée](PROFILS.md), le filtre de reconstruction, les effets, les zones du HUD, la vue de comparaison, la référence et le cadrage. Pour les versions antérieures au format 4, la réinjection entre passes reste à 1 pour reproduire le comportement du direct des versions précédentes. Aucune image, aucun titre ni identifiant de fenêtre n’y figure. Resélectionner la fenêtre suivie après redémarrage. Un fichier invalide est préservé jusqu’au prochain enregistrement explicite.
 
 **Réinitialiser les réglages** (*Reset settings*) rétablit les valeurs par défaut du rendu, du modèle et de l’affichage, dont une passe en direct, une échelle de 100 % et une opacité de 100 %. La génération revient à **AMD FSR 3.1** si disponible et à **Désactivée** sinon. La capture en cours continue. La langue, les profils enregistrés, la source, la position de la fenêtre et le mode de capture sont conservés.
 
@@ -286,6 +299,7 @@ Les images du bureau restent en mémoire, sauf export volontaire. Les journaux d
 - **Fichier manquant ou incompatible** · Vérifier le chemin indiqué, le format x64 et les fonctions NGX requises. En cas d’erreur au premier calcul, fermer DLSS5IT et rétablir le modèle qui fonctionnait.
 - **Capture interrompue** · Le traitement tente de reconnecter la même source. Si elle reste indisponible, la lentille se ferme. Restaurer la fenêtre puis relancer.
 - **Périphérique graphique indisponible** · Utiliser **Réinitialiser le moteur** si le panneau le propose. Si le panneau lui-même a perdu le périphérique, rouvrir l’application.
+- **Erreur du moteur ou de la capture avec la version 1.7** · Passer à la 1.8, ou rouvrir l’application avant de relancer Direct. Dans la 1.7, relancer Direct avec DLSS SR après une erreur pouvait fermer l’application, et NVIDIA DLSS-G restait indisponible.
 
 ## Compiler et vérifier
 

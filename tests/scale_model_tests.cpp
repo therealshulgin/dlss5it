@@ -1,6 +1,7 @@
 // Opt-in. Uses the user's local model and synthetic input only.
 #include "nr.hpp"
 #include "blend.hpp"
+#include <array>
 #include <iostream>
 #include <chrono>
 #include <stdexcept>
@@ -17,10 +18,11 @@ int wmain(int argc,wchar_t** argv) try {
     Blend blend(gpu);
     Engine engine(gpu,blend,file,cache,std::cout);
     auto input=prepare(gpu,makeScene(1920,1080,2),std::cout);
+    bool fast=false;
     const auto run=[&](unsigned w,unsigned h,bool adaptive) {
         const auto start=Clock::now();
-        if (adaptive) engine.resizeWithin(w,h,1920,1080);
-        else engine.resize(w,h);
+        if (adaptive) engine.resizeWithin(w,h,1920,1080,fast);
+        else engine.resize(w,h,fast);
         const auto init=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
         const auto ms=engine.step(input.Get(),{},0,false,true);
         std::cout << (adaptive ? "capacity " : "exact ") << w << "x" << h
@@ -28,13 +30,27 @@ int wmain(int argc,wchar_t** argv) try {
         return readFrame(gpu,engine.output());
     };
     bool ok=true;
-    for (auto width:{1680u,1440u,1200u,960u}) {
+    // The two networks must differ, and a round trip must restore every pixel.
+    // A file with a single network keeps it, whatever the request.
+    const bool offered=ModelFile::offersFast(file.path());
+    const auto full=run(1280,720,false);
+    fast=true;
+    const auto other=run(1280,720,false);
+    const auto change=compare(full,other);
+    std::cout << "fast network offered=" << offered << " active=" << engine.fast()
+              << " MAE to full " << change.mae << '\n';
+    ok &= engine.fast()==offered && (full.half==other.half)!=offered;
+    fast=false;
+    ok &= run(1280,720,false).half==full.half && !engine.fast();
+    for (int k=0;k<(offered ? 8 : 4);++k) {
+        fast=k>=4;
+        const auto width=std::array{1680u,1440u,1200u,960u}[k%4];
         const auto height=(width*9+8)/16;
         const auto exact=run(width,height,false);
         run(1920,1080,true);
         const auto sub=run(width,height,true);
         const auto diff=compare(exact,sub);
-        std::cout << "MAE " << diff.mae << " max " << diff.maximum << " pixels " << diff.changedPixels << '\n';
+        std::cout << "fast=" << fast << " MAE " << diff.mae << " max " << diff.maximum << " pixels " << diff.changedPixels << '\n';
         ok &= exact.half==sub.half;
     }
     return ok ? 0 : 1;
